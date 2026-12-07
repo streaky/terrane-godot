@@ -1,0 +1,40 @@
+namespace streaky/godot
+
+# A connection identifier, not an owner of either node or the callback.
+public class signal-subscription
+    private emitter-id int64
+    private signal-name string
+    private serial int64
+
+    private function construct; emitter-id int64, signal-name string, serial int64
+        this.emitter-id = emitter-id
+        this.signal-name = signal-name
+        this.serial = serial
+
+# Declare an engine signal with one String argument on this node.
+public function define-string-signal bool; emitter scene-node-2d, name string
+    # The native boundary verifies the signal's engine signature and registers it.
+    defined bool = rust
+        crate::scene_signals::define(emitter.id, &name)
+    return defined
+
+# Connect to a previously declared one-String signal on the scene thread.
+public function connect-string-signal signal-subscription|none; emitter scene-node-2d, name string, receiver scene-node-2d, callback function from string to none
+    # The engine owns the callback and links it to the receiving node's lifetime.
+    serial int64|none = rust
+        crate::scene_signals::connect(emitter.id, &name, receiver.id, callback)
+    if serial != none
+        return instance signal-subscription; emitter.id, name, serial
+    return none
+
+# Emit synchronously using Godot's signal dispatch.
+public function emit-string-signal bool; emitter scene-node-2d, name string, payload string
+    emitted bool = rust
+        crate::scene_signals::emit(emitter.id, &name, &payload)
+    return emitted
+
+# Disconnect this exact connection. It is safe to call again after teardown.
+public function disconnect-signal bool; subscription signal-subscription
+    disconnected bool = rust
+        crate::scene_signals::disconnect(subscription.emitter_id, &subscription.signal_name, subscription.serial)
+    return disconnected

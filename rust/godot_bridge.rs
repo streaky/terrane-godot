@@ -37,6 +37,7 @@ struct TerraneGodotExtension;
 unsafe impl ExtensionLibrary for TerraneGodotExtension {
     fn on_stage_init(stage: InitStage) {
         if stage == InitStage::Scene && !is_editor_hint() {
+            crate::scene_runtime::begin();
             #[cfg(target_os = "linux")]
             if crate::embedded_host::initialize_behaviors() {
                 return;
@@ -47,6 +48,7 @@ unsafe impl ExtensionLibrary for TerraneGodotExtension {
 
     fn on_stage_deinit(stage: InitStage) {
         if stage == InitStage::Scene && !is_editor_hint() {
+            crate::scene_runtime::end();
             PHYSICS_BEHAVIORS.with_borrow_mut(HashMap::clear);
         }
     }

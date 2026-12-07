@@ -1,0 +1,118 @@
+namespace room-signal-test
+
+from /core/errors import throwable
+from /core/process import arguments
+from /streaky/godot import embedded-action, embedded-error, run-embedded, scene-node-2d, signal-subscription, current-room, construct-node-2d, define-string-signal, connect-string-signal, disconnect-signal, emit-string-signal
+
+class signal-test-state
+    own signal-subscription|none = none
+    old-receiver signal-subscription|none = none
+    retained-emitter scene-node-2d|none = none
+    trace string = ''
+    witness string = ''
+    failed bool = false
+    finished bool = false
+    error string = ''
+
+function require throws embedded-error; condition bool, detail string
+    if not condition
+        throw embedded-error; detail
+
+function setup;
+    return
+
+# Bypass the package's send helper to stand in for any other Godot caller.
+function native-emit bool; emitter scene-node-2d
+    id = emitter.identity;
+    sent bool = rust
+        use godot::{builtin::GString, global::Error, prelude::ToGodot};
+        let mut emitter = crate::scene_runtime::resolve(id).unwrap();
+        emitter.emit_signal("payload", &[GString::from("outer").to_variant()]) == Error::OK
+    return sent
+
+function begin-case throws throwable; root scene-node-2d, state shared ref signal-test-state
+    emitter = construct-node-2d; root, 'SignalProbe'
+    require; not (define-string-signal; emitter, 'tree_exited'), 'accepted a non-string built-in signal'
+    require; (define-string-signal; emitter, 'payload'), 'could not declare payload signal'
+    callback = function; value string
+        state.trace = state.trace + value + ';'
+        if value == 'outer'
+            if not (emit-string-signal; emitter, 'payload', "\u{feff}雪")
+                state.failed = true
+            state.trace = state.trace + 'outer-returned;'
+        if value == 'stop'
+            self-subscription = state.own
+            if self-subscription != none
+                if not (disconnect-signal; self-subscription)
+                    state.failed = true
+            else
+                state.failed = true
+            if not (emit-string-signal; emitter, 'payload', 'after-disconnect')
+                state.failed = true
+    observer = function; value string
+        state.witness = state.witness + value + ';'
+    own = connect-string-signal; emitter, 'payload', emitter, callback
+    old-receiver = connect-string-signal; emitter, 'payload', root, observer
+    require; own != none and old-receiver != none, 'could not connect the two receivers'
+    state.own = own
+    state.old-receiver = old-receiver
+    require; not (emit-string-signal; emitter, 'payload', "ignored\0suffix"), 'accepted a payload Godot cannot represent'
+    require; (native-emit; emitter), 'direct Godot emit failed'
+    require; state.trace == "outer;\u{feff}雪;outer-returned;", 'nested emit did not deliver the exact payload synchronously'
+    require; (emit-string-signal; emitter, 'payload', 'stop'), 'self-disconnect emit failed'
+    require; not state.failed, 'callback could not re-enter the signal API'
+    require; state.trace == "outer;\u{feff}雪;outer-returned;stop;", 'disconnected callback ran again'
+    require; (emit-string-signal; emitter, 'payload', 'other-receiver'), 'other connection stopped working'
+    require; (state.witness.contains; 'other-receiver;'), 'unrelated receiver did not see the later signal'
+    require; state.trace == "outer;\u{feff}雪;outer-returned;stop;", 'disconnected callback ran on a later emission'
+
+    queued-parent = construct-node-2d; root, 'QueuedParent'
+    queued-receiver = construct-node-2d; queued-parent, 'QueuedReceiver'
+    pending = connect-string-signal; emitter, 'payload', queued-receiver, callback
+    require; pending != none, 'could not connect the receiver with a queueable ancestor'
+    require; (emit-string-signal; emitter, 'payload', 'before-queue'), 'emit before queue-free failed'
+    require; state.trace == "outer;\u{feff}雪;outer-returned;stop;before-queue;", 'receiver with a live ancestor missed its callback'
+    queued-parent.queue-free;
+    before = state.trace
+    require; (emit-string-signal; emitter, 'payload', 'after-queue'), 'emit after queue-free failed'
+    require; state.trace == before, 'receiver with a queued ancestor still received a callback'
+
+    state.retained-emitter = emitter
+    emitter.detach;
+
+function end-case throws throwable; root scene-node-2d, state shared ref signal-test-state
+    emitter = state.retained-emitter
+    old-receiver = state.old-receiver
+    if emitter != none
+        if old-receiver != none
+            previous = state.witness
+            emitter.attach; root
+            require; (emit-string-signal; emitter, 'payload', 'dead-receiver'), 'emit after receiver destruction failed'
+            require; state.witness == previous, 'destroyed receiver still received callbacks'
+            require; not (disconnect-signal; old-receiver), 'destroyed receiver left an engine connection'
+            state.finished = true
+            return
+    throw embedded-error; 'fixture lost the surviving emitter or old subscription'
+
+function main throws throwable;
+    args = arguments;
+    require; args.length == 2, 'usage: room-signal-test ENGINE-LIBRARY PROJECT'
+    state = shared ref (instance signal-test-state;)
+    visit = function embedded-action; path string
+        try
+            root = current-room;
+            if root != none
+                if path == 'res://room.tscn'
+                    begin-case; root, state
+                    return instance embedded-action::change-scene; path = 'res://exit.tscn'
+                end-case; root, state
+            else
+                throw embedded-error; 'fixture requires a Node2D room root'
+        catch throwable as failure
+            state.error = failure.message
+        return embedded-action::quit
+    run-embedded; args[0].text, args[1].text, true, setup, visit
+    if state.error != ''
+        throw embedded-error; state.error
+    require; state.finished, 'fixture ended before the receiver destruction check'
+    print; 'signal lifecycle passed'

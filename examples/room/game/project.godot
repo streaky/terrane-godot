@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+config/name="Terrane Collectible Room"
+run/main_scene="res://room.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[physics]
+3d/physics_engine="Dummy"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
