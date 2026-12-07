@@ -57,6 +57,9 @@ function step-room; view shared ref room-view, game shared ref session, player s
         if game.rules.score == 0 and (area-overlaps-body; view.pickup, player)
             received = collect-signal; game.rules
             if received
+                visual-pickup; view.root
+                animation-pickup; view.root
+                audio-pickup; view.root
                 view.pickup.queue-free;
                 write-label; view.root, 'HUD/Score', 'SIGNAL  ' + (score-text; game.rules)
                 write-label; view.root, 'Exit/Status', 'UPLINK ONLINE'
@@ -112,6 +115,9 @@ function enter-room; root scene-node-2d, game shared ref session
         view = shared ref (instance room-view; root, pickup, exit)
         start-round; game.rules
         game.room = view
+        visual-ready; root
+        animation-ready; root
+        audio-ready; root
         room-keys; view, game
         tick = function;
             if advance-clock; game.rules

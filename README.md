@@ -17,6 +17,12 @@ Press **Space** to start. Use **WASD** or the **arrow keys** to collect the sign
 
 To play through the same scenes without opening a window, run `godot --headless --path "$project" --fixed-fps 60 --script res://tests/round.gd`.
 
+Watch the [recorded playthrough](examples/round/videos/signal-run.mp4), or run `examples/round/record.sh` to regenerate it from the same test with game audio. Recording opens a rendered Godot window and requires FFmpeg; the ordinary headless test writes no video.
+
+At pickup, watch the two relay lights: one flashes and returns to its original color while its neighbor stays unchanged. The scanner interrupts its sweep to confirm receipt, and a positional chime plays over the room music. The example owns these cues; the library provides [material controls](docs/materials.md), [animation playback](docs/animation.md), and [audio playback and routing](docs/audio.md).
+
+For the focused checks, run `godot --headless --path "$project" --fixed-fps 60 --script res://tests/feedback.gd` and `godot --headless --path "$project" --script res://tests/audio.gd`. The audio test inspects actual mix samples on separate buses; run it without `--fixed-fps` so the audio mixer and simulation advance together.
+
 ## Run the motion example
 
 With `terrane` and Godot 4.7 (`godot`) on `PATH`, run these commands from the `terrane-godot` repository root:

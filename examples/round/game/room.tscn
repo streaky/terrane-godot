@@ -1,6 +1,9 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Theme" path="res://interface.tres" id="1"]
+[ext_resource type="PackedScene" path="res://feedback/relay_lights.tscn" id="Lights"]
+[ext_resource type="PackedScene" path="res://feedback/animation_scanner.tscn" id="Scanner"]
+[ext_resource type="PackedScene" path="res://feedback/music.tscn" id="Music"]
 
 [sub_resource type="RectangleShape2D" id="SideWall"]
 size = Vector2(12, 204)
@@ -82,6 +85,14 @@ offset_top = 107.0
 theme_override_colors/font_color = Color(0.62, 0.77, 0.83, 1)
 theme_override_font_sizes/font_size = 15
 text = "02  /  RELAY"
+
+[node name="RelayLights" parent="." instance=ExtResource("Lights")]
+position = Vector2(320, 170)
+
+[node name="Scanner" parent="." instance=ExtResource("Scanner")]
+position = Vector2(320, 290)
+
+[node name="Music" parent="." instance=ExtResource("Music")]
 
 [node name="Pickup" type="Area2D" parent="."]
 position = Vector2(320, 216)

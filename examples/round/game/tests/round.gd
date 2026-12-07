@@ -58,6 +58,8 @@ func _run() -> void:
 		_fail("Title did not give Start keyboard focus")
 		return
 	await _capture("title")
+	if OS.has_feature("movie"):
+		await _frames(90) # Give viewers time to read Start before the first input.
 	await _tap(KEY_SPACE)
 	if not await _scene("res://room.tscn"):
 		return
@@ -158,5 +160,22 @@ func _run() -> void:
 	if replay_clock.text != "TIME  1 s":
 		_fail("Replay clock did not advance once: " + replay_clock.text)
 		return
+	if not await _leave_audio_room():
+		return
 	print("Played title -> room -> pause -> room -> result; movement, pickup, camera, focus, timer and score passed.")
 	quit()
+
+func _leave_audio_room() -> bool:
+	# Fixed-fps tests can finish several scenes in less than one mixer cycle.
+	# Leave the scene normally, and let the real mixer release its pending voice.
+	var music := current_scene.get_node("Music") as AudioStreamPlayer
+	var voice: WeakRef = weakref(music.get_stream_playback())
+	if change_scene_to_file("res://title.tscn") != OK or not await _scene("res://title.tscn"):
+		return _fail("Could not leave the room for shutdown")
+	var deadline := Time.get_ticks_msec() + 2000
+	while voice.get_ref() != null and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+		await process_frame
+	if voice.get_ref() != null:
+		return _fail("Mixer retained the music after leaving its scene")
+	return true

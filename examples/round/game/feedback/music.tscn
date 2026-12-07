@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[node name="Music" type="AudioStreamPlayer"]
+process_mode = 3
+volume_db = -13.0
+bus = &"Music"
