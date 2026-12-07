@@ -23,6 +23,10 @@ public function connect-timer-timeout bool; owner scene-node-2d, path string, ca
     return rust
         crate::playable_ui::connect_timer(owner.id, &path, callback)
 
+public function start-timer bool; owner scene-node-2d, path string
+    return rust
+        crate::playable_ui::start_timer(owner.id, &path)
+
 public function focus-control bool; owner scene-node-2d, path string
     return rust
         crate::playable_ui::focus(owner.id, &path, true)

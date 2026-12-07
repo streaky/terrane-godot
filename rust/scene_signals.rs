@@ -65,6 +65,17 @@ pub(crate) fn link_gui_input(
     make_slot(receiver, Callback::GuiInput(callback)).1
 }
 
+pub(crate) fn link_variant(
+    receiver: i64,
+    callback: impl Fn(i64, &Variant) + Send + Sync + 'static,
+) -> Callable {
+    make_slot(receiver, Callback::Variant(Box::new(callback))).1
+}
+
+pub(crate) fn linked_serial(callable: &Callable) -> Option<i64> {
+    callable_slot(callable).map(|slot| slot.serial)
+}
+
 fn connect_slot(
     object: &mut Object,
     signal: &StringName,
@@ -181,7 +192,10 @@ enum Callback {
     Text(Arc<dyn Fn(String) + Send + Sync>),
     Void(Arc<dyn Fn() + Send + Sync>),
     GuiInput(Arc<dyn Fn(Gd<InputEvent>) + Send + Sync>),
+    Variant(VariantHook),
 }
+
+type VariantHook = Box<dyn Fn(i64, &Variant) + Send + Sync>;
 
 // Private ABI token: the engine returns our userdata only when this address
 // matches. The address, not the value, identifies this callable implementation.
@@ -265,6 +279,11 @@ unsafe extern "C" fn deliver(
                     let callback = Arc::clone(callback);
                     callback(event);
                 }
+            }
+            Callback::Variant(callback) if count == 1 => {
+                // SAFETY: Godot provides one live Variant argument for the call.
+                let payload = unsafe { &*(*args).cast::<Variant>() };
+                callback(slot.serial, payload);
             }
             _ => {}
         }

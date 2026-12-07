@@ -1,0 +1,7 @@
+namespace streaky/godot
+
+# Load an AudioStream and play it on an existing audio player. The scene owns
+# the player's lifetime, spatial setup, and bus; the stream controls looping.
+public function try-play-audio-stream resource-error|none; owner scene-node-2d, player-path string, stream-path string
+    return rust
+        crate::audio::play(owner.id, &player_path, &stream_path).err().map(Into::into)

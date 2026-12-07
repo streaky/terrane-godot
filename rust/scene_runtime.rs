@@ -54,7 +54,7 @@ fn find<T: GodotClass>(id: i64) -> Option<Gd<T>> {
     Gd::<T>::try_from_instance_id(InstanceId::try_from_i64(id)?).ok()
 }
 
-fn is_dying(node: &Node) -> bool {
+pub(crate) fn is_dying(node: &Node) -> bool {
     if node.is_queued_for_deletion() {
         return true;
     }
@@ -85,6 +85,18 @@ pub(crate) fn is_live(id: i64) -> bool {
 pub(crate) fn resolve(id: i64) -> Result<Gd<Node2D>, String> {
     require_scene_thread()?;
     live_node(id).ok_or_else(|| stale(id))
+}
+
+pub(crate) fn resolve_descendant(owner: i64, path: &str) -> Result<Gd<Node>, String> {
+    if path.split('/').any(|part| {
+        matches!(part, "" | "." | "..") || part.starts_with('%') || part.contains([':', '\0'])
+    }) {
+        return Err(format!("'{path}' is not a relative descendant path"));
+    }
+    resolve(owner)?
+        .get_node_or_null(&NodePath::from(path))
+        .filter(|node| !is_dying(node))
+        .ok_or_else(|| format!("descendant '{path}' is missing or queued for deletion"))
 }
 
 pub(crate) fn outcome<T>(result: Result<T, String>) -> GodotSceneOutcome<T> {

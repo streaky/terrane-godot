@@ -1,0 +1,74 @@
+namespace materials-test
+
+from /core/errors import throwable
+from /streaky/godot import scene-error, scene-node-2d, construct-node-2d, register-scene-ready, resource-error, resource-error-kind, try-load-sprite-texture, try-load-canvas-shader-material, set-private-shader-float
+
+function require throws scene-error; ok bool, detail string
+    if not ok
+        throw scene-error; detail
+
+function check-error throws scene-error; error resource-error, path string, expected string
+    require; error.path == path and error.expected-class == expected, 'wrong diagnostic payload: ' + error.message
+    require; (error.message.contains; path) and (error.message.contains; expected), 'diagnostic should name the path and expected type'
+
+function check-missing throws scene-error; sprite scene-node-2d
+    path = 'user://absent.tres'
+    error = try-load-sprite-texture; sprite, path
+    if error != none
+        kind = error.kind
+        match ref kind
+            case resource-error-kind::missing
+                require; error.actual-class == none, 'missing resource cannot have an actual type'
+                check-error; error, path, 'Texture2D'
+                return
+            case else
+                throw scene-error; 'unexpected missing-resource diagnostic: ' + error.message
+    throw scene-error; 'accepted an absent texture'
+
+function check-wrong-type throws scene-error; item scene-node-2d
+    path = 'user://texture.tres'
+    error = try-load-canvas-shader-material; item, path
+    if error != none
+        kind = error.kind
+        match ref kind
+            case resource-error-kind::wrong-type
+                actual = error.actual-class
+                if actual != none
+                    require; actual == 'GradientTexture2D', 'wrong actual type: ' + actual
+                else
+                    throw scene-error; 'wrong-type diagnostic did not give the actual type'
+                require; (error.message.contains; 'GradientTexture2D'), 'diagnostic should name the actual type'
+                check-error; error, path, 'ShaderMaterial'
+                return
+            case else
+                throw scene-error; 'unexpected wrong-type diagnostic: ' + error.message
+    throw scene-error; 'accepted a texture as a material'
+
+function fixture-node scene-node-2d throws scene-error; root scene-node-2d, path string
+    node = root.child; path
+    if node != none
+        return node
+    throw scene-error; 'fixture is missing ' + path
+
+function check-round-trip throws throwable; root scene-node-2d
+    probe = fixture-node; root, 'Probe'
+    check-missing; probe
+    check-wrong-type; probe
+    loaded = fixture-node; root, 'Loaded'
+    texture-failure = try-load-sprite-texture; loaded, 'user://texture.tres'
+    if texture-failure != none
+        throw move texture-failure
+    material-failure = try-load-canvas-shader-material; loaded, 'user://material.tres'
+    if material-failure != none
+        throw move material-failure
+    set-private-shader-float; loaded, 'amount', 0.75
+    construct-node-2d; root, 'Passed'
+
+function run-case; root scene-node-2d
+    try
+        check-round-trip; root
+    catch throwable as error
+        print; error.message
+
+function main;
+    register-scene-ready; 'typed-material-test', run-case

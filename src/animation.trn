@@ -1,0 +1,16 @@
+namespace streaky/godot
+
+# Start a saved clip from the beginning. Its callback receives true only for
+# natural completion, or false if replaced or explicitly stopped by this API.
+public function play-animation-clip throws scene-error; owner scene-node-2d, player-path string, clip string, on-end function from bool to none
+    # Minimal projection omits AnimationPlayer and its receiver-linked signals.
+    failure string|none = rust
+        crate::animation::play(owner.id, &player_path, &clip, on_end).err()
+    check-scene-failure; failure
+
+# Stop this player's current Terrane playback if one is active.
+public function stop-animation-clip bool throws scene-error; owner scene-node-2d, player-path string
+    result godot-scene-outcome of bool = rust
+        use crate::scene_runtime::outcome;
+        outcome(crate::animation::stop(owner.id, &player_path))
+    return scene-value; move result

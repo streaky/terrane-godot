@@ -15,7 +15,7 @@ use godot::init::is_editor_hint;
 use godot::prelude::*;
 
 use crate::SceneNode2d;
-use crate::scene_runtime::{require_scene_thread, resolve};
+use crate::scene_runtime::{require_scene_thread, resolve, resolve_descendant};
 use crate::scene_signals::{link_gui_input, link_void};
 
 type ReadyHook = Arc<dyn Fn(SceneNode2d) + Send + Sync>;
@@ -143,21 +143,11 @@ impl TerraneKeyboardListener {
     }
 }
 
-fn descendant(owner: i64, path: &str) -> Option<Gd<Node>> {
-    if path
-        .split('/')
-        .any(|part| {
-            matches!(part, "" | "." | "..") || part.starts_with('%') || part.contains([':', '\0'])
-        })
-    {
-        return None;
-    }
-    let node = resolve(owner).ok()?.get_node_or_null(&NodePath::from(path))?;
-    (!node.is_queued_for_deletion()).then_some(node)
-}
-
 pub(crate) fn connect_button(owner: i64, path: &str, callback: VoidHook) -> bool {
-    let Some(mut button) = descendant(owner, path).filter(|node| node.is_class("BaseButton")) else {
+    let Some(mut button) = resolve_descendant(owner, path)
+        .ok()
+        .filter(|node| node.is_class("BaseButton"))
+    else {
         return false;
     };
     let event_id = Arc::new(AtomicI64::new(0));
@@ -231,10 +221,23 @@ impl INode for TerraneButtonInput {
 }
 
 pub(crate) fn connect_timer(owner: i64, path: &str, callback: VoidHook) -> bool {
-    let Some(mut timer) = descendant(owner, path).filter(|node| node.is_class("Timer")) else {
+    let Some(mut timer) = resolve_descendant(owner, path)
+        .ok()
+        .filter(|node| node.is_class("Timer"))
+    else {
         return false;
     };
     timer.connect("timeout", &link_void(owner, callback)) == Error::OK
+}
+
+pub(crate) fn start_timer(owner: i64, path: &str) -> bool {
+    let Some(mut timer) = resolve_descendant(owner, path)
+        .ok()
+        .filter(|node| node.is_class("Timer") && node.is_inside_tree())
+    else {
+        return false;
+    };
+    timer.try_call("start", &[]).is_ok()
 }
 
 pub(crate) fn focus(owner: i64, path: &str, grab: bool) -> bool {
@@ -267,7 +270,9 @@ pub(crate) fn set_text(owner: i64, path: &str, text: &str) -> bool {
 }
 
 fn control(owner: i64, path: &str) -> Option<Gd<Node>> {
-    descendant(owner, path).filter(|node| node.is_class("Control"))
+    resolve_descendant(owner, path)
+        .ok()
+        .filter(|node| node.is_class("Control"))
 }
 
 pub(crate) fn set_paused(owner: i64, paused: bool) -> bool {
