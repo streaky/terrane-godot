@@ -16,3 +16,4 @@ effects = ["build"]
 
 [rust-modules]
 godot_bridge = "rust/godot_bridge.rs"
+embedded_host = "rust/embedded_host.rs"

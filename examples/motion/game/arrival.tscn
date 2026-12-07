@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[node name="Arrival" type="Node2D"]
+
+[node name="Banner" type="Polygon2D" parent="."]
+color = Color(0.24, 0.7, 0.55, 1)
+polygon = PackedVector2Array(0, 160, 640, 160, 640, 200, 0, 200)

@@ -8,5 +8,5 @@ rust-toolchain = "pinned"
 [profile]
 capabilities = ["build"]
 
-[terrane-dependencies.streaky.godot]
-path = "../.."
+[terrane-dependencies.example.motion-rules]
+path = "rules"

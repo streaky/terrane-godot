@@ -2,7 +2,7 @@
 
 `streaky/godot` is for developers who want to write their games in [Terrane](https://github.com/streaky/terrane) and use [Godot](https://godotengine.org/) as the engine. The goal is to let your Terrane program start Godot, load the world, and decide what happens in it. Integration goes both ways: a Godot scene should also be able to call Terrane code when a physics tick arrives, a player presses a button, or a node emits a signal.
 
-> **Early implementation · Linux x86-64.** The first example exercises Godot calling a Terrane behavior on each physics tick. Terrane-owned engine startup and the broader API below are still design goals.
+> **Early implementation · Linux x86-64.** Use stock Godot to run a Terrane behavior as an extension, or run the engine inside a Terrane executable using a matching Godot shared library. The broader API below is still a design goal.
 
 ## Run the motion example
 
@@ -16,6 +16,10 @@ godot --headless --path "$project" --fixed-fps 30 --script res://tests/motion.gd
 The first command builds the consumer and stages the extension and scene under `examples/motion/.trn/game`. The second checks two moving nodes, removes one, and checks that the other continues moving. Neither command needs a display. To see the two markers move, run `godot --path "$project"` on a display.
 
 [Writing a physics behavior](docs/physics-behaviors.md) explains registration, scene binding, and what the callback receives.
+
+## Start the engine from Terrane
+
+The [embedded motion example](docs/embedded-host.md) opens the same game from a Terrane `main`, selects a new scene in response to the active scene, and returns to the caller when the game closes. This path needs **libgodot**, not the `godot` command. The package provides a local build recipe; it does not replace the system installation.
 
 ## Working with Godot from Terrane
 

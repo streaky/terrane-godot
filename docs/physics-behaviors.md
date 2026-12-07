@@ -2,7 +2,7 @@
 
 The first supported behavior is deliberately small: update a 2D node's **local position** on a physics tick. Godot owns the scene and the clock. Game code supplies a Terrane function; it does not implement a Rust trait or write a Godot script to forward each tick.
 
-The [motion example](../examples/motion/src/main.trn) registers `slide-right` in its Terrane `main`. For a running game, the library invokes this entry point during extension initialization, before the scene's nodes become ready. Use it to register behaviors, not to run a game loop. The library does not invoke game startup during an editor import.
+Both entry points use the same [motion rules](../examples/motion/rules/src/motion.trn) to register `slide-right` before the scene's nodes become ready. When stock Godot loads the extension, the [extension's `main`](../examples/motion/src/main.trn) does the registration. When [Terrane hosts the engine](embedded-host.md), the executable supplies a setup callback instead: the library must not call the host's `main` again. Neither mode runs gameplay during an editor import.
 
 In a scene, add a `TerranePhysicsNode2D` and set its `behavior` property to the registered name. The node selects its callback when it becomes ready. Each physics tick passes that node's current local position and the elapsed time in seconds; the returned position is applied to that node. Two nodes may use the same callback without sharing a position. An unknown behavior is reported and that node stops processing physics ticks.
 

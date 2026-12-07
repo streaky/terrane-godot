@@ -1,0 +1,23 @@
+namespace motion-host
+
+from /core/errors import throwable
+from /core/process import arguments
+from /example/motion-rules import register-motion
+from /streaky/godot import embedded-action, embedded-error, run-embedded
+
+function main throws throwable;
+    args = arguments;
+    if args.length < 2 or args.length > 3
+        throw embedded-error; 'usage: motion-host ENGINE-LIBRARY PROJECT [--headless]'
+    headless = args.length == 3
+    if headless and args[2].text != '--headless'
+        throw embedded-error; 'expected --headless as the third argument'
+    decide = function embedded-action; path string
+        print; 'active: ' + path
+        if path == 'res://motion.tscn'
+            return instance embedded-action::change-scene; path = 'res://arrival.tscn'
+        if headless
+            return embedded-action::quit
+        return embedded-action::keep-running
+    run-embedded; args[0].text, args[1].text, headless, register-motion, decide
+    print; 'engine returned to Terrane'
