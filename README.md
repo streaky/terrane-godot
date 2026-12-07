@@ -10,6 +10,8 @@ The library aims to cover much of what [godot-rust](https://godot-rust.github.io
 
 Convenience and direct control should work together. For example, you might load a character scene with a single helper, then use the nodes in that same scene to start a walk animation or change a material when the character takes damage. The library provides access to the engine; your game decides what a hit means and how the character reacts.
 
+[Library design: what belongs in `streaky/godot`, and what belongs in a game](docs/library-boundary.md)
+
 ## License
 
 [MIT](LICENSE)
