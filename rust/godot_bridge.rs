@@ -1,0 +1,107 @@
+#![allow(unsafe_code, reason = "Godot requires an unsafe ExtensionLibrary implementation")]
+
+//! Godot class/entrypoint registration and physics dispatch. Terrane cannot yet
+//! generate the `gdextension`, `GodotClass`, or `godot_api` registrations or
+//! declare their lifecycle hooks. Remove this module once a generated extension
+//! can load this class with its exported property and dispatch its physics hook.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use godot::classes::{INode2D, Node2D};
+use godot::init::is_editor_hint;
+use godot::prelude::*;
+
+use crate::PhysicsPosition2d;
+
+type PhysicsTick = Arc<dyn Fn(PhysicsPosition2d, f64) -> PhysicsPosition2d + Send + Sync>;
+
+// Registration and resolution happen on the scene thread. After ready, the node
+// owns its chosen callback share; no registry lookup occurs on physics ticks.
+thread_local! {
+    static PHYSICS_BEHAVIORS: RefCell<HashMap<StringName, PhysicsTick>> = RefCell::default();
+}
+
+pub(crate) fn register_physics_2d(name: String, tick: PhysicsTick) {
+    PHYSICS_BEHAVIORS.with_borrow_mut(|behaviors| {
+        behaviors.insert(StringName::from(name.as_str()), tick);
+    });
+}
+
+struct TerraneGodotExtension;
+
+#[gdextension(entry_symbol = terrane_godot_init)]
+// SAFETY: The godot-rust macro supplies the ABI entrypoint. These hooks only
+// register callbacks during game startup and drop the registry on scene teardown.
+unsafe impl ExtensionLibrary for TerraneGodotExtension {
+    fn on_stage_init(stage: InitStage) {
+        if stage == InitStage::Scene && !is_editor_hint() {
+            initialize_consumer();
+        }
+    }
+
+    fn on_stage_deinit(stage: InitStage) {
+        if stage == InitStage::Scene && !is_editor_hint() {
+            PHYSICS_BEHAVIORS.with_borrow_mut(HashMap::clear);
+        }
+    }
+}
+
+fn initialize_consumer() {
+    // Terrane emits `main` at the crate root for the consuming application.
+    // This inner glob finds the generated main when present. A standalone
+    // library check has no application main and cannot load in Godot.
+    #[allow(dead_code, reason = "a consumer's crate-root main takes precedence")]
+    fn main() {
+        panic!("the Godot extension requires a Terrane dynamic-library application");
+    }
+    {
+        #[allow(unused_imports, reason = "a standalone library check has no main")]
+        use crate::*;
+        main();
+    }
+}
+
+#[derive(GodotClass)]
+#[class(base = Node2D)]
+struct TerranePhysicsNode2D {
+    base: Base<Node2D>,
+    #[export]
+    behavior: StringName,
+    tick: Option<PhysicsTick>,
+}
+
+#[godot_api]
+impl INode2D for TerranePhysicsNode2D {
+    fn init(base: Base<Node2D>) -> Self {
+        Self {
+            base,
+            behavior: StringName::default(),
+            tick: None,
+        }
+    }
+
+    fn ready(&mut self) {
+        self.tick = PHYSICS_BEHAVIORS.with_borrow(|behaviors| behaviors.get(&self.behavior).cloned());
+        let bound = self.tick.is_some();
+        if !bound {
+            godot_error!(
+                "TerranePhysicsNode2D: unregistered physics behavior `{}`",
+                self.behavior
+            );
+        }
+        self.base_mut().set_physics_process(bound);
+    }
+
+    fn physics_process(&mut self, delta: f64) {
+        let Some(tick) = &self.tick else {
+            return;
+        };
+        // `base()`/`base_mut()` lend Godot's engine base from the registered
+        // class. Terrane handles position I/O on those scoped node borrows.
+        let position = crate::read_physics_position(&self.base());
+        let next = tick(position, delta);
+        crate::write_physics_position(&mut self.base_mut(), next);
+    }
+}

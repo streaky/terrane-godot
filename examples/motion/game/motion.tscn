@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[node name="Motion" type="Node2D"]
+
+[node name="First" type="TerranePhysicsNode2D" parent="."]
+behavior = &"slide-right"
+position = Vector2(112, 128)
+
+[node name="Marker" type="Polygon2D" parent="First"]
+color = Color(0.28, 0.86, 0.97, 1)
+polygon = PackedVector2Array(-18, -16, 19, 0, -18, 16)
+
+[node name="Second" type="TerranePhysicsNode2D" parent="."]
+behavior = &"slide-right"
+position = Vector2(208, 232)
+
+[node name="Marker" type="Polygon2D" parent="Second"]
+color = Color(1, 0.67, 0.25, 1)
+polygon = PackedVector2Array(0, -19, 19, 0, 0, 19, -19, 0)

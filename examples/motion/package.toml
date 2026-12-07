@@ -1,0 +1,12 @@
+package = "godot-motion"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"godot-motion" = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot]
+path = "../.."

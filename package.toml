@@ -1,0 +1,18 @@
+package = "streaky/godot"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"streaky/godot" = "src"
+
+[profile]
+capabilities = ["build"]
+
+[rust-dependencies.godot]
+version = "=0.5.5"
+features = ["api-4-7"]
+default-features = false
+effects = ["build"]
+
+[rust-modules]
+godot_bridge = "rust/godot_bridge.rs"

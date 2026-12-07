@@ -1,0 +1,34 @@
+namespace streaky/godot
+
+from /deps/godot/builtin import Vector2 as native-vector
+from /deps/godot/classes import Node2D as native-node
+
+# Called with scoped borrows of the registered class's Godot base. Access to
+# that base remains with the host hook; the ordinary engine calls are projected.
+public class physics-position-2d
+    x float64
+    y float64
+
+    function construct; x float64, y float64
+        this.x = x
+        this.y = y
+
+# Register a named position update from the consuming application's main.
+# A TerranePhysicsNode2D selects it by its behavior property when it becomes ready.
+# The callback returns the new local position given the current position and time
+# since the last physics tick in seconds.
+public function register-physics-2d; name string, tick function from physics-position-2d, float64 to physics-position-2d
+    # Terrane cannot call maintained Rust modules as projected APIs. Remove this
+    # adapter when the generated Godot host interface can register source callbacks.
+    rust
+        crate::godot_bridge::register_physics_2d(name, tick);
+
+private function read-physics-position physics-position-2d; node ref native-node
+    position native-vector = node.get_position;
+    return instance physics-position-2d; position.x, position.y
+
+private function write-physics-position; node mutable ref native-node, position physics-position-2d
+    x float32 = position.x.coerce.lossy; float32
+    y float32 = position.y.coerce.lossy; float32
+    next native-vector = native-vector::new; x, y
+    node.set_position; next
