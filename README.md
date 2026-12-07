@@ -21,6 +21,18 @@ The first command builds the consumer and stages the extension and scene under `
 
 The [embedded motion example](docs/embedded-host.md) opens the same game from a Terrane `main`, selects a new scene in response to the active scene, and returns to the caller when the game closes. This path needs **libgodot**, not the `godot` command. The package provides a local build recipe; it does not replace the system installation.
 
+## Build a room from scene instances
+
+The [room example](examples/room/src/main.trn) instantiates two collectibles from one saved scene and attaches a new child from Terrane. It collects one item, carries the other into the next room, and leaves the old room's score listener behind. To run its headless check:
+
+```sh
+engine=$(tools/build-libgodot.sh)
+app=$(examples/room/build.sh)
+python examples/room/test.py "$app" "$engine"
+```
+
+See [scene instances](docs/scene-instances.md) for node identity and lifetimes, [scene signals](docs/scene-signals.md) for payloads and disconnection, and [scene authoring](docs/scene-authoring.md) for generating a saved scene rather than building it at runtime.
+
 ## Working with Godot from Terrane
 
 The library aims to cover much of what [godot-rust](https://godot-rust.github.io/) can do, without making game authors write Rust or organize their code around Rust APIs. This includes working with scenes and individual nodes, handling input and signals, placing imported models, setting shader parameters on materials, and playing animations.

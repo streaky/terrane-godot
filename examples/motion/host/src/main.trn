@@ -2,7 +2,7 @@ namespace motion-host
 
 from /core/errors import throwable
 from /core/process import arguments
-from /example/motion-rules import register-motion
+from /generated/godot-physics import register-physics-behaviors
 from /streaky/godot import embedded-action, embedded-error, run-embedded
 
 function main throws throwable;
@@ -19,5 +19,5 @@ function main throws throwable;
         if headless
             return embedded-action::quit
         return embedded-action::keep-running
-    run-embedded; args[0].text, args[1].text, headless, register-motion, decide
+    run-embedded; args[0].text, args[1].text, headless, register-physics-behaviors, decide
     print; 'engine returned to Terrane'

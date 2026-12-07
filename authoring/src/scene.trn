@@ -1,0 +1,141 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list, set
+from /core/errors import throwable
+
+public class scene-authoring-error implements throwable
+    message string
+
+    function construct; message string
+        this.message = message
+
+    function render string;
+        return this.message
+
+# The physics consumer derives this key and checks the corresponding callback.
+public class physics-binding-2d
+    key string
+
+    function construct; key string
+        this.key = key
+
+public class scene-point-2d
+    x float64
+    y float64
+
+    function construct; x float64, y float64
+        this.x = x
+        this.y = y
+
+public class scene-color
+    red float64
+    green float64
+    blue float64
+    alpha float64
+
+    function construct; red float64, green float64, blue float64, alpha float64 = 1.0
+        this.red = red
+        this.green = green
+        this.blue = blue
+        this.alpha = alpha
+
+enum authored-node-kind-2d
+    plain
+    physics; binding physics-binding-2d
+    polygon; color scene-color, vertices list of scene-point-2d
+
+public class authored-node-2d
+    name string
+    kind authored-node-kind-2d
+    parent string|none
+    position scene-point-2d|none
+
+    function construct; name string, kind authored-node-kind-2d, parent string|none = none, position scene-point-2d|none = none
+        this.name = name
+        this.kind = kind
+        this.parent = parent
+        this.position = position
+
+private function require-name; name string
+    if name == ''
+        throw scene-authoring-error; 'scene names and behavior keys must not be empty'
+    allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'
+    for scalar in name.scalars
+        if not (allowed.contains; scalar)
+            throw scene-authoring-error; 'invalid scene name or behavior key: ' + name
+
+private function require-point; point ref scene-point-2d, name string
+    if not point.x.finite or not point.y.finite
+        throw scene-authoring-error; 'non-finite scene coordinate for ' + name
+
+private function validate-kind; kind ref authored-node-kind-2d, name string
+    match ref kind
+        case authored-node-kind-2d::plain
+            return
+        case authored-node-kind-2d::physics; binding
+            require-name; binding.key
+        case authored-node-kind-2d::polygon; color, vertices
+            if not color.red.finite or not color.green.finite or not color.blue.finite or not color.alpha.finite
+                throw scene-authoring-error; 'non-finite scene color for ' + name
+            if vertices.length < 3
+                throw scene-authoring-error; 'a polygon needs at least three points: ' + name
+            for vertex in vertices
+                require-point; vertex, name
+
+private function validate-nodes; nodes ref list of authored-node-2d
+    if nodes.length == 0
+        throw scene-authoring-error; 'a scene needs a root node'
+    paths set of string = set;
+    for node in nodes
+        name = node.name
+        require-name; name
+        parent = node.parent
+        if parent != none
+            if not (paths.contains; parent)
+                throw scene-authoring-error; "parent of {name} must precede it: {parent}"
+            path = name
+            if parent != '.'
+                path = "{parent}/{name}"
+            if paths.contains; path
+                throw scene-authoring-error; 'duplicate node path: ' + path
+            paths.add; path
+        else
+            if paths.contains; '.'
+                throw scene-authoring-error; 'a scene can have only one root node'
+            paths.add; '.'
+        position = node.position
+        if position != none
+            require-point; position, name
+        validate-kind; node.kind, name
+
+private function write-node; output function from string to none throws scene-authoring-error, node ref authored-node-2d
+    header = "\n[node name=\"{node.name}\" type=\""
+    parent = node.parent
+    suffix = "\"]\n"
+    if parent != none
+        suffix = "\" parent=\"{parent}\"]\n"
+    position = node.position
+    position-line = ''
+    if position != none
+        position-line = "position = Vector2({position.x}, {position.y})\n"
+    kind = ref node.kind
+    match ref kind
+        case authored-node-kind-2d::plain
+            output; "{header}Node2D{suffix}{position-line}"
+        case authored-node-kind-2d::physics; binding
+            output; "{header}TerranePhysicsNode2D{suffix}behavior = &\"{binding.key}\"\n{position-line}"
+        case authored-node-kind-2d::polygon; color, vertices
+            output; "{header}Polygon2D{suffix}{position-line}color = Color({color.red}, {color.green}, {color.blue}, {color.alpha})\npolygon = PackedVector2Array("
+            separator = ''
+            for vertex in vertices
+                output; "{separator}{vertex.x}, {vertex.y}"
+                separator = ', '
+            output; ")\n"
+
+# Write the nodes in caller order, after validating the whole tree. The caller
+# chooses a sink and owns publication if it is writing to a file.
+public function write-scene-2d; output function from string to none throws scene-authoring-error, nodes ref list of authored-node-2d
+    validate-nodes; nodes
+    output; "[gd_scene format=3]\n"
+    for node in nodes
+        write-node; output, node

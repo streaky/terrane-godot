@@ -1,9 +1,6 @@
 namespace example/motion-rules
 
-from /streaky/godot import physics-position-2d, register-physics-2d
+from /streaky/godot import physics-position-2d
 
-public function register-motion;
-    register-physics-2d; 'slide-right', slide-right
-
-function slide-right physics-position-2d; position physics-position-2d, delta float64
+public function slide-right physics-position-2d; position physics-position-2d, delta float64
     return instance physics-position-2d; (position.x + 30.0 * delta), position.y

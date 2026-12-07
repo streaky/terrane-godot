@@ -5,7 +5,9 @@ cd -- "$(dirname -- "$0")"
 artifact=$(terrane build .)
 stage=.trn/game
 mkdir -p "$stage/bin" "$stage/.godot"
-cp -R game/. "$stage/"
+install -m 644 game/{project.godot,arrival.tscn,motion.gdextension} "$stage/"
+cp -R game/tests "$stage/"
+./stage-scene.sh "$stage" "$@"
 install -m 755 "$artifact" "$stage/bin/libmotion.so"
 # Load the class at engine startup, not partway through an editor import.
 # The scene uses only built-in polygons; there are no assets to import.

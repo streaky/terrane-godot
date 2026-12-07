@@ -1,0 +1,19 @@
+package = "motion-generator"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+"motion-generator" = "src"
+
+[terrane-dependencies.example.motion-rules]
+path = "../rules"
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../authoring"
+
+[consumers.physics]
+tool = "streaky/godot-authoring::physics"
+declarations = ["/example/motion-rules::slide-right"]
+
+[profile]
+capabilities = ["build", "process"]
