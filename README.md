@@ -4,6 +4,19 @@
 
 > **Early implementation · Linux x86-64.** Use stock Godot to run a Terrane behavior as an extension, or run the engine inside a Terrane executable using a matching Godot shared library. The broader API below is still a design goal.
 
+## Play a round
+
+The [playable example](examples/round/) uses stock Godot and a Terrane game extension. From the package root:
+
+```sh
+project=$(examples/round/build.sh)
+godot --path "$project"
+```
+
+Press **Space** to start. Use **WASD** or the **arrow keys** to collect the signal and reach the transmitter. **Esc** pauses the room, and **Space** resumes from the focused button. At the transmitter, a fresh press of **Space** delivers the signal and takes the score into the result scene.
+
+To play through the same scenes without opening a window, run `godot --headless --path "$project" --fixed-fps 60 --script res://tests/round.gd`.
+
 ## Run the motion example
 
 With `terrane` and Godot 4.7 (`godot`) on `PATH`, run these commands from the `terrane-godot` repository root:

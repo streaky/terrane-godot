@@ -1,0 +1,15 @@
+package = "round-game"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+round-game = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot]
+path = "../.."
+
+[terrane-dependencies.example.round-rules]
+path = "rules"

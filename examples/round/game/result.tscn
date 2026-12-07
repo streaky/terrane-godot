@@ -1,0 +1,69 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Theme" path="res://interface.tres" id="1"]
+
+[node name="Result" type="TerraneUiNode2D"]
+behavior = &"round-result"
+
+[node name="Horizon" type="Polygon2D" parent="."]
+color = Color(0.062, 0.11, 0.17, 1)
+polygon = PackedVector2Array(0, 247, 640, 126, 640, 360, 0, 360)
+
+[node name="Frame" type="Panel" parent="."]
+offset_left = 32.0
+offset_top = 26.0
+offset_right = 608.0
+offset_bottom = 334.0
+mouse_filter = 2
+theme = ExtResource("1")
+
+[node name="Insignia" type="Polygon2D" parent="."]
+position = Vector2(515, 130)
+color = Color(0.1, 0.28, 0.27, 1)
+polygon = PackedVector2Array(0, -52, 52, 0, 0, 52, -52, 0)
+
+[node name="Check" type="Polygon2D" parent="Insignia"]
+color = Color(0.45, 0.95, 0.81, 1)
+polygon = PackedVector2Array(-28, 0, -21, -8, -7, 5, 20, -23, 28, -14, -6, 20)
+
+[node name="Menu" type="Control" parent="."]
+mouse_filter = 2
+theme = ExtResource("1")
+
+[node name="Receipt" type="Label" parent="Menu"]
+offset_left = 66.0
+offset_top = 52.0
+theme_override_colors/font_color = Color(0.45, 0.95, 0.81, 1)
+theme_override_font_sizes/font_size = 15
+text = "RELAY STATION  /  TRANSMISSION RECEIPT"
+
+[node name="Heading" type="Label" parent="Menu"]
+offset_left = 64.0
+offset_top = 77.0
+theme_override_font_sizes/font_size = 42
+text = "UPLINK COMPLETE"
+
+[node name="Score" type="Label" parent="Menu"]
+offset_left = 66.0
+offset_top = 151.0
+theme_override_colors/font_color = Color(0.94, 0.8, 0.45, 1)
+theme_override_font_sizes/font_size = 22
+
+[node name="Time" type="Label" parent="Menu"]
+offset_left = 66.0
+offset_top = 184.0
+theme_override_colors/font_color = Color(0.78, 0.87, 0.94, 1)
+
+[node name="Replay" type="Button" parent="Menu"]
+offset_left = 66.0
+offset_top = 237.0
+offset_right = 253.0
+offset_bottom = 283.0
+text = "RUN AGAIN"
+
+[node name="Controls" type="Label" parent="Menu"]
+offset_left = 66.0
+offset_top = 294.0
+theme_override_colors/font_color = Color(0.72, 0.82, 0.9, 1)
+theme_override_font_sizes/font_size = 15
+text = "SPACE  confirm"
