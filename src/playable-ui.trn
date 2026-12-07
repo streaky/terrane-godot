@@ -1,0 +1,55 @@
+namespace streaky/godot
+
+from /deps/godot/classes import CanvasItem as native-ui-canvas-item, SceneTree as native-ui-scene-tree
+
+# Bind a TerraneUiNode2D behavior name before instantiating its scene.
+public function register-scene-ready bool; name string, callback function from scene-node-2d to none
+    return rust
+        crate::playable_ui::register_ready(&name, callback)
+
+public function connect-raw-key bool; owner scene-node-2d, callback function from int64, bool, bool to bool
+    return rust
+        crate::playable_ui::connect_key(owner.id, false, callback)
+
+public function connect-unhandled-key bool; owner scene-node-2d, callback function from int64, bool, bool to bool
+    return rust
+        crate::playable_ui::connect_key(owner.id, true, callback)
+
+public function connect-button-pressed bool; owner scene-node-2d, path string, callback function to none
+    return rust
+        crate::playable_ui::connect_button(owner.id, &path, callback)
+
+public function connect-timer-timeout bool; owner scene-node-2d, path string, callback function to none
+    return rust
+        crate::playable_ui::connect_timer(owner.id, &path, callback)
+
+public function focus-control bool; owner scene-node-2d, path string
+    return rust
+        crate::playable_ui::focus(owner.id, &path, true)
+
+public function release-control-focus bool; owner scene-node-2d, path string
+    return rust
+        crate::playable_ui::focus(owner.id, &path, false)
+
+public function set-control-visible bool; owner scene-node-2d, path string, visible bool
+    return rust
+        crate::playable_ui::set_visible(owner.id, &path, visible)
+
+public function set-text bool; owner scene-node-2d, path string, text string
+    return rust
+        crate::playable_ui::set_text(owner.id, &path, &text)
+
+public function set-paused bool; owner scene-node-2d, paused bool
+    return rust
+        crate::playable_ui::set_paused(owner.id, paused)
+
+public function change-scene-to-file bool; owner scene-node-2d, path string
+    return rust
+        crate::playable_ui::change_scene(owner.id, &path)
+
+private function write-ui-visibility; item mutable ref native-ui-canvas-item, visible bool
+    # Native lookup lends this checked engine base for the projected call only.
+    item.set_visible; visible
+
+private function write-ui-paused; tree mutable ref native-ui-scene-tree, paused bool
+    tree.set_pause; paused

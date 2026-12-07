@@ -48,6 +48,8 @@ unsafe impl ExtensionLibrary for TerraneGodotExtension {
 
     fn on_stage_deinit(stage: InitStage) {
         if stage == InitStage::Scene && !is_editor_hint() {
+            crate::playable_physics::end();
+            crate::playable_ui::end();
             crate::scene_runtime::end();
             PHYSICS_BEHAVIORS.with_borrow_mut(HashMap::clear);
         }

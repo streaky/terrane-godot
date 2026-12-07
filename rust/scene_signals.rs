@@ -12,7 +12,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
-use godot::classes::Object;
+use godot::classes::{InputEvent, Object};
 use godot::global::Error;
 use godot::prelude::*;
 use godot::sys::{self, GodotFfi};
@@ -51,6 +51,31 @@ pub(crate) fn connect(
         return None;
     }
 
+    connect_slot(&mut object, &signal, receiver, Callback::Text(callback))
+}
+
+pub(crate) fn link_void(receiver: i64, callback: Arc<dyn Fn() + Send + Sync>) -> Callable {
+    make_slot(receiver, Callback::Void(callback)).1
+}
+
+pub(crate) fn link_gui_input(
+    receiver: i64,
+    callback: Arc<dyn Fn(Gd<InputEvent>) + Send + Sync>,
+) -> Callable {
+    make_slot(receiver, Callback::GuiInput(callback)).1
+}
+
+fn connect_slot(
+    object: &mut Object,
+    signal: &StringName,
+    receiver: i64,
+    callback: Callback,
+) -> Option<i64> {
+    let (serial, callable) = make_slot(receiver, callback);
+    (object.connect(signal, &callable) == Error::OK).then_some(serial)
+}
+
+fn make_slot(receiver: i64, callback: Callback) -> (i64, Callable) {
     static NEXT_SERIAL: AtomicI64 = AtomicI64::new(1);
     let serial = NEXT_SERIAL.fetch_add(1, Ordering::Relaxed);
     let callable = linked_callable(
@@ -62,7 +87,7 @@ pub(crate) fn connect(
             callback,
         },
     );
-    (object.connect(&signal, &callable) == Error::OK).then_some(serial)
+    (serial, callable)
 }
 
 pub(crate) fn emit(emitter: i64, name: &str, payload: &str) -> bool {
@@ -149,7 +174,13 @@ struct Slot {
     serial: i64,
     receiver: i64,
     active: AtomicBool,
-    callback: Arc<dyn Fn(String) + Send + Sync>,
+    callback: Callback,
+}
+
+enum Callback {
+    Text(Arc<dyn Fn(String) + Send + Sync>),
+    Void(Arc<dyn Fn() + Send + Sync>),
+    GuiInput(Arc<dyn Fn(Gd<InputEvent>) + Send + Sync>),
 }
 
 // Private ABI token: the engine returns our userdata only when this address
@@ -208,14 +239,34 @@ unsafe extern "C" fn deliver(
         // SAFETY: Godot keeps the Callable alive through this invocation. The
         // slot is shared, including across reentrant calls and disconnects.
         let slot = unsafe { &*userdata.cast::<Slot>() };
-        if count != 1 || !slot.active.load(Ordering::Relaxed) || resolve(slot.receiver).is_err() {
+        if !slot.active.load(Ordering::Relaxed) {
             return;
         }
-        // SAFETY: Godot provides one live Variant argument for the call.
-        let payload = unsafe { &*(*args).cast::<Variant>() };
-        if let Ok(text) = payload.try_to::<GString>() {
-            let callback = Arc::clone(&slot.callback);
-            callback(text.to_string());
+        let Ok(receiver) = resolve(slot.receiver) else {
+            return;
+        };
+        match &slot.callback {
+            Callback::Text(callback) if count == 1 => {
+                // SAFETY: Godot provides one live Variant argument for the call.
+                let payload = unsafe { &*(*args).cast::<Variant>() };
+                if let Ok(text) = payload.try_to::<GString>() {
+                    let callback = Arc::clone(callback);
+                    callback(text.to_string());
+                }
+            }
+            Callback::Void(callback) if count == 0 && receiver.is_inside_tree() => {
+                let callback = Arc::clone(callback);
+                callback();
+            }
+            Callback::GuiInput(callback) if count == 1 && receiver.is_inside_tree() => {
+                // SAFETY: Godot provides one live Variant argument for the call.
+                let event = unsafe { &*(*args).cast::<Variant>() };
+                if let Ok(event) = event.try_to::<Gd<InputEvent>>() {
+                    let callback = Arc::clone(callback);
+                    callback(event);
+                }
+            }
+            _ => {}
         }
     }));
     // SAFETY: Godot provides an initialized return slot and writable error.

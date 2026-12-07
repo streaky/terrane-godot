@@ -1,0 +1,28 @@
+namespace streaky/godot
+
+from /deps/godot/builtin import Vector2 as native-motion-vector
+
+# Register from the consumer's main; each matching TerranePlayerPhysics2D
+# instance dispatches its own parent body, fixed seconds, and input vector.
+public function register-player-physics-2d; name string, tick function from scene-node-2d, float64, physics-position-2d to none
+    # GDExtension virtual hooks and scene-local callback custody are native.
+    rust
+        crate::playable_physics::register(name, tick);
+
+public function move-body-and-collide scene-node-2d|none throws scene-error; body scene-node-2d, motion physics-position-2d
+    x float32 = motion.x.coerce.lossy; float32
+    y float32 = motion.y.coerce.lossy; float32
+    displacement native-motion-vector = native-motion-vector::new; x, y
+    # The minimal bindings do not project PhysicsBody2D or its collision object.
+    result godot-scene-outcome of (int64|none) = rust
+        use crate::scene_runtime::outcome;
+        outcome(crate::playable_physics::move_and_collide(body.id, displacement))
+    return optional-scene-node; move result
+
+# Read the Area2D's last physics overlap snapshot for a particular body.
+public function area-overlaps-body bool throws scene-error; area scene-node-2d, body scene-node-2d
+    # Resolve both live scene handles and check engine classes before dispatch.
+    result godot-scene-outcome of bool = rust
+        use crate::scene_runtime::outcome;
+        outcome(crate::playable_physics::area_overlaps_body(area.id, body.id))
+    return scene-value; move result

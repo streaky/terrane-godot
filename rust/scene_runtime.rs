@@ -42,7 +42,7 @@ fn scene_active() -> bool {
     STATE.with_borrow(Option::is_some)
 }
 
-fn require_scene_thread() -> Result<(), String> {
+pub(crate) fn require_scene_thread() -> Result<(), String> {
     if scene_active() {
         Ok(())
     } else {

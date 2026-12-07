@@ -1,0 +1,29 @@
+# Playable scenes: input, controls, and timers
+
+Import these operations from `/streaky/godot`. They operate on the active Godot scene thread. The game chooses the action bindings, focus order, pause rules, timer settings, and destination scenes.
+
+## Wire a scene when it becomes ready
+
+Use `TerraneUiNode2D` wherever a saved scene needs a Terrane ready callback. Set its exported `behavior` to the name passed to `register-scene-ready; name, callback` in the consumer's `main`. The callback receives a `scene-node-2d` for that instance after its children are ready. Register a name only once; it can be bound by multiple independent scene instances. Empty and duplicate names are rejected, and an unregistered behavior reports a Godot error when the node becomes ready. The registration is cleared at engine scene teardown.
+
+Control and timer paths are relative descendant names, for example `Menu/Continue`. Pass the node that should own the connection as `owner`; it does not have to be the scene root.
+
+## Keyboard input and GUI focus
+
+- `connect-raw-key; owner, callback` receives keyboard events during Godot's `_input`, **before** GUI handling. Use this for events that must be considered even when a control has focus.
+- `connect-unhandled-key; owner, callback` receives events during `_unhandled_input`, **after** the GUI and shortcut handlers. Use this for gameplay keys so a focused control can accept the event first.
+- Both callbacks take `(keycode, pressed, echo)`: Godot's logical key code, whether the key is pressed, and whether this is an auto-repeat event. Return `true` to mark the current viewport event handled; return `false` to leave propagation alone. These are dispatch callbacks, not global input polling; event consumption does not change the engine's global key state. The listener inherits its owner's process mode and leaves the tree with it.
+- `connect-button-pressed; owner, path, callback` connects a no-argument callback to the real `BaseButton.pressed` signal. A focused, enabled button receives its normal Godot `ui_accept` event before the library stops that event from reaching unhandled gameplay input. Other keys and programmatic signal emissions are not consumed by the connection. `focus-control` and `release-control-focus` invoke Godot focus methods on a `Control`. Configure focusability in the saved scene; a successful method call does not make an ineligible control focusable.
+- `set-control-visible; owner, path, visible` changes a control's visibility. `set-text; owner, path, text` updates a control that exposes `set_text`, such as `Label` or `Button`.
+
+## Pause, timers, and scene changes
+
+- `set-paused; owner, paused` sets the owner's `SceneTree` pause state. Author process modes on the nodes that should keep processing when paused or stop independently of their parent. Signals themselves are not disabled by pausing.
+- `connect-timer-timeout; owner, path, callback` connects a no-argument callback to a descendant `Timer` in the scene. Set wait time, `autostart`, `one_shot`, and process mode on that Timer as appropriate. An autostart Timer uses engine time and pause rules; this connection does not start or reset it.
+- `change-scene-to-file; owner, path` requests Godot's scene change to a project resource path such as `res://next.tscn`. A successful request removes the old scene from the tree before Godot installs the new one at the end of the frame; do not use the old scene for more work after requesting the change. Pause is a property of the tree, not the outgoing scene; the game decides whether to clear it.
+
+These operations return `false` if the owner or target is unavailable, the target has the wrong type, or the engine rejects the requested operation. Each successful connection adds one callback. The button and timer callbacks are synchronous; detaching the owning node suspends delivery and destroying either the owner or emitter removes the connection. Destroying an input owner releases the listener and its captures. A scene change does not carry these subscriptions or Timer nodes into the next scene; store data that needs to survive in consumer-owned state.
+
+## Native boundary
+
+`rust/playable_ui.rs` registers the lifecycle and input virtuals, resolves checked instance IDs and descendants, and marks the current input in its viewport. The minimal Godot bindings do not include `InputEventKey`, `Control`, `BaseButton`, or `Timer`; the bridge checks the engine class before calling class-specific methods or connecting built-in signals. Geometry-independent visibility and tree pause use projected calls on checked engine bases. Scene change uses native path conversion and the `Error` result. The shared receiver-linked callable in `rust/scene_signals.rs` handles reentrant delivery and engine-owned cleanup for both button and timer connections. No game policy or action names are registered by either bridge.
