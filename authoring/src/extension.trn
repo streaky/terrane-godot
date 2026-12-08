@@ -15,10 +15,12 @@ public class extension-version
 public class extension-library
     tags string
     file project-file-ref
+    relative-to-descriptor bool
 
-    function construct; tags string, file project-file-ref
+    function construct; tags string, file project-file-ref, relative-to-descriptor bool = false
         this.tags = tags
         this.file = move file
+        this.relative-to-descriptor = relative-to-descriptor
 
 public class extension-descriptor
     entry-symbol string
@@ -93,5 +95,10 @@ public function write-extension-descriptor; output function from string to none 
     entry = quoted-godot-string; descriptor.entry-symbol
     output; "[configuration]\nentry_symbol = {entry}\ncompatibility_minimum = \"{minimum}\"\n\n[libraries]\n"
     for library in descriptor.libraries
-        path = quoted-godot-string; library.file.path
+        source = library.file.path
+        if library.relative-to-descriptor
+            # The mapping was validated as a canonical project path above;
+            # here its root is the descriptor directory, not the running game.
+            source = source.replace; 'res://', ''
+        path = quoted-godot-string; source
         output; "{library.tags} = {path}\n"

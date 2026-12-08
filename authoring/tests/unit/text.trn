@@ -1,0 +1,88 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+from /core/testing import assert-equal-string, fail
+
+private class godot-text-capture
+    text string = ''
+
+private function capture-writer godot-text-writer; capture shared ref godot-text-capture
+    sink = function; fragment string
+        capture.text = capture.text + fragment
+    return instance godot-text-writer; sink
+
+function test-godot-scene-text-quotes-and-instances;
+    capture = shared ref (instance godot-text-capture;)
+    writer = capture-writer; capture
+    writer.scene;
+    writer.external; 'PackedScene', 'res://with"quote.tscn', 'ChildScene'
+    writer.node; 'Root', 'Node2D'
+    writer.property; 'metadata/value', (gd-string; "édition\t\"\\\r\n[node name=\"Fake\"]")
+    writer.instance-node; 'Child', 'ChildScene', '.'
+    writer.property; 'focus_neighbor_left', (gd-call; 'NodePath', (list; (gd-string; '../Other:position')))
+    writer.connection; 'ready', 'Child', '.', 'on_ready'
+    expected = ''.concat;
+        "[gd_scene format=3]\n\n[ext_resource type=\"PackedScene\" path=\"res://with\\\"quote.tscn\" id=\"ChildScene\"]\n",
+        "\n[node name=\"Root\" type=\"Node2D\"]\n",
+        "metadata/value = \"édition\\t\\\"\\\\\\r\\n[node name=\\\"Fake\\\"]\"\n",
+        "\n[node name=\"Child\" parent=\".\" instance=ExtResource(\"ChildScene\")]\n",
+        "focus_neighbor_left = NodePath(\"../Other:position\")\n",
+        "\n[connection signal=\"ready\" from=\"Child\" to=\".\" method=\"on_ready\"]\n"
+    assert-equal-string; expected, capture.text
+
+function test-godot-resource-text-compounds-and-nested-references;
+    capture = shared ref (instance godot-text-capture;)
+    writer = capture-writer; capture
+    writer.resource; 'Resource'
+    writer.external; 'Texture2D', 'res://image.png', 'Image'
+    writer.subresource; 'Resource', 'Nested'
+    writer.property; 'metadata/large', (gd-float; 10000000000000000.0)
+    writer.body;
+    values = gd-array; (list; (gd-sub; 'Nested'), (gd-int; -3), (gd-float; 2.0), (gd-bool; false))
+    bindings = gd-dict; (list; (gd-name; 'loaded')), (list; (gd-ext; 'Image'))
+    data = gd-dict; (list; (gd-string; 'args'), (gd-string; 'links')), (list; (move values), (move bindings))
+    writer.property; 'metadata/data', data
+    expected = ''.concat;
+        "[gd_resource type=\"Resource\" format=3]\n",
+        "\n[ext_resource type=\"Texture2D\" path=\"res://image.png\" id=\"Image\"]\n",
+        "\n[sub_resource type=\"Resource\" id=\"Nested\"]\nmetadata/large = 1e16\n",
+        "\n[resource]\n", 'metadata/data = {"args": [SubResource("Nested"), -3, 2.0, false], "links": {&"loaded": ExtResource("Image")}}', "\n"
+    assert-equal-string; expected, capture.text
+
+function test-godot-text-rejects-invalid-property-before-calling-sink;
+    capture = shared ref (instance godot-text-capture;)
+    writer = capture-writer; capture
+    try
+        writer.property; "text = true\n[node name=\"Injected\"]", (gd-bool; false)
+        fail; 'accepted a property key with embedded assignment and tag'
+    catch scene-authoring-error as error
+        assert-equal-string; "invalid Godot property key: text = true\n[node name=\"Injected\"]", error.message
+        assert-equal-string; '', capture.text
+
+private function expect-invalid-godot-call; name string, arguments list of godot-value, expected string
+    try
+        _ = gd-call; name, move arguments
+        fail; 'accepted an invalid Godot Variant constructor'
+    catch scene-authoring-error as error
+        assert-equal-string; expected, error.message
+
+function test-godot-text-rejects-invalid-constructor-names-and-arguments;
+    no-args list of godot-value = list;
+    expect-invalid-godot-call; 'Object', move no-args, 'unsupported Godot Variant constructor: Object'
+    wrong-arity = list; (gd-float; 1.0)
+    expect-invalid-godot-call; 'PackedVector2Array', move wrong-arity, 'invalid argument count for Godot Variant constructor: PackedVector2Array'
+    wrong-type = list; (gd-name; 'NameInsteadOfString')
+    expect-invalid-godot-call; 'NodePath', move wrong-type, 'invalid argument type or range for Godot Variant constructor: NodePath'
+
+function test-godot-text-propagates-sink-errors;
+    capture = shared ref (instance godot-text-capture;)
+    sink = function; _fragment string
+        capture.text = capture.text + 'call'
+        throw scene-authoring-error; 'sink write failed'
+    writer = instance godot-text-writer; sink
+    try
+        writer.property; 'visible', (gd-bool; false)
+        fail; 'writer swallowed the sink error'
+    catch scene-authoring-error as error
+        assert-equal-string; 'sink write failed', error.message
+        assert-equal-string; 'call', capture.text

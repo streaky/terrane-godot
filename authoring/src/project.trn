@@ -1,16 +1,23 @@
 namespace streaky/godot-authoring
 
-from /core/collections import list
+from /core/collections import list, set
+
+enum project-stretch-mode
+    disabled
+    canvas-items
+    viewport
 
 public class project-window
     viewport-width int32
     viewport-height int32
     resizable bool|none
+    stretch-mode project-stretch-mode|none
 
-    function construct; viewport-width int32, viewport-height int32, resizable bool|none = none
+    function construct; viewport-width int32, viewport-height int32, resizable bool|none = none, stretch-mode project-stretch-mode|none = none
         this.viewport-width = viewport-width
         this.viewport-height = viewport-height
         this.resizable = resizable
+        this.stretch-mode = stretch-mode
 
 enum project-physics-engine-3d
     dummy
@@ -39,6 +46,16 @@ public class project-rendering
         this.renderer = renderer
         this.clear-color = move clear-color
 
+public class project-input-action
+    name string
+    deadzone float64
+    physical-keycodes list of int32
+
+    function construct; name string, deadzone float64, physical-keycodes list of int32
+        this.name = move name
+        this.deadzone = deadzone
+        this.physical-keycodes = move physical-keycodes
+
 # Omitted settings use Godot's defaults. Feature tags retain caller order.
 public class project-settings
     title string
@@ -47,14 +64,16 @@ public class project-settings
     window project-window|none
     physics project-physics|none
     rendering project-rendering|none
+    input-actions (list of project-input-action)|none
 
-    function construct; title string, main-scene project-file-ref|none = none, features (list of string)|none = none, window project-window|none = none, physics project-physics|none = none, rendering project-rendering|none = none
+    function construct; title string, main-scene project-file-ref|none = none, features (list of string)|none = none, window project-window|none = none, physics project-physics|none = none, rendering project-rendering|none = none, input-actions (list of project-input-action)|none = none
         this.title = move title
         this.main-scene = move main-scene
         this.features = move features
         this.window = move window
         this.physics = move physics
         this.rendering = move rendering
+        this.input-actions = move input-actions
 
 private function require-project-text; value ref string, setting string
     for byte in value.bytes
@@ -72,6 +91,24 @@ private function require-main-scene; file ref project-file-ref
     else if not (path.contains.end; '.tscn')
         throw scene-authoring-error; 'main scene must end in .tscn, .scn or .res'
     require-project-file; file, suffix
+
+private function validate-input-actions; actions ref list of project-input-action
+    allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'
+    seen set of string = set;
+    for action in actions
+        if action.name == ''
+            throw scene-authoring-error; 'project input action name must not be empty'
+        for scalar in action.name.scalars
+            if not (allowed.contains; scalar)
+                throw scene-authoring-error; 'invalid project input action name: ' + action.name
+        if seen.contains; action.name
+            throw scene-authoring-error; 'duplicate project input action: ' + action.name
+        seen.add; action.name
+        if not action.deadzone.finite or action.deadzone < 0.0 or action.deadzone > 1.0
+            throw scene-authoring-error; 'project input deadzone must be between zero and one: ' + action.name
+        for keycode in action.physical-keycodes
+            if keycode <= 0
+                throw scene-authoring-error; 'project physical keycode must be positive: ' + action.name
 
 private function validate-project; project ref project-settings
     require-project-text; project.title, 'project title'
@@ -100,6 +137,9 @@ private function validate-project; project ref project-settings
         if color != none
             if not color.red.finite or not color.green.finite or not color.blue.finite or not color.alpha.finite
                 throw scene-authoring-error; 'project clear color must be finite'
+    actions = ref project.input-actions
+    if actions != none
+        validate-input-actions; actions
 
 private function project-physics-engine-name string; engine project-physics-engine-3d
     match engine
@@ -120,6 +160,19 @@ private function project-renderer-name string; renderer project-renderer
             return 'gl_compatibility'
         case project-renderer::dummy
             return 'dummy'
+
+private function write-input-actions; write function from string to none throws scene-authoring-error, actions ref list of project-input-action
+    if actions.length == 0
+        return
+    write; "\n[input]\n\n"
+    for action in actions
+        deadzone = float-token; action.deadzone
+        write; "{action.name}={{\n\"deadzone\": {deadzone},\n\"events\": ["
+        separator = ''
+        for keycode in action.physical-keycodes
+            write; "{separator}Object(InputEventKey,\"physical_keycode\":{keycode})"
+            separator = ', '
+        write; "]\n}}\n"
 
 # Validate the whole project before sending the first fragment to the sink.
 public function write-project-settings; write function from string to none throws scene-authoring-error, project ref project-settings
@@ -145,6 +198,18 @@ public function write-project-settings; write function from string to none throw
         resizable = window.resizable
         if resizable != none
             write; "window/size/resizable={resizable}\n"
+        stretch = window.stretch-mode
+        if stretch != none
+            match stretch
+                case project-stretch-mode::disabled
+                    write; "window/stretch/mode=\"disabled\"\n"
+                case project-stretch-mode::canvas-items
+                    write; "window/stretch/mode=\"canvas_items\"\n"
+                case project-stretch-mode::viewport
+                    write; "window/stretch/mode=\"viewport\"\n"
+    actions = ref project.input-actions
+    if actions != none
+        write-input-actions; write, actions
     physics = ref project.physics
     if physics != none
         ticks = physics.ticks-per-second
