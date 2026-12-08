@@ -1,0 +1,12 @@
+package = "shared-theme-example"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+"shared-theme-example" = "src"
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../authoring"
+
+[profile]
+capabilities = ["build", "filesystem", "process"]

@@ -1,0 +1,81 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+from /core/testing import assert-equal-string, fail
+
+private class resource-capture
+    text string = ''
+
+private function theme-asset theme-resource-ref; path string
+    return instance theme-resource-ref; (instance project-file-ref; path)
+
+private function expect-theme-error; theme authored-theme, expected string
+    capture = shared ref (instance resource-capture;)
+    sink = function; fragment string
+        capture.text = capture.text + fragment
+    try
+        write-theme-resource; sink, theme
+        fail; 'accepted an invalid Theme'
+    catch scene-authoring-error as error
+        assert-equal-string; expected, error.message
+        assert-equal-string; '', capture.text
+
+private function overflow-color-component float64; component float64
+    squared = component * component
+    raised = squared * squared
+    raised = raised * raised
+    return raised * raised
+
+function test-theme-validation-precedes-sink;
+    asset = theme-asset; 'res://themes/shared.tres'
+    zero int32 = 0
+    spacing = instance theme-value::integer-constant; value = zero
+    constant-item = instance theme-item; 'Label', 'line_spacing', spacing
+    bad-name = instance theme-item; 'Label', "font_color\n[resource]", spacing
+    expect-theme-error; (instance authored-theme; asset, (list; constant-item, bad-name)), "invalid Theme type or item name: font_color\n[resource]"
+    expect-theme-error; (instance authored-theme; asset, (list; constant-item, constant-item)), 'duplicate Theme item: Label/constants/line_spacing'
+    font-item = instance theme-item; 'Label', 'font_size', (instance theme-value::font-size; pixels = zero)
+    expect-theme-error; (instance authored-theme; asset, (list; constant-item, font-item)), 'Theme font size must be positive: Label/font_sizes/font_size'
+    infinity = overflow-color-component; 100_000_000_000_000_000_000.0
+    color = instance theme-value::color; red = infinity, green = 0.0, blue = 0.0, alpha = 1.0
+    color-item = instance theme-item; 'Label', 'font_color', color
+    expect-theme-error; (instance authored-theme; asset, (list; constant-item, color-item)), 'non-finite Theme color: Label/colors/font_color'
+    wrong-type = theme-asset; 'res://themes/shared.tscn'
+    expect-theme-error; (instance authored-theme; wrong-type, (list; constant-item)), 'expected a res:// project file ending in .tres: res://themes/shared.tscn'
+
+function test-theme-scene-references-are-typed-and-deduplicated;
+    shared-path = 'res://themes/Shared "Highlight".tres'
+    first = instance authored-node-kind-2d::themed-control; theme = (theme-asset; shared-path)
+    second = instance authored-node-kind-2d::themed-control; theme = (theme-asset; shared-path)
+    other = instance authored-node-kind-2d::themed-control; theme = (theme-asset; 'res://themes/Default.tres')
+    root = instance authored-node-2d; 'Screen', first
+    sidebar = instance authored-node-2d; 'Sidebar', second, '.'
+    footer = instance authored-node-2d; 'Footer', other, '.'
+    capture = shared ref (instance resource-capture;)
+    sink = function; fragment string
+        capture.text = capture.text + fragment
+    nodes = list; root, sidebar, footer
+    write-scene-2d; sink, nodes
+    expected = ''.concat;
+        "[gd_scene format=3]\n",
+        "\n[ext_resource type=\"Theme\" path=\"res://themes/Shared \\\"Highlight\\\".tres\" id=\"1_theme\"]\n",
+        "\n[ext_resource type=\"Theme\" path=\"res://themes/Default.tres\" id=\"2_theme\"]\n",
+        "\n[node name=\"Screen\" type=\"Control\"]\ntheme = ExtResource(\"1_theme\")\n",
+        "\n[node name=\"Sidebar\" type=\"Control\" parent=\".\"]\ntheme = ExtResource(\"1_theme\")\n",
+        "\n[node name=\"Footer\" type=\"Control\" parent=\".\"]\ntheme = ExtResource(\"2_theme\")\n"
+    assert-equal-string; expected, capture.text
+
+function test-theme-reference-validation-precedes-scene-sink;
+    root = instance authored-node-2d; 'Screen', (instance authored-node-kind-2d::plain;)
+    invalid = instance authored-node-kind-2d::themed-control; theme = (theme-asset; 'res://../Outside.tres')
+    sidebar = instance authored-node-2d; 'Sidebar', invalid, '.'
+    capture = shared ref (instance resource-capture;)
+    sink = function; fragment string
+        capture.text = capture.text + fragment
+    nodes = list; root, sidebar
+    try
+        write-scene-2d; sink, nodes
+        fail; 'accepted an invalid Theme reference'
+    catch scene-authoring-error as error
+        assert-equal-string; 'invalid project file path: res://../Outside.tres', error.message
+        assert-equal-string; '', capture.text

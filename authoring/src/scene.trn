@@ -1,6 +1,6 @@
 namespace streaky/godot-authoring
 
-from /core/collections import list, set
+from /core/collections import list, map, set
 from /core/errors import throwable
 
 public class scene-authoring-error implements throwable
@@ -39,10 +39,18 @@ public class scene-color
         this.blue = blue
         this.alpha = alpha
 
+# Identifies a project asset, regardless of which tool produced it.
+public class theme-resource-ref
+    file project-file-ref
+
+    function construct; file project-file-ref
+        this.file = file
+
 enum authored-node-kind-2d
     plain
     physics; binding physics-binding-2d
     polygon; color scene-color, vertices list of scene-point-2d
+    themed-control; theme theme-resource-ref
 
 public class authored-node-2d
     name string
@@ -68,7 +76,7 @@ private function require-point; point ref scene-point-2d, name string
     if not point.x.finite or not point.y.finite
         throw scene-authoring-error; 'non-finite scene coordinate for ' + name
 
-private function validate-kind; kind ref authored-node-kind-2d, name string
+private function validate-kind; kind ref authored-node-kind-2d, name string, themes mutable ref map of string, int
     match ref kind
         case authored-node-kind-2d::plain
             return
@@ -81,11 +89,17 @@ private function validate-kind; kind ref authored-node-kind-2d, name string
                 throw scene-authoring-error; 'a polygon needs at least three points: ' + name
             for vertex in vertices
                 require-point; vertex, name
+        case authored-node-kind-2d::themed-control; theme
+            known = themes.get.checked; theme.file.path
+            if known == none
+                require-project-file; theme.file, '.tres'
+                themes.set; theme.file.path, themes.length + 1
 
-private function validate-nodes; nodes ref list of authored-node-2d
+private function validate-nodes map of string, int; nodes ref list of authored-node-2d
     if nodes.length == 0
         throw scene-authoring-error; 'a scene needs a root node'
     paths set of string = set;
+    themes map of string, int = map;
     for node in nodes
         name = node.name
         require-name; name
@@ -106,7 +120,8 @@ private function validate-nodes; nodes ref list of authored-node-2d
         position = node.position
         if position != none
             require-point; position, name
-        validate-kind; node.kind, name
+        validate-kind; node.kind, name, themes
+    return themes
 
 # Undotted numbers without an exponent are parsed as int64 by Godot, even
 # inside Vector2, Color and PackedVector2Array constructors.
@@ -123,30 +138,40 @@ private function float-token string; value float64
         return token
     return token + '.0'
 
-private function write-node; output function from string to none throws scene-authoring-error, node ref authored-node-2d
+private function color-token string; red float64, green float64, blue float64, alpha float64
+    r = float-token; red
+    g = float-token; green
+    b = float-token; blue
+    a = float-token; alpha
+    return "Color({r}, {g}, {b}, {a})"
+
+private function position-token string; position ref (scene-point-2d|none), control bool = false
+    if position != none
+        x = float-token; position.x
+        y = float-token; position.y
+        if control
+            return "offset_left = {x}\noffset_top = {y}\noffset_right = {x}\noffset_bottom = {y}\n"
+        return "position = Vector2({x}, {y})\n"
+    return ''
+
+private function write-node; output function from string to none throws scene-authoring-error, node ref authored-node-2d, themes ref map of string, int
     header = "\n[node name=\"{node.name}\" type=\""
     parent = node.parent
     suffix = "\"]\n"
     if parent != none
         suffix = "\" parent=\"{parent}\"]\n"
-    position = node.position
-    position-line = ''
-    if position != none
-        x = float-token; position.x
-        y = float-token; position.y
-        position-line = "position = Vector2({x}, {y})\n"
     kind = ref node.kind
     match ref kind
         case authored-node-kind-2d::plain
+            position-line = position-token; node.position
             output; "{header}Node2D{suffix}{position-line}"
         case authored-node-kind-2d::physics; binding
+            position-line = position-token; node.position
             output; "{header}TerranePhysicsNode2D{suffix}behavior = &\"{binding.key}\"\n{position-line}"
         case authored-node-kind-2d::polygon; color, vertices
-            red = float-token; color.red
-            green = float-token; color.green
-            blue = float-token; color.blue
-            alpha = float-token; color.alpha
-            output; "{header}Polygon2D{suffix}{position-line}color = Color({red}, {green}, {blue}, {alpha})\npolygon = PackedVector2Array("
+            position-line = position-token; node.position
+            token = color-token; color.red, color.green, color.blue, color.alpha
+            output; "{header}Polygon2D{suffix}{position-line}color = {token}\npolygon = PackedVector2Array("
             separator = ''
             for vertex in vertices
                 x = float-token; vertex.x
@@ -154,11 +179,18 @@ private function write-node; output function from string to none throws scene-au
                 output; "{separator}{x}, {y}"
                 separator = ', '
             output; ")\n"
+        case authored-node-kind-2d::themed-control; theme
+            position-line = position-token; node.position, true
+            id = themes[theme.file.path]
+            output; "{header}Control{suffix}{position-line}theme = ExtResource(\"{id}_theme\")\n"
 
 # Write the nodes in caller order, after validating the whole tree. The caller
 # chooses a sink and owns publication if it is writing to a file.
 public function write-scene-2d; output function from string to none throws scene-authoring-error, nodes ref list of authored-node-2d
-    validate-nodes; nodes
+    themes = validate-nodes; nodes
     output; "[gd_scene format=3]\n"
+    for path, id in themes
+        token = quoted-godot-string; path
+        output; "\n[ext_resource type=\"Theme\" path={token} id=\"{id}_theme\"]\n"
     for node in nodes
-        write-node; output, node
+        write-node; output, node, themes

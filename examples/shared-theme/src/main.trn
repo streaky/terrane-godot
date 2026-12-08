@@ -1,0 +1,73 @@
+namespace shared-theme-example
+
+from /core/collections import list
+from /core/encodings import utf8
+from /core/filesystem import filesystem-capability, file-close, file-write, open-file
+from /core/filesystem/paths import path, join-path
+from /core/process import arguments
+from /streaky/godot-authoring import
+    authored-node-2d, authored-node-kind-2d, authored-theme, project-file-ref,
+    scene-authoring-error, scene-point-2d, theme-item, theme-resource-ref, theme-value,
+    write-scene-2d, write-theme-resource
+
+private function build-theme authored-theme; asset theme-resource-ref
+    spacing int32 = 4
+    size int32 = 24
+    items = list;
+        (instance theme-item; 'Label', 'font_color', (instance theme-value::color; red = 0.125, green = 0.625, blue = 0.875, alpha = 1.0)),
+        (instance theme-item; 'Label', 'line_spacing', (instance theme-value::integer-constant; value = spacing)),
+        (instance theme-item; 'Label', 'font_size', (instance theme-value::font-size; pixels = size))
+    return instance authored-theme; asset, items
+
+private class staged-text
+    fragments list of string = list;
+
+private function write-new; target path, emit function from (function from string to none throws scene-authoring-error) to none throws scene-authoring-error
+    text = shared ref (instance staged-text;)
+    sink = function; fragment string
+        text.fragments.append; move fragment
+    emit; sink
+    filesystem = filesystem-capability;
+    file = open-file; filesystem, target, false, true, exclusive = true
+    if file.failed
+        throw scene-authoring-error; "cannot create {target.text}: {file.message}"
+    for fragment in text.fragments
+        data = fragment.encode; utf8
+        offset = 0
+        while offset < data.length
+            result = file-write; filesystem, file, data, offset
+            if result.failed or result.completed == 0
+                throw scene-authoring-error; "cannot write {target.text}: {result.message}"
+            offset = offset + result.completed
+    closed = file-close; filesystem, file
+    if closed.failed
+        throw scene-authoring-error; "cannot close {target.text}: {closed.message}"
+
+private function write-screen; stage path, filename string, nodes list of authored-node-2d
+    destination = join-path; stage, (instance path; filename)
+    emit = function; sink function from string to none throws scene-authoring-error
+        write-scene-2d; sink, nodes
+    write-new; destination, emit
+
+function main;
+    args = arguments;
+    if args.length != 2 or (args[1].text != 'generated' and args[1].text != 'static')
+        throw scene-authoring-error; 'usage: shared-theme-example STAGED-PROJECT generated|static'
+    stage = instance path; args[0].text
+    filename = 'shared.tres'
+    asset = instance theme-resource-ref; (instance project-file-ref; 'res://' + filename)
+    if args[1].text == 'generated'
+        resource = build-theme; asset
+        destination = join-path; stage, (instance path; filename)
+        emit = function; sink function from string to none throws scene-authoring-error
+            write-theme-resource; sink, resource
+        write-new; destination, emit
+
+    themed = instance authored-node-kind-2d::themed-control; theme = asset
+    plain = instance authored-node-kind-2d::plain;
+    menu = instance authored-node-2d; 'Menu', themed
+    menu-sidebar = instance authored-node-2d; 'Sidebar', themed, '.', (instance scene-point-2d; 12.0, 8.0)
+    options = instance authored-node-2d; 'Options', plain
+    options-panel = instance authored-node-2d; 'Panel', themed, '.'
+    write-screen; stage, 'menu.tscn', (list; menu, menu-sidebar)
+    write-screen; stage, 'options.tscn', (list; options, options-panel)
