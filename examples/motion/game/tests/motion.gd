@@ -100,10 +100,87 @@ func _run() -> void:
 	outer_worker.free()
 	if not ordered:
 		return
+	if not await _check_pinned_group(scene):
+		return
+	if not await _check_blocked_exit(scene):
+		return
 
 	print("Motion preserved both tree and physics priority ordering within main-thread groups.")
 	print("Both markers moved at 30 px/s; Second kept moving after First was freed.")
 	quit()
+
+
+func _check_pinned_group(scene: PackedScene) -> bool:
+	var motion := scene.instantiate()
+	var first := motion.get_node("First") as Node2D
+	var second := motion.get_node("Second") as Node2D
+	var ancestor := Node.new()
+	ancestor.add_child(motion)
+	root.add_child(ancestor)
+
+	first.process_thread_group = Node.PROCESS_THREAD_GROUP_MAIN_THREAD
+	second.process_thread_group = Node.PROCESS_THREAD_GROUP_MAIN_THREAD
+	ancestor.set_block_signals(true)
+	ancestor.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
+	ancestor.set_block_signals(false)
+	await physics_frame
+	var first_start := first.position
+	var second_start := second.position
+	await _step_physics()
+	var displacement := Vector2(SPEED * STEPS / Engine.physics_ticks_per_second, 0.0)
+	var moving := _expect_position(first, first_start + displacement) and _expect_position(second, second_start + displacement)
+	ancestor.free()
+	return moving
+
+
+func _check_blocked_exit(scene: PackedScene) -> bool:
+	var worker := Node.new()
+	worker.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
+	root.add_child(worker)
+	var motion := scene.instantiate()
+	var first := motion.get_node("First") as Node2D
+	var second := motion.get_node("Second") as Node2D
+	second.process_thread_group = Node.PROCESS_THREAD_GROUP_MAIN_THREAD
+	worker.add_child(motion)
+	first.set_block_signals(true)
+
+	worker.remove_child(motion)
+	if not worker.get_signal_connection_list("property_list_changed").is_empty():
+		motion.free()
+		worker.free()
+		_fail("Blocked subtree exit left watchers on the old ancestor")
+		return false
+	await process_frame
+	if first.process_thread_group != Node.PROCESS_THREAD_GROUP_INHERIT:
+		motion.free()
+		worker.free()
+		_fail("Blocked subtree exit did not restore inheritance on detach")
+		return false
+
+	worker.add_child(motion)
+	motion.reparent(root)
+	if first.process_thread_group != Node.PROCESS_THREAD_GROUP_INHERIT:
+		motion.free()
+		worker.free()
+		_fail("Blocked subtree exit did not restore inheritance on immediate re-entry")
+		return false
+	await physics_frame
+	var start := first.position
+	await _step_physics()
+	var displacement := Vector2(SPEED * STEPS / Engine.physics_ticks_per_second, 0.0)
+	if not _expect_position(first, start + displacement):
+		motion.free()
+		worker.free()
+		return false
+
+	# Free the muted controller before its deferred restoration can run, leaving
+	# the ancestor alive while any queued cleanup and later group edits run.
+	motion.reparent(worker)
+	motion.free()
+	await process_frame
+	worker.process_thread_group = Node.PROCESS_THREAD_GROUP_MAIN_THREAD
+	worker.free()
+	return true
 
 
 func _check_ordering(scene: PackedScene, parent: Node, label: String, old_parent: Node = null) -> bool:
