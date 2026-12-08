@@ -46,6 +46,7 @@ expect 'Signal Run input passed.' godot --headless --fixed-fps 60 --path "$round
 expect 'private flash and reset' godot --headless --fixed-fps 60 --path "$round" --script res://tests/feedback.gd
 expect 'Mixed audio:' godot --headless --audio-driver Dummy --path "$round" --script res://tests/audio.gd
 expect 'typed material operations passed' bash tests/materials/test.sh
+run python3 tests/game-authoring/station-staging.py
 station=$(run examples/station/build.sh)
 run python3 tests/game-authoring/test.py station "$station"
 run examples/station/playtest/test.sh "$station"

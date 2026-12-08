@@ -26,6 +26,8 @@ app=$(examples/round/host/build.sh)
 "$app" .trn/engine/libgodot.so examples/round/host/.trn/game
 ```
 
+The host replaces its disposable `examples/round/host/.trn/game` by default. Set `SIGNAL_RUN_HOST_STAGE` to an absolute path to stage elsewhere, and pass that same path to `"$app"` instead. A custom destination must be absent or empty; the host will not replace an existing project there.
+
 This path requires the [pinned embedded runtime](docs/embedded-host.md). The stock build and embedded executable share the game's registration and rules.
 
 Press **Space** to start. Use **WASD** or the **arrow keys** to collect the signal and reach the transmitter. **Esc** pauses the room, and **Space** resumes from the focused button. At the transmitter, a fresh press of **Space** delivers the signal and takes the score into the result scene.
@@ -52,6 +54,8 @@ godot --path "$station"
 ```
 
 The build generates the station, navigation and monitor scenes, project settings and extension descriptor, then imports the model into the staged project. The source assets need no editor cache. See [model handoffs](docs/spatial.md), [viewport textures](docs/viewport.md), and [navigation paths](docs/navigation.md) for the operations behind the game.
+
+Station builds and imports in a temporary sibling directory. If generation or import fails, the previous project stays playable. `STATION_STAGE` selects the destination (default: `examples/station/.trn/game`; relative overrides are resolved from `examples/station`). Start with an absent or empty directory outside your source files. A successful rebuild replaces the entire Station-owned stage, **including local edits**; it refuses an unfamiliar nonempty destination. The old default stage is recognized for migration, but an old custom stage without the ownership marker must be moved aside first.
 
 Run `examples/station/playtest/test.sh "$station"` for a keyboard-driven test of both orders and replay, or watch the [recorded dispatches](examples/station/videos/survey-station.mp4).
 
