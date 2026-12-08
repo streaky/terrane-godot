@@ -1,0 +1,9 @@
+package = "playtest-descriptor"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+playtest-descriptor = "src"
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../authoring"
