@@ -52,6 +52,11 @@ public class scene-text-control
             crate::playable_ui::set_view_text(self.id, &text).err()
         check-scene-failure; failure
 
+    public function set-placeholder throws scene-error; text string
+        failure string|none = rust
+            crate::playable_ui::set_view_placeholder(self.id, &text).err()
+        check-scene-failure; failure
+
 public function bind-view-line-edit scene-text-control throws scene-error; root-id int64, path string
     result godot-scene-outcome of int64 = rust
         use crate::scene_runtime::{bind_view_node, outcome};

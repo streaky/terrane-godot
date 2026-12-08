@@ -24,6 +24,8 @@ A [named scene view](scene-authoring.md#named-scene-views) exposes `scene-button
 
 Use `bind-view-line-edit; root-id, path` to read a `LineEdit` from a 2D or 3D scene. Pass the scene root's `.identity;` and the relative descendant path. `scene-text-control.text` returns the current contents, including an empty string; it does not submit the field or change its focus. Validate and apply the value in the game. Use `bind-view-label` for a `Label`; `scene-text-control.set-text` updates either bound control, and `scene-button.set-text` changes the caption of a bound `Button`.
 
+On a bound `LineEdit`, `set-placeholder` changes the hint shown when the field is empty. It does not change the editable text. Calling it on a `Label` throws `scene-error`.
+
 Bindings throw `scene-error` for missing paths or nodes of the wrong class. Bound controls are non-owning: they follow the original node through reparenting, not a replacement at the old path. Calls throw `scene-error` off the active scene thread, after the target or an ancestor is queued for deletion, or when the engine rejects the call. Text setters reject embedded NUL characters.
 
 ## Pause, timers, and scene changes

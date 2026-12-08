@@ -11,6 +11,8 @@ godot --path "$project"
 
 Watch the post and its shadow as a mean solar day passes in 60 seconds of running simulation. Pause to compare instants: pausing refreshes untouched date and time fields, and leaves any edits in place. The time is **not** the observer's local clock. Changing only longitude and applying it leaves the prime-meridian instant unchanged, even between the minutes shown. Try day 1 at 12:00 at the equator, then keep the time fixed and move halfway around the planet. Try the same high northern latitude a half-year apart to compare the seasons.
 
+The faint values in empty calendar fields are hints from the last pause or Apply. Type a value to apply it—even if it matches the hint—or clear the field to keep that part of the live clock. Applying only a location never rounds the time to a whole minute.
+
 The game starts at **year 1, day 1, 08:00, latitude −75°, longitude 0°**. This southern polar site puts the moon's path in view of the north-facing camera around the equinox. It also lets you see continuous polar night around day 91 and continuous daylight around day 271.
 
 The moon stays exactly opposite the sun, so it rises at sunset and has no independent month or phases. Its light is cool blue-white, with a peak energy just under 5% of the sun's. The terrace can catch its light even when the disk is outside the camera's view. To see the disk above the northern ridge, pause at the startup site and apply **year 1, day 1, 00:00**.

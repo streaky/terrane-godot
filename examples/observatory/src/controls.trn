@@ -16,26 +16,24 @@ class input-error implements throwable
     function render string;
         return this.message
 
-# Each entry remembers its last display value so refreshes can leave drafts
-# alone and Apply can fill untouched parts from the live clock.
+# The clock value is a hint, never editable text. An empty entry follows
+# the live clock; any entered value is a draft, even if it matches the hint.
 private class clock-entry
     control scene-text-control
-    shown string = ''
 
     function construct; control scene-text-control
         this.control = control
 
     mutable function show; value string, keep-draft bool
-        if keep-draft and (value == this.shown or (this.control.text;) != this.shown)
-            return
-        this.control.set-text; value
-        this.shown = value
+        this.control.set-placeholder; value
+        if not keep-draft
+            this.control.set-text; ''
 
     function read int64; current int64, name string
-        text = this.control.text;
-        if text == this.shown
+        draft = this.control.text;
+        if draft == ''
             return current
-        return read-whole; text, name
+        return read-whole; draft, name
 
 class observation-controls
     year clock-entry

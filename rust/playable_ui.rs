@@ -337,6 +337,19 @@ pub(crate) fn set_view_text(id: i64, text: &str) -> Result<(), String> {
     write_text(resolve_text_view(id)?, text)
 }
 
+pub(crate) fn set_view_placeholder(id: i64, text: &str) -> Result<(), String> {
+    let mut node = resolve_text_view(id)?;
+    if !node.is_class("LineEdit") {
+        return Err(format!("text control {id} is not a LineEdit"));
+    }
+    if text.contains('\0') {
+        return Err("placeholder text contains NUL".into());
+    }
+    node.try_call("set_placeholder", &[GString::from(text).to_variant()])
+        .map(|_| ())
+        .map_err(|error| format!("could not set LineEdit {id} placeholder: {error}"))
+}
+
 // Only typed Label and LineEdit binding creates these handles.
 fn resolve_text_view(id: i64) -> Result<Gd<Node>, String> {
     require_scene_thread()?;

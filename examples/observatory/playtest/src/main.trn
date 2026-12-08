@@ -115,13 +115,23 @@ private function plan-observatory playtest-timeline; capture-dir string
         require; seen.moon != 0, 'The staged Observatory lacks its Moon'
         require; seen.controls != 0 and seen.sun != 0, 'The staged Observatory lacks its console or sun'
         expect-readout; seen, 'RUNNING'
+        expect-readout; seen, '09:'
+        enter-value; seen, 'Hour', '08'
+        activate; seen, 'Apply'
+        expect-readout; seen, '08:'
+        set-clock; seen, '10', '00'
+    running-apply = function;
+        expect-readout; seen, '10:'
+        require; not ((readout; seen).contains; '10:00'), 'Live minute did not advance before editing'
+        set-clock; seen, '11', '00'
+        expect-readout; seen, '11:00  /  RUNNING'
         enter-value; seen, 'Hour', '19'
     pause-and-check = function;
         activate; seen, 'Pause'
         require; (text; (control; seen, 'Pause')) == 'Resume', 'Pause did not offer Resume'
         require; (text; (control; seen, 'Hour')) == '19', 'Running or pausing the clock erased the hour draft'
-        require; (text; (control; seen, 'Minute')) != '00', 'Pausing did not refresh the untouched minute after advancing'
-        enter-value; seen, 'Hour', '08'
+        require; (text; (control; seen, 'Minute')) == '', 'Pausing created a minute draft'
+        enter-value; seen, 'Hour', '11'
         check-longitude-change; seen
         activate; seen, 'Pause'
     set-noon = function;
@@ -175,8 +185,10 @@ private function plan-observatory playtest-timeline; capture-dir string
         quit; 0
 
     plan.scene; 'res://observatory.tscn'
-    plan.physics; 6
+    plan.physics; 173
     plan.action; start
+    plan.physics; 73
+    plan.action; running-apply
     plan.physics; 73
     plan.action; pause-and-check
     plan.physics; 1
