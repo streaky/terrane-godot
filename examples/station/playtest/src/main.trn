@@ -1,7 +1,7 @@
 namespace station-playtest
 
 from /core/errors import throwable
-from /example/station-layout import replay-node, station-console, waypoint-node, island-node
+from /example/station-layout import replay-member, station-console, waypoint-member, island-node
 from /streaky/godot-playtest import playtest-error, playtest-timeline, on-frame, current-scene, node, is-live, focus-owner, text
 from /streaky/godot-playtest import key-right, key-space, quit, user-args, has-feature, fail, physics-frame, process-frame
 
@@ -36,9 +36,9 @@ private function plan-dispatch playtest-timeline; capture-dir string
     space = key-space;
     movie = has-feature; 'movie'
     console = station-console;
-    waypoint = waypoint-node;
+    waypoint = (waypoint-member;).node-ref;
     island = island-node;
-    replay = replay-node;
+    replay = (replay-member;).node-ref;
     console-path = console.scene-path;
     waypoint-path = waypoint.relative-to; console
     island-path = island.relative-to; console

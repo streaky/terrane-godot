@@ -1,9 +1,10 @@
 namespace station
 
 from /core/errors import throwable
-from /example/station-layout import replay-node, station-console, orders-node, waypoint-node
-from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, register-spatial-ready, register-spatial-physics, register-editor-behavior, register-scene-ready
-from /streaky/godot import change-scene-to-file, connect-button-pressed, focus-control, set-control-visible, set-text
+from /example/station-layout import station-console, orders-node
+from /generated/station-console import bind-station-console
+from /streaky/godot import scene-button, scene-error, scene-node-2d, scene-node-3d, register-spatial-ready, register-spatial-physics, register-editor-behavior, register-scene-ready
+from /streaky/godot import change-scene-to-file, set-control-visible, set-text
 
 private class station-view
     root scene-node-3d
@@ -18,8 +19,9 @@ private class station-view
 
 private class console-run
     ui scene-node-2d|none = none
+    waypoint scene-button|none = none
+    replay scene-button|none = none
     view (shared ref station-view)|none = none
-    replay-connected bool = false
 
 private function require; ok bool, detail string
     if not ok
@@ -56,14 +58,24 @@ private function dispatch string; run shared ref console-run, orders-path string
             return dispatch-order; view, ui, orders-path, value
     return unavailable-order;
 
-private function offer-replay; run shared ref console-run, ui scene-node-2d, replay-path string
-    if run.replay-connected
-        shown = set-control-visible; ui, replay-path, true
-        require; shown, 'could not show Replay'
-        if shown
-            require; (focus-control; ui, replay-path), 'could not focus Replay'
+private function focus-waypoint; run shared ref console-run
+    waypoint = run.waypoint
+    if waypoint != none
+        try
+            waypoint.focus;
+        catch scene-error as error
+            print; 'Survey Station: could not focus Waypoint: ' + error.message
 
-private function advance-dispatch throws scene-error; run shared ref console-run, view shared ref station-view, ui scene-node-2d, replay-path string, target scene-node-3d, seconds float64
+private function offer-replay; run shared ref console-run
+    replay = run.replay
+    if replay != none
+        try
+            replay.set-visible; true
+            replay.focus;
+        catch scene-error as error
+            print; 'Survey Station: could not show or focus Replay: ' + error.message
+
+private function advance-dispatch throws scene-error; run shared ref console-run, view shared ref station-view, ui scene-node-2d, target scene-node-3d, seconds float64
     step-model; view.model, seconds
     if view.model.handoffs < 2
         return
@@ -79,7 +91,7 @@ private function advance-dispatch throws scene-error; run shared ref console-run
             write-label; ui, 'State', 'MAP OFFLINE  /  Rover held at the dock'
         else
             write-label; ui, 'State', 'NO ROUTE  /  Rover could not leave the dock'
-        offer-replay; run, ui, replay-path
+        offer-replay; run
         view.active = false
     else if before != shown
         if shown == 'Following'
@@ -89,27 +101,34 @@ private function advance-dispatch throws scene-error; run shared ref console-run
         else if shown == 'NoRoute'
             write-label; ui, 'State', 'CHECKING MAP  /  Waiting for a usable route'
 
-private function tick-console; run shared ref console-run, view shared ref station-view, ui scene-node-2d, replay-path string, root scene-node-3d, seconds float64
+private function tick-console; run shared ref console-run, view shared ref station-view, ui scene-node-2d, root scene-node-3d, seconds float64
     if not view.active or (root.identity;) != (view.root.identity;)
         return
     try
         target = view.route.target
         if target != none
-            advance-dispatch; run, view, ui, replay-path, target, seconds
+            advance-dispatch; run, view, ui, target, seconds
     catch scene-error as error
         view.active = false
         write-label; ui, 'State', 'DISPATCH ABORTED  /  Station equipment offline'
-        offer-replay; run, ui, replay-path
+        offer-replay; run
         print; 'Survey Station: ' + error.message
 
-private function register-station; orders-path string, waypoint-path string, replay-path string
+private function register-station; orders-path string
     run = shared ref (instance console-run;)
     console-ready = function; ui scene-node-2d
         run.ui = ui
-        replay = function;
-            require; (change-scene-to-file; ui, 'res://station.tscn'), 'could not reload the station'
-        run.replay-connected = connect-button-pressed; ui, replay-path, replay
-        require; run.replay-connected, 'could not connect Replay'
+        run.waypoint = none
+        run.replay = none
+        try
+            controls = bind-station-console; (ui.identity;)
+            run.waypoint = move controls.waypoint
+            reload = function;
+                require; (change-scene-to-file; ui, 'res://station.tscn'), 'could not reload the station'
+            controls.replay.connect-pressed; reload
+            run.replay = move controls.replay
+        catch scene-error as error
+            print; 'Survey Station: could not bind console or connect Replay: ' + error.message
     ready = function; root scene-node-3d
         run.view = none
         monitor-ready; root
@@ -118,15 +137,14 @@ private function register-station; orders-path string, waypoint-path string, rep
             route = station-route; root
             model = station-model; root
             run.view = shared ref (instance station-view; root, route, model)
-            if ui != none
-                require; (focus-control; ui, waypoint-path), 'could not focus Waypoint'
+            focus-waypoint; run
         catch scene-error as error
             print; 'Survey Station: ' + error.message
             if ui != none
                 write-label; ui, 'State', 'DISPATCH UNAVAILABLE'
                 write-label; ui, 'Order', (unavailable-order;)
                 hide-orders; ui, orders-path
-                offer-replay; run, ui, replay-path
+                offer-replay; run
     activate = function string; value string
         return dispatch; run, orders-path, value
     tick = function; root scene-node-3d, seconds float64
@@ -134,7 +152,7 @@ private function register-station; orders-path string, waypoint-path string, rep
         ui = run.ui
         if view != none
             if ui != none
-                tick-console; run, view, ui, replay-path, root, seconds
+                tick-console; run, view, ui, root, seconds
     console-registered = register-scene-ready; 'station.console', console-ready
     dispatch-registered = register-editor-behavior; 'station.dispatch', activate
     ready-registered = register-spatial-ready; 'station', ready
@@ -146,8 +164,6 @@ function main;
     try
         console = station-console;
         orders = orders-node;
-        waypoint = waypoint-node;
-        replay = replay-node;
-        register-station; (orders.relative-to; console), (waypoint.relative-to; console), (replay.relative-to; console)
+        register-station; (orders.relative-to; console)
     catch throwable as error
         print; 'Survey Station: ' + (error.render;)

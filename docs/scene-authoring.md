@@ -8,6 +8,24 @@ Survey Station's [console declarations](../examples/station/layout/src/console.t
 
 These references describe authored structure, not live engine objects. They neither keep a previous scene instance alive nor guarantee that an editor-authored or runtime-modified tree matches the declaration. Regular path-based APIs still work for those trees.
 
+## Named scene views
+
+A scene view is the part of a scene that gameplay expects to use. Give each member a Terrane name, a `scene-node-ref` for its placement, and a kind: `button` or `node-3d`. For example, a member called `waypoint` can refer to a `Button` named `Waypoint` under `Overlay/Console/Orders`. The gameplay name need not change when the node moves or the artist renames it. Leave nodes that gameplay does not need out of the view.
+
+Use `place-view-member` when writing a generated scene: it writes the node header from the member, so placement cannot accidentally specify a different class. Write ordinary properties afterward. To use an existing editor-authored scene, skip this step entirely. The same contract can bind either scene; no parser, generated replacement, or annotations in the editor file are required.
+
+`generate-scene-view` writes ordinary Terrane source for a named class and a binder. Give the generator the root reference from which gameplay will bind: for a console callback, that's the console, not necessarily the root of the whole scene. At build time the Terrane compiler checks member access and method signatures. Removing a public member breaks a caller that still uses it. Moving the node within the view changes the generated lookup, not the caller.
+
+Station wires its [layout consumer](../examples/station/layout/consumer/src/main.trn) into the [game manifest](../examples/station/package.toml). Ordinary `terrane check examples/station` and `terrane build examples/station` run that consumer as needed; neither requires first running a scene generator by hand. In a ready callback the [game](../examples/station/src/main.trn) calls `bind-station-console` and takes its named `waypoint` and `replay` handles for later callbacks. This keeps the generated view local instead of needing a generated class name in an authored field declaration.
+
+At runtime pass the identity of the actual root instance to the generated binder. Binding checks every member against that instance and throws `scene-error` for a missing node or incompatible engine class. Compatible subclasses work. Bind a fresh view when loading a replacement scene: the previous view does not keep it alive or silently follow a reused path.
+
+The identity belongs to the target, not its original parent. Moving a still-live target does not invalidate it, and putting a new node at its old path does not redirect it. A queued or freed target is not usable.
+
+Button members support focus, visibility and connecting a pressed callback. A spatial member **is the existing `scene-node-3d`**, not a second set of generated Godot methods. Its pose operations use the library's existing projection on the bound node. Generation supplies knowledge of *which object* the game meant; it doesn't broaden the compiled Godot bindings or statically verify arbitrary editor edits.
+
+Run `tests/scene-views/test.sh` from the package root for the [standalone contract fixture](../tests/scene-views/); it uses stock Godot and does not need either demo or the embedded runtime.
+
 ## Inspect the focused Motion fixture
 
 From the package root:
