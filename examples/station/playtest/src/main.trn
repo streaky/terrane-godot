@@ -1,7 +1,7 @@
 namespace station-playtest
 
 from /core/errors import throwable
-from /example/station-layout import replay-button
+from /example/station-layout import replay-button, station-console, waypoint-node, island-node
 from /streaky/godot-playtest import playtest-error, playtest-timeline, on-frame, current-scene, node, is-live, focus-owner, text
 from /streaky/godot-playtest import key-right, key-space, quit, user-args, has-feature, fail, physics-frame, process-frame
 
@@ -19,15 +19,15 @@ private function expect-focus throws playtest-error; console int64, button strin
     expected = node; console, button
     require; expected != 0 and (focus-owner;) == expected, 'Expected keyboard focus on ' + button
 
-private function observe-console throws playtest-error; seen shared ref observations
+private function observe-console throws playtest-error; seen shared ref observations, console-path string, waypoint-path string
     previous = seen.scene
     seen.scene = current-scene;
     require; seen.scene != 0 and seen.scene != previous and not (is-live; previous), 'Replay did not replace the old station'
-    seen.console = node; seen.scene, 'Overlay/Console'
+    seen.console = node; seen.scene, console-path
     seen.status = node; seen.console, 'State'
     seen.order = node; seen.console, 'Order'
     require; (text; seen.status) == 'DISPATCH CONSOLE  /  Choose a destination', 'The station did not reset to the dispatch console'
-    expect-focus; seen.console, 'Orders/Waypoint'
+    expect-focus; seen.console, waypoint-path
 
 private function plan-dispatch playtest-timeline; capture-dir string
     plan = instance playtest-timeline;
@@ -35,8 +35,14 @@ private function plan-dispatch playtest-timeline; capture-dir string
     physics = physics-frame;
     space = key-space;
     movie = has-feature; 'movie'
+    console = station-console;
+    waypoint = waypoint-node;
+    island = island-node;
+    console-path = console.scene-path;
+    waypoint-path = waypoint.relative-to; console
+    island-path = island.relative-to; console
     settle = function;
-        observe-console; seen
+        observe-console; seen, console-path, waypoint-path
     fresh = function bool;
         next = current-scene;
         return next != 0 and next != seen.scene
@@ -51,7 +57,7 @@ private function plan-dispatch playtest-timeline; capture-dir string
         button = replay-button;
         expect-focus; seen.console, button.name
     island-focused = function;
-        expect-focus; seen.console, 'Orders/Island'
+        expect-focus; seen.console, island-path
     red-loading = function;
         require; (text; seen.order) == 'ORDER  /  Red island', 'The island button did not submit its Inspector destination'
         require; (text; seen.status) == 'LOADING CARGO  /  Watch the dock camera', 'The replay did not start a fresh cargo handoff'
@@ -108,15 +114,21 @@ private function plan-dispatch playtest-timeline; capture-dir string
     plan.action; finish
     return move plan
 
-function main;
-    args = user-args;
-    if args.length != 2
-        fail; 'Station playtest requires a descriptor and an output directory (empty for headless)'
-        return
-    timeline = shared ref (plan-dispatch; args[1])
+private function run-dispatch; timeline shared ref playtest-timeline
     tick = function; frame int64
         try
             timeline.advance; frame
         catch throwable as error
             fail; (error.render;)
     on-frame; tick
+
+function main;
+    args = user-args;
+    if args.length != 2
+        fail; 'Station playtest requires a descriptor and an output directory (empty for headless)'
+        return
+    try
+        timeline = shared ref (plan-dispatch; args[1])
+        run-dispatch; timeline
+    catch throwable as error
+        fail; (error.render;)

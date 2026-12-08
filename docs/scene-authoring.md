@@ -4,7 +4,9 @@ The public games generate their Godot text artifacts from ordinary Terrane code.
 
 Use the higher-level scene, Theme, project and descriptor builders when they express what you need. For other scene and resource types, `godot-text-writer` emits sections, nodes, instance and signal connections, and structured property values. This keeps scene construction in Terrane functions without embedding a `.tscn` or `.tres` document in a string. Godot still validates engine class and property semantics when it loads the file.
 
-Survey Station shares one [Replay button declaration](../examples/station/layout/src/console.trn) between the scene generator and the gameplay package. The generator places a `Button` under the console; gameplay connects and focuses that direct child relative to the live console instance. Renaming the declaration changes both uses. The declaration is not a live handle: moving the node to a different parent, deleting it at runtime, or substituting a different scene is not checked by the Terrane compiler.
+Survey Station's [console declarations](../examples/station/layout/src/console.trn) describe where its dispatch buttons belong. Start at `scene-root-ref` and use `child` to declare one name at a time. For any resulting reference, `scene-path` names it from the scene root, `parent-path` and `node-name` specify its placement, and `target.relative-to; origin` names the target from another declaration in the same scene. For example, the generator uses the waypoint button's path from its sibling for keyboard focus and its path from the root for the `pressed` connection. Gameplay uses its path from the console to focus the button on each freshly loaded station.
+
+These references describe authored structure, not live engine objects. They neither keep a previous scene instance alive nor guarantee that an editor-authored or runtime-modified tree matches the declaration. Regular path-based APIs still work for those trees.
 
 ## Inspect the focused Motion fixture
 

@@ -1,6 +1,7 @@
 namespace station
 
-from /example/station-layout import replay-button
+from /core/errors import throwable
+from /example/station-layout import replay-button, station-console, orders-node, waypoint-node
 from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, register-spatial-ready, register-spatial-physics, register-editor-behavior, register-scene-ready
 from /streaky/godot import change-scene-to-file, connect-button-pressed, focus-control, set-control-visible, set-text
 
@@ -19,7 +20,7 @@ private class console-run
     ui scene-node-2d|none = none
     view (shared ref station-view)|none = none
 
-private function dispatch-order string; view shared ref station-view, ui scene-node-2d, value string
+private function dispatch-order string; view shared ref station-view, ui scene-node-2d, orders-path string, value string
     if view.route.target != none
         return ''
     if value == 'Green waypoint'
@@ -29,16 +30,16 @@ private function dispatch-order string; view shared ref station-view, ui scene-n
     else
         return 'UNKNOWN DESTINATION  /  ' + value
     view.active = true
-    set-control-visible; ui, 'Orders', false
+    set-control-visible; ui, orders-path, false
     set-text; ui, 'State', 'LOADING CARGO  /  Watch the dock camera'
     return 'ORDER  /  ' + value
 
-private function dispatch string; run shared ref console-run, value string
+private function dispatch string; run shared ref console-run, orders-path string, value string
     view = run.view
     ui = run.ui
     if view != none
         if ui != none
-            return dispatch-order; view, ui, value
+            return dispatch-order; view, ui, orders-path, value
     return ''
 
 private function offer-replay; ui scene-node-2d
@@ -85,7 +86,7 @@ private function tick-console; view shared ref station-view, ui scene-node-2d, r
         offer-replay; ui
         print; 'Survey Station: ' + error.message
 
-function main;
+private function register-station; orders-path string, waypoint-path string
     run = shared ref (instance console-run;)
     console-ready = function; ui scene-node-2d
         run.ui = ui
@@ -94,7 +95,7 @@ function main;
                 print; 'Survey Station: could not reload the station'
         button = replay-button;
         connect-button-pressed; ui, button.name, replay
-        focus-control; ui, 'Orders/Waypoint'
+        focus-control; ui, waypoint-path
     ready = function; root scene-node-3d
         run.view = none
         monitor-ready; root
@@ -105,7 +106,7 @@ function main;
         catch scene-error as error
             print; 'Survey Station: ' + error.message
     activate = function string; value string
-        return dispatch; run, value
+        return dispatch; run, orders-path, value
     tick = function; root scene-node-3d, seconds float64
         view = run.view
         ui = run.ui
@@ -118,3 +119,12 @@ function main;
     tick-registered = register-spatial-physics; 'station', tick
     if not (console-registered and dispatch-registered and ready-registered and tick-registered)
         print; 'Survey Station: could not register all station callbacks'
+
+function main;
+    try
+        console = station-console;
+        orders = orders-node;
+        waypoint = waypoint-node;
+        register-station; (orders.relative-to; console), (waypoint.relative-to; console)
+    catch throwable as error
+        print; 'Survey Station: ' + (error.render;)

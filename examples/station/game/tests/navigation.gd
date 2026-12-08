@@ -23,7 +23,7 @@ func _check_route(station: Node, to_island: bool) -> String:
 	var saw_motion := false
 	var partial := PackedVector3Array()
 	var order := "Island" if to_island else "Waypoint"
-	(station.get_node("Overlay/Console/Orders/" + order) as Button).pressed.emit()
+	(station.get_node("Overlay/Console").find_child(order) as Button).pressed.emit()
 
 	for tick in 360:
 		await physics_frame
@@ -75,7 +75,7 @@ func _check_no_route() -> String:
 	var start := rover.global_position
 	var map := rover.get_world_3d().navigation_map
 	var map_has_geometry := false
-	(station.get_node("Overlay/Console/Orders/Waypoint") as Button).pressed.emit()
+	(station.get_node("Overlay/Console").find_child("Waypoint") as Button).pressed.emit()
 	for tick in 300:
 		await physics_frame
 		if rover.global_position.distance_to(start) > ARRIVAL_DISTANCE:
