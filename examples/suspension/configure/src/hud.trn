@@ -1,0 +1,49 @@
+namespace suspension-configure
+
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-float, gd-int, gd-name, gd-string
+
+private function bounds; writer ref godot-text-writer, x float64, y float64, width float64, height float64
+    writer.property; 'offset_left', (gd-float; x)
+    writer.property; 'offset_top', (gd-float; y)
+    writer.property; 'offset_right', (gd-float; x + width)
+    writer.property; 'offset_bottom', (gd-float; y + height)
+    writer.property; 'mouse_filter', (gd-int; 2)
+
+private function panel; writer ref godot-text-writer, name string, x float64, y float64, width float64, height float64, tint godot-value
+    writer.node; name, 'ColorRect', 'HUD'
+    bounds; writer, x, y, width, height
+    writer.property; 'color', move tint
+
+private function caption; writer ref godot-text-writer, name string, text string, x float64, y float64, width float64, height float64, size int64, tint godot-value
+    writer.node; name, 'Label', 'HUD'
+    bounds; writer, x, y, width, height
+    writer.property; 'text', (gd-string; text)
+    writer.property; 'theme_override_font_sizes/font_size', (gd-int; size)
+    writer.property; 'theme_override_colors/font_color', move tint
+
+private function key-card; writer ref godot-text-writer, name string, key string, action string, x float64, width float64, tint godot-value
+    panel; writer, (name + 'Card'), x, 599.0, width, 30.0, (color; 0.115, 0.172, 0.224)
+    caption; writer, (name + 'Key'), key, (x + 9.0), 602.0, 45.0, 23.0, 14, move tint
+    caption; writer, (name + 'Action'), action, (x + 58.0), 602.0, (width - 62.0), 23.0, 14, (color; 0.91, 0.95, 0.99)
+
+function write-hud; writer ref godot-text-writer
+    writer.node; 'HUD', 'TerraneUiNode2D', '.'
+    writer.property; 'behavior', (gd-name; 'suspension.hud')
+    panel; writer, 'Header', 0.0, 0.0, 1000.0, 85.0, (color; 0.059, 0.092, 0.129)
+    panel; writer, 'HeaderRule', 0.0, 83.0, 1000.0, 2.0, (color; 0.19, 0.29, 0.36)
+    caption; writer, 'Title', 'SUSPENSION LAB', 22.0, 7.0, 540.0, 42.0, 31, (color; 0.94, 0.97, 1.0)
+    caption; writer, 'Subtitle', 'Drop a four-point rig. Change the surface while it settles.', 23.0, 47.0, 585.0, 24.0, 16, (color; 0.69, 0.78, 0.85)
+    panel; writer, 'FixedSwatch', 680.0, 35.0, 10.0, 10.0, (color; 1.0, 0.72, 0.27)
+    caption; writer, 'FixedLegend', 'FIXED PAD', 700.0, 27.0, 104.0, 26.0, 15, (color; 0.98, 0.83, 0.55)
+    panel; writer, 'MovingSwatch', 817.0, 35.0, 10.0, 10.0, (color; 0.29, 0.88, 0.9)
+    caption; writer, 'MovingLegend', 'MOVING PLATFORM', 837.0, 27.0, 156.0, 26.0, 15, (color; 0.56, 0.95, 0.96)
+
+    panel; writer, 'Footer', 0.0, 556.0, 1000.0, 94.0, (color; 0.059, 0.092, 0.129)
+    panel; writer, 'FooterRule', 0.0, 556.0, 1000.0, 2.0, (color; 0.19, 0.29, 0.36)
+    caption; writer, 'Controls', 'CONTROLS', 22.0, 568.0, 385.0, 23.0, 14, (color; 0.69, 0.78, 0.85)
+    key-card; writer, 'Drop', 'SPACE', 'Drop / reset', 22.0, 138.0, (color; 1.0, 0.78, 0.44)
+    key-card; writer, 'Lift', 'RIGHT', 'Move lift', 169.0, 119.0, (color; 0.56, 0.95, 0.96)
+    key-card; writer, 'Damping', 'LEFT', 'Damping', 297.0, 119.0, (color; 0.82, 0.79, 1.0)
+    panel; writer, 'ReadoutDivider', 440.0, 572.0, 1.0, 58.0, (color; 0.24, 0.34, 0.41)
+    caption; writer, 'Status', 'Rig held — press Space to release', 458.0, 568.0, 530.0, 61.0, 16, (color; 0.69, 0.93, 0.94)
+    writer.property; 'vertical_alignment', (gd-int; 1)

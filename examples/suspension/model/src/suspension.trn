@@ -1,0 +1,13 @@
+namespace example/suspension-model
+
+# World-space speeds are projected along the same upward axis (m/s).
+# Return the compressive force in newtons, not an impulse per tick.
+public function suspension-force float64; in-contact bool, rest-length float64, measured-length float64, chassis-speed float64, surface-speed float64, stiffness float64, damping float64
+    if not in-contact or measured-length > rest-length
+        return 0.0
+    compression = rest-length - measured-length
+    closing-speed = surface-speed - chassis-speed
+    force = stiffness * compression + damping * closing-speed
+    if force < 0.0
+        return 0.0
+    return force

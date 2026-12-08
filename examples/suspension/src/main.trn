@@ -1,0 +1,259 @@
+namespace suspension
+
+from /core/collections import unordered-map
+from /example/suspension-model import suspension-force
+from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, scene-pose-3d, scene-vector-3d
+from /streaky/godot import bind-view-spatial, bind-view-ui-node, connect-raw-key, set-text, register-scene-ready, register-spatial-ready, register-spatial-physics
+from /streaky/godot import rigid-point-3d, cast-body-ray-3d, apply-body-force-3d, reset-rigid-body-3d, set-rigid-body-frozen-3d
+
+private function full-droop float64;
+    return 0.65
+
+private function platform-rise float64;
+    return 0.75
+
+private class wheel
+    visual scene-node-3d
+    pose scene-pose-3d
+    mount scene-vector-3d
+    travel float64
+    contact bool = false
+
+    function construct throws scene-error; chassis scene-node-3d, path string, x float64, z float64
+        this.visual = bind-view-spatial; (chassis.identity;), path
+        this.pose = this.visual.local-pose;
+        this.mount = instance scene-vector-3d; x, -0.12, z
+        this.travel = this.mount.y - this.pose.position.y
+
+    mutable function show-travel throws scene-error; length float64
+        if this.travel == length
+            return
+        pose = this.pose
+        mount = this.mount
+        center = instance scene-vector-3d; mount.x, mount.y - length, mount.z
+        this.visual.set-local-pose; (instance scene-pose-3d; pose.basis-x, pose.basis-y, pose.basis-z, center)
+        this.travel = length
+
+    mutable function show-contact bool throws scene-error; length float64, contact bool
+        this.show-travel; length
+        changed = this.contact != contact
+        this.contact = contact
+        return changed
+
+    mutable function sample bool throws scene-error; chassis scene-node-3d, axis scene-vector-3d, damping float64
+        rest-length = full-droop;
+        tire-radius float64 = 0.26
+        mount = rigid-point-3d; chassis, this.mount
+        end = along; mount.position, axis, -(rest-length + tire-radius)
+        hit = cast-body-ray-3d; chassis, mount.position, end, 1
+        if hit != none
+            # The ray reaches the tread; spring length ends at the wheel center.
+            separation = instance scene-vector-3d; mount.position.x - hit.position.x, mount.position.y - hit.position.y, mount.position.z - hit.position.z
+            length = (dot; separation, axis) - tire-radius
+            if length < 0.0
+                length = 0.0
+            force = suspension-force; true, rest-length, length, (dot; mount.velocity, axis), (dot; hit.velocity, axis), 6500.0, damping
+            if force > 0.0
+                apply-body-force-3d; chassis, (instance scene-vector-3d; axis.x * force, axis.y * force, axis.z * force), mount.position
+            return this.show-contact; length, true
+        return this.show-contact; rest-length, false
+
+private class lab
+    chassis scene-node-3d
+    platform scene-node-3d
+    hud scene-node-2d
+    drop-pose scene-pose-3d
+    platform-home scene-vector-3d
+    platform-travel float64 = 0.0
+    platform-up bool = false
+    front-left wheel
+    front-right wheel
+    rear-left wheel
+    rear-right wheel
+    held bool = true
+    damped bool = true
+    drop-requested bool = false
+    status-dirty bool = true
+    failed bool = false
+
+    function construct throws scene-error; root scene-node-3d
+        id = root.identity;
+        chassis = bind-view-spatial; id, 'Chassis'
+        platform = bind-view-spatial; id, 'Platform'
+        this.hud = bind-view-ui-node; id, 'HUD'
+        this.chassis = chassis
+        this.platform = platform
+        this.drop-pose = chassis.world-pose;
+        this.platform-home = platform.world-position;
+        this.front-left = instance wheel; chassis, 'WheelFL', -0.78, -1.06
+        this.front-right = instance wheel; chassis, 'WheelFR', 0.78, -1.06
+        this.rear-left = instance wheel; chassis, 'WheelRL', -0.78, 1.06
+        this.rear-right = instance wheel; chassis, 'WheelRR', 0.78, 1.06
+
+private function dot float64; a scene-vector-3d, b scene-vector-3d
+    return a.x * b.x + a.y * b.y + a.z * b.z
+
+private function along scene-vector-3d; point scene-vector-3d, direction scene-vector-3d, distance float64
+    return instance scene-vector-3d; point.x + direction.x * distance, point.y + direction.y * distance, point.z + direction.z * distance
+
+private function move-platform throws scene-error; game shared ref lab, seconds float64
+    travel = game.platform-travel
+    target float64 = 0.0
+    step = 0.65 * seconds
+    if game.platform-up
+        target = platform-rise;
+    if travel < target
+        travel = travel + step
+        if travel > target
+            travel = target
+    else if travel > target
+        travel = travel - step
+        if travel < target
+            travel = target
+    if travel != game.platform-travel
+        home = game.platform-home
+        game.platform.set-world-position; (instance scene-vector-3d; home.x, home.y + travel, home.z)
+        game.platform-travel = travel
+        if travel == target
+            game.status-dirty = true
+
+private function platform-status string; game shared ref lab
+    if game.platform-up
+        if game.platform-travel == (platform-rise;)
+            return 'HIGH'
+        return 'RAISING'
+    if game.platform-travel == 0.0
+        return 'LOW'
+    return 'LOWERING'
+
+private function contact-mark string; touching bool
+    if touching
+        return '●'
+    return '○'
+
+private function show-status throws scene-error; game shared ref lab
+    rig = 'LIVE'
+    damping = 'DAMPERS ON'
+    if game.held
+        rig = 'HELD'
+    if not game.damped
+        damping = 'DAMPERS OFF'
+    count int = 0
+    if game.front-left.contact
+        count = count + 1
+    if game.front-right.contact
+        count = count + 1
+    if game.rear-left.contact
+        count = count + 1
+    if game.rear-right.contact
+        count = count + 1
+    summary = rig + '   /   PLATFORM ' + (platform-status; game) + '   /   ' + damping
+    contacts = 'CONTACTS ' + (count.to-string;) + '/4   FL ' + (contact-mark; game.front-left.contact) + '   FR ' + (contact-mark; game.front-right.contact) + '   RL ' + (contact-mark; game.rear-left.contact) + '   RR ' + (contact-mark; game.rear-right.contact)
+    if not (set-text; game.hud, 'Status', summary + "\n" + contacts)
+        throw instance scene-error; 'could not write HUD/Status'
+    game.status-dirty = false
+
+private function step-lab throws scene-error; game shared ref lab, seconds float64
+    if game.drop-requested
+        if game.held
+            set-rigid-body-frozen-3d; game.chassis, false
+        else
+            set-rigid-body-frozen-3d; game.chassis, true
+            reset-rigid-body-3d; game.chassis, game.drop-pose
+            rest-length = full-droop;
+            game.front-left.show-contact; rest-length, false
+            game.front-right.show-contact; rest-length, false
+            game.rear-left.show-contact; rest-length, false
+            game.rear-right.show-contact; rest-length, false
+        game.held = not game.held
+        game.drop-requested = false
+        game.status-dirty = true
+    if not game.held
+        damping float64 = 0.0
+        if game.damped
+            damping = 650.0
+        pose = game.chassis.world-pose;
+        fl = game.front-left.sample; game.chassis, pose.basis-y, damping
+        fr = game.front-right.sample; game.chassis, pose.basis-y, damping
+        rl = game.rear-left.sample; game.chassis, pose.basis-y, damping
+        rr = game.rear-right.sample; game.chassis, pose.basis-y, damping
+        if fl or fr or rl or rr
+            game.status-dirty = true
+    # Sample against the completed step before commanding the next platform pose.
+    move-platform; game, seconds
+    if game.status-dirty
+        show-status; game
+
+private function on-key bool; game shared ref lab, key int64, pressed bool, echo bool
+    if not pressed or echo or game.failed
+        return false
+    key-space int64 = 32
+    key-left int64 = 4194319
+    key-right int64 = 4194321
+    if key == key-space
+        game.drop-requested = not game.drop-requested
+    else if key == key-right
+        game.platform-up = not game.platform-up
+        game.status-dirty = true
+    else if key == key-left
+        game.damped = not game.damped
+        game.status-dirty = true
+    else
+        return false
+    return true
+
+private class lab-entry
+    root scene-node-3d
+    state shared ref lab
+
+    function construct; root scene-node-3d, state shared ref lab
+        this.root = root
+        this.state = state
+
+private class active-labs
+    by-root unordered-map of int64, lab-entry = unordered-map;
+
+    mutable function enter throws scene-error; root scene-node-3d
+        # The registry owns no nodes; drop finished instances when a new lab enters.
+        keys = this.by-root.keys;
+        for id in keys
+            previous = this.by-root.get.checked; id
+            if previous != none
+                if not (previous.root.is-live;)
+                    this.by-root.remove.checked; id
+        game = shared ref (instance lab; root)
+        key-handler = function bool; key int64, pressed bool, echo bool
+            return on-key; game, key, pressed, echo
+        show-status; game
+        if not (connect-raw-key; game.hud, key-handler)
+            throw instance scene-error; 'could not connect keyboard controls'
+        this.by-root.set; (root.identity;), (instance lab-entry; root, game)
+
+    mutable function tick; root scene-node-3d, seconds float64
+        entry = this.by-root.get.checked; (root.identity;)
+        if entry != none
+            game = entry.state
+            if not game.failed
+                try
+                    step-lab; game, seconds
+                catch scene-error as error
+                    game.failed = true
+                    set-text; game.hud, 'Status', 'SIMULATION STOPPED'
+                    print; 'Suspension Lab: ' + error.message
+
+function main;
+    labs = shared ref (instance active-labs;)
+    hud-ready = function; hud scene-node-2d
+        return
+    ready = function; root scene-node-3d
+        try
+            labs.enter; root
+        catch scene-error as error
+            print; 'Suspension Lab: ' + error.message
+    tick = function; root scene-node-3d, seconds float64
+        labs.tick; root, seconds
+    hud-registered = register-scene-ready; 'suspension.hud', hud-ready
+    ready-registered = register-spatial-ready; 'suspension.lab', ready
+    physics-registered = register-spatial-physics; 'suspension.lab', tick
+    if not (hud-registered and ready-registered and physics-registered)
+        print; 'Suspension Lab: could not register callbacks'

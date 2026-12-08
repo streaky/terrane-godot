@@ -1,0 +1,27 @@
+namespace example/suspension-model
+
+from /core/testing import assert-equal-bool
+from /example/suspension-model import suspension-force
+
+function test-rising-together-has-only-elastic-support;
+    force = suspension-force; true, 1.0, 0.75, 3.0, 3.0, 800.0, 40.0
+    assert-equal-bool; force == 200.0, true
+
+function test-moving-platform-closes-gap-and-increases-support;
+    rising = suspension-force; true, 1.0, 0.75, 0.0, 2.0, 800.0, 40.0
+    falling = suspension-force; true, 1.0, 0.75, -2.0, 0.0, 800.0, 40.0
+    assert-equal-bool; rising == 280.0 and falling == rising, true
+
+function test-rebound-cannot-pull-chassis-down;
+    slow = suspension-force; true, 1.0, 0.75, 2.0, 0.0, 800.0, 40.0
+    fast = suspension-force; true, 1.0, 0.75, 8.0, 0.0, 800.0, 40.0
+    assert-equal-bool; slow == 120.0 and fast == 0.0, true
+
+function test-no-ground-or-ground-out-of-reach-has-no-force;
+    missing = suspension-force; false, 1.0, 0.5, -8.0, 0.0, 800.0, 40.0
+    distant = suspension-force; true, 1.0, 1.25, -8.0, 0.0, 800.0, 40.0
+    assert-equal-bool; missing == 0.0 and distant == 0.0, true
+
+function test-disabled-damper-keeps-the-spring;
+    force = suspension-force; true, 1.0, 0.75, -8.0, 3.0, 800.0, 0.0
+    assert-equal-bool; force == 200.0, true

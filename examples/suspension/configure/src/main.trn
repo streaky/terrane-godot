@@ -1,0 +1,40 @@
+namespace suspension-configure
+
+from /core/collections import list
+from /core/process import arguments
+from /core/streams import stdout
+from /streaky/godot-authoring import
+    extension-descriptor, extension-library, extension-library-path, extension-version, godot-text-writer,
+    project-file-ref, project-physics, project-physics-engine-3d, project-renderer, project-rendering,
+    project-settings, project-stretch-mode, project-window, scene-authoring-error, scene-color,
+    write-extension-descriptor, write-project-settings
+
+function main;
+    args = arguments;
+    if args.length != 1
+        throw scene-authoring-error; 'usage: suspension-configure project|extension|playground'
+    selector = args[0].text
+    output = (stdout;).text; utf8
+    emit = function; fragment string
+        result = output.write-all; fragment
+        if result.failed
+            throw scene-authoring-error; 'could not write Suspension Lab artifact: ' + result.message
+    if selector == 'project'
+        project = instance project-settings;
+            'Suspension Lab', (instance project-file-ref; 'res://playground.tscn'),
+            features = (list; '4.7', 'GL Compatibility'),
+            window = (instance project-window; 1000, 650, stretch-mode = (instance project-stretch-mode::canvas-items;)),
+            physics = (instance project-physics; 60, (instance project-physics-engine-3d::godot;)),
+            rendering = (instance project-rendering;
+                (instance project-renderer::compatibility;), (instance scene-color; 0.046, 0.071, 0.098, 1.0))
+        write-project-settings; emit, project
+    else if selector == 'extension'
+        file = instance project-file-ref; 'res://bin/libsuspension.so'
+        library = instance extension-library; 'linux.x86_64', (instance extension-library-path::project; file = file)
+        descriptor = instance extension-descriptor; 'terrane_godot_init', (instance extension-version; 4, 7), (list; library)
+        write-extension-descriptor; emit, descriptor
+    else if selector == 'playground'
+        writer = instance godot-text-writer; emit
+        write-playground; writer
+    else
+        throw scene-authoring-error; 'unknown Suspension Lab artifact: ' + selector
