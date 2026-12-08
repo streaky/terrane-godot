@@ -1,0 +1,15 @@
+package = "station-playtest"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+station-playtest = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot-playtest]
+path = "../../../playtest"
+
+[terrane-dependencies.example.station-layout]
+path = "../layout"

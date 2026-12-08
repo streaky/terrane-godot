@@ -3,7 +3,7 @@
 Use `streaky/godot-playtest` (namespace `/streaky/godot-playtest`) from a test-only Terrane `dynamic-library` package. Do not add the gameplay binding or the game as a dependency: Godot loads the game's extension and the playtest extension separately. The latter exports `terrane_godot_playtest_init` and registers `TerranePlaytestDriver`.
 
 1. In the test library's `main`, queue steps on a `playtest-timeline` and register one `on-frame` callback. Pass each frame kind to `timeline.advance`, catch any `throwable`, and fail the test with its message.
-2. Build the test library. Make a separate `.gdextension` descriptor with `entry_symbol = "terrane_godot_playtest_init"`, `compatibility_minimum = "4.7"`, and a library path for your platform. Keep it out of the game's extension list and distribution.
+2. Build the test library and generate its `.gdextension` with the [companion descriptor writer](configure/src/main.trn). The [shared runner](run.sh) stages both together outside the game. Its library path is relative to the descriptor, so the player project and distribution need no test hooks or binaries.
 3. Run Godot with the game as the project and pass the bootstrap and descriptor as absolute paths:
 
    ```sh

@@ -17,31 +17,39 @@ expect() {
 }
 run terrane test authoring
 run terrane test examples/round/rules
-run python3 examples/motion/tests/generation.py
-run python3 examples/shared-theme/test.py
+run python3 tests/motion/tests/generation.py
+run python3 tests/shared-theme/test.py
 # Use fresh stages: never replace a developer's existing hand-authored scene.
 for mode in generated authored; do
     args=()
     if [[ $mode == authored ]]; then args+=(--authored --authored-project --authored-extension); fi
-    motion=$(MOTION_STAGE="$work/$mode" run examples/motion/build.sh "${args[@]}")
+    motion=$(MOTION_STAGE="$work/$mode" run tests/motion/build.sh "${args[@]}")
     expect 'Second kept moving' godot --headless --path "$motion" --fixed-fps 30 --script res://tests/motion.gd
 done
 export MOTION_HOST_STAGE="$work/embedded"
-host=$(run examples/motion/host/build.sh --authored)
-run python3 examples/motion/host/test.py "$host" "$engine"
-room=$(run examples/room/build.sh)
-run python3 examples/room/test.py "$room" "$engine"
-signals=$(run terrane build examples/room/tests/signals)
-expect 'signal lifecycle passed' "$signals" "$engine" examples/room/.trn/game
-run examples/panel/test.sh
-run examples/panel/tests/editor-roundtrip.sh
+host=$(run tests/motion/host/build.sh --authored)
+run python3 tests/motion/host/test.py "$host" "$engine"
+room=$(run tests/room/build.sh)
+run python3 tests/room/test.py "$room" "$engine"
+signals=$(run terrane build tests/room/tests/signals)
+expect 'signal lifecycle passed' "$signals" "$engine" tests/room/.trn/game
+run tests/panel/test.sh
+run tests/panel/tests/editor-roundtrip.sh
 round=$(run examples/round/build.sh)
+run python3 tests/game-authoring/test.py round "$round"
 run examples/round/playtest/test.sh "$round"
+expect 'generated relay motion, pause and resume, and shared dispatch theme passed.' godot --headless --fixed-fps 60 --path "$round" --script res://tests/authoring.gd
+export SIGNAL_RUN_HOST_STAGE="$work/signal-host"
+app=$(run examples/round/host/build.sh)
+run examples/round/host/test.sh "$app" "$engine" "$SIGNAL_RUN_HOST_STAGE"
 expect 'Signal Run input passed.' godot --headless --fixed-fps 60 --path "$round" --script res://tests/input.gd
 expect 'private flash and reset' godot --headless --fixed-fps 60 --path "$round" --script res://tests/feedback.gd
 expect 'Mixed audio:' godot --headless --audio-driver Dummy --path "$round" --script res://tests/audio.gd
-expect 'typed material operations passed' bash examples/round/tests/materials/test.sh
+expect 'typed material operations passed' bash tests/materials/test.sh
+run python3 tests/game-authoring/station-staging.py
 station=$(run examples/station/build.sh)
+run python3 tests/game-authoring/test.py station "$station"
+run examples/station/playtest/test.sh "$station"
 expect 'both handoffs' godot --headless --fixed-fps 60 --path "$station" --script res://tests/model.gd
 expect 'without false arrival' godot --headless --fixed-fps 60 --path "$station" --script res://tests/navigation.gd
 printf '\nHeadless checks passed. Skipped (display required): playthrough captures and movies, shader pixel comparisons, station camera pixels, and the visible editor capture.\n'

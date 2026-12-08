@@ -1,0 +1,172 @@
+namespace round-generator
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-ext, gd-float, gd-int, gd-name, gd-sub
+
+private function rectangle list of float64; left float64, top float64, right float64, bottom float64
+    return list; left, top, right, top, right, bottom, left, bottom
+
+private function octagon list of float64; extent float64, bevel float64
+    return list;
+        -bevel, -extent, bevel, -extent, extent, -bevel, extent, bevel,
+        bevel, extent, -bevel, extent, -extent, bevel, -extent, -bevel
+
+private function box-shape; w ref godot-text-writer, id string, width float64, height float64
+    w.subresource; 'RectangleShape2D', id
+    w.property; 'size', (vector; width, height)
+
+private function circle-shape; w ref godot-text-writer, id string, radius float64
+    w.subresource; 'CircleShape2D', id
+    w.property; 'radius', (gd-float; radius)
+
+private function collision-shape; w ref godot-text-writer, name string, parent string, id string, x float64 = 0.0, y float64 = 0.0
+    w.node; name, 'CollisionShape2D', parent
+    if x != 0.0 or y != 0.0
+        position-node; w, x, y
+    w.property; 'shape', (gd-sub; id)
+
+private function collision; w ref godot-text-writer, layer int64, mask int64
+    w.property; 'collision_layer', (gd-int; layer)
+    w.property; 'collision_mask', (gd-int; mask)
+
+private function pausable; w ref godot-text-writer
+    w.property; 'process_mode', (gd-int; 1)
+
+private function room-assets; w ref godot-text-writer
+    interface-theme; w
+    w.external; 'PackedScene', 'res://feedback/relay_lights.tscn', 'Lights'
+    w.external; 'PackedScene', 'res://feedback/animation_scanner.tscn', 'Scanner'
+    w.external; 'PackedScene', 'res://feedback/music.tscn', 'Music'
+    w.external; 'PackedScene', 'res://generated/relay.tscn', 'Relay'
+    box-shape; w, 'SideWall', 12.0, 204.0
+    box-shape; w, 'LongWall', 912.0, 32.0
+    circle-shape; w, 'PlayerShape', 12.0
+    circle-shape; w, 'PickupShape', 16.0
+    circle-shape; w, 'ExitShape', 33.0
+
+private function corridor; w ref godot-text-writer
+    west = 36.0
+    east = 972.0
+    north = 112.0
+    south = 348.0
+    inner-west = west + 12.0
+    inner-east = east - 12.0
+    center-x = (west + east) / 2.0
+    center-y = (north + south) / 2.0
+    polygon; w, 'Floor', '.', (rgba; 0.075, 0.14, 0.2), (rectangle; west, north, east, south)
+    polygon; w, 'Lane', '.', (rgba; 0.092, 0.185, 0.235), (rectangle; inner-west, 188.0, inner-east, 243.0)
+    polygon; w, 'Guide', '.', (rgba; 0.17, 0.35, 0.38), (rectangle; inner-west, 214.0, inner-east, 218.0)
+    w.node; 'Walls', 'StaticBody2D', '.'
+    collision; w, 2, 0
+    collision-shape; w, 'West', 'Walls', 'SideWall', west + 6.0, center-y
+    collision-shape; w, 'East', 'Walls', 'SideWall', east - 6.0, center-y
+    collision-shape; w, 'North', 'Walls', 'LongWall', center-x, north + 16.0
+    collision-shape; w, 'South', 'Walls', 'LongWall', center-x, south - 16.0
+    polygon; w, 'WestEdge', 'Walls', (rgba; 0.36, 0.51, 0.59), (rectangle; west, north, inner-west, south)
+    polygon; w, 'EastEdge', 'Walls', (rgba; 0.36, 0.51, 0.59), (rectangle; inner-east, north, east, south)
+    polygon; w, 'NorthEdge', 'Walls', (rgba; 0.24, 0.36, 0.46), (rectangle; inner-west, 136.0, inner-east, 144.0)
+    polygon; w, 'SouthEdge', 'Walls', (rgba; 0.24, 0.36, 0.46), (rectangle; inner-west, 316.0, inner-east, 324.0)
+    write-label; w, 'BayOne', '.', 68.0, 107.0, '01  /  RECOVERY', 15, (rgba; 0.62, 0.77, 0.83)
+    write-label; w, 'BayTwo', '.', 603.0, 107.0, '02  /  RELAY', 15, (rgba; 0.62, 0.77, 0.83)
+
+private function feedback; w ref godot-text-writer, station-x float64
+    w.instance-node; 'RelayLights', 'Lights', '.'
+    position-node; w, station-x, 170.0
+    w.instance-node; 'Scanner', 'Scanner', '.'
+    position-node; w, station-x, 290.0
+    w.instance-node; 'Music', 'Music', '.'
+
+private function trigger-area; w ref godot-text-writer, name string, x float64, y float64
+    w.node; name, 'Area2D', '.'
+    position-node; w, x, y
+    collision; w, 0, 1
+    w.property; 'monitorable', (gd-bool; false)
+
+private function pickup; w ref godot-text-writer, x float64, y float64
+    trigger-area; w, 'Pickup', x, y
+    collision-shape; w, 'Sensor', 'Pickup', 'PickupShape'
+    polygon; w, 'Halo', 'Pickup', (rgba; 0.32, 0.27, 0.19), (diamond; 27.0, 27.0)
+    w.instance-node; 'Relay', 'Relay', 'Pickup'
+    pausable; w
+    write-label; w, 'Caption', 'Pickup', -52.0, 34.0, 'LOST SIGNAL', 15, (rgba; 0.95, 0.79, 0.46), right = 52.0, alignment = 1
+
+private function color-rect; w ref godot-text-writer, name string, parent string, color godot-value, left float64, top float64, right float64, bottom float64, hidden bool = false
+    w.node; name, 'ColorRect', parent
+    if hidden
+        w.property; 'visible', (gd-bool; false)
+    offsets; w, left, top, right, bottom
+    ignore-mouse; w
+    w.property; 'color', color
+
+private function uplink; w ref godot-text-writer, x float64, y float64
+    trigger-area; w, 'Exit', x, y
+    collision-shape; w, 'Range', 'Exit', 'ExitShape'
+    polygon; w, 'Pad', 'Exit', (rgba; 0.21, 0.37, 0.43), (octagon; 37.0, 22.0)
+    polygon; w, 'PadCore', 'Exit', (rgba; 0.055, 0.12, 0.16), (octagon; 33.0, 20.0)
+    color-rect; w, 'ReadyLight', 'Exit', (accent;), -17.0, -3.0, 17.0, 3.0, hidden = true
+    write-label; w, 'Status', 'Exit', -82.0, 45.0, 'UPLINK OFFLINE', 15, (rgba; 0.67, 0.93, 0.87), right = 82.0, alignment = 1
+
+private function player; w ref godot-text-writer, spawn-y float64
+    w.node; 'Player', 'CharacterBody2D', '.'
+    pausable; w
+    position-node; w, 128.0, spawn-y
+    collision; w, 1, 2
+    collision-shape; w, 'Body', 'Player', 'PlayerShape'
+    marker = list; -14.0, -8.0, -8.0, -14.0, 8.0, -14.0, 14.0, -8.0, 14.0, 8.0, 8.0, 14.0, -8.0, 14.0, -14.0, 8.0
+    polygon; w, 'Marker', 'Player', (rgba; 0.36, 0.87, 1.0), marker
+    polygon; w, 'Core', 'Player', (rgba; 0.05, 0.23, 0.32), (diamond; 8.0, 7.0)
+    w.node; 'Camera2D', 'Camera2D', 'Player'
+    w.property; 'limit_left', (gd-int; 0)
+    w.property; 'limit_top', (gd-int; 0)
+    w.property; 'limit_right', (gd-int; 1008)
+    w.property; 'limit_bottom', (gd-int; 360)
+    w.node; 'Physics', 'TerranePlayerPhysics2D', 'Player'
+    w.property; 'behavior', (gd-name; 'round-player')
+    w.property; 'action_left', (gd-name; 'move_left')
+    w.property; 'action_right', (gd-name; 'move_right')
+    w.property; 'action_up', (gd-name; 'move_up')
+    w.property; 'action_down', (gd-name; 'move_down')
+
+private function pause-overlay; w ref godot-text-writer, width float64, height float64
+    w.node; 'Pause', 'ColorRect', 'HUD'
+    w.property; 'process_mode', (gd-int; 2)
+    w.property; 'visible', (gd-bool; false)
+    offsets; w, 0.0, 0.0, width, height
+    w.property; 'color', (rgba; 0.025, 0.05, 0.09, 0.79)
+    w.property; 'theme', (gd-ext; 'Interface')
+    left = 176.0
+    right = width - left
+    panel; w, 'Panel', 'HUD/Pause', left, 78.0, right, 283.0
+    write-label; w, 'Heading', 'HUD/Pause', left, 101.0, 'PAUSED', 34, (accent;), right = right, alignment = 1
+    button; w, 'Resume', 'HUD/Pause', 'RESUME', 227.0, 171.0, 413.0, 219.0, on-press = true
+    write-label; w, 'Controls', 'HUD/Pause', left, 239.0, 'SPACE  confirm    ESC  resume', 15, (hint-color;), right = right, alignment = 1
+
+private function hud; w ref godot-text-writer
+    width = 640.0
+    top-height = 70.0
+    w.node; 'HUD', 'CanvasLayer', '.'
+    color-rect; w, 'Top', 'HUD', (rgba; 0.065, 0.12, 0.18), 0.0, 0.0, width, top-height
+    color-rect; w, 'Divider', 'HUD', (rgba; 0.19, 0.35, 0.42), 0.0, top-height - 2.0, width, top-height
+    right = width - 22.0
+    write-label; w, 'Score', 'HUD', 22.0, 12.0, 'SIGNAL  0 / 1', 19, (rgba; 1.0, 0.81, 0.37)
+    write-label; w, 'Clock', 'HUD', 490.0, 12.0, 'TIME  0 s', 19, right = right, alignment = 2
+    write-label; w, 'Prompt', 'HUD', 22.0, 42.0, 'FIND THE SIGNAL', 16, (accent;)
+    write-label; w, 'Controls', 'HUD', 470.0, 42.0, 'ESC  pause', 15, (hint-color;), right = right, alignment = 2
+    pause-overlay; w, width, 360.0
+
+public function write-room; w godot-text-writer
+    w.scene;
+    room-assets; w
+    round-root; w, 'Room', 'round-room'
+    w.property; 'process_mode', (gd-int; 3)
+    corridor; w
+    recovery-x = 320.0
+    lane-y = 216.0
+    feedback; w, recovery-x
+    pickup; w, recovery-x, lane-y
+    uplink; w, 704.0, lane-y
+    player; w, lane-y
+    w.node; 'ClockTimer', 'Timer', '.'
+    pausable; w
+    w.property; 'autostart', (gd-bool; true)
+    hud; w

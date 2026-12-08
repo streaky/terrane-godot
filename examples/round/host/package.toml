@@ -1,0 +1,19 @@
+package = "signal-run-host"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+signal-run-host = "src"
+
+[profile]
+capabilities = ["build", "process", "filesystem"]
+
+[terrane-dependencies.example.round-runtime]
+path = "../runtime"
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../authoring"
+
+[consumers.physics]
+tool = "streaky/godot-authoring::physics"
+declarations = ["/example/round-runtime::relay-motion"]

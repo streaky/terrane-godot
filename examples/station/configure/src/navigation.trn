@@ -1,0 +1,103 @@
+namespace station-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-array, gd-bool, gd-call, gd-float, gd-int, gd-string, gd-sub
+
+private class deck-corner
+    x float64
+    z float64
+
+    function construct; x float64, z float64
+        this.x = x
+        this.z = z
+
+private function corner deck-corner; x float64, z float64
+    return instance deck-corner; x, z
+
+private function quad godot-value; a int64, b int64, c int64, d int64
+    return gd-call; 'PackedInt32Array', (list; (gd-int; a), (gd-int; b), (gd-int; c), (gd-int; d))
+
+private function navigation-mesh; writer ref godot-text-writer, id string, corners ref list of deck-corner, polygons list of godot-value
+    coordinates list of godot-value = list;
+    for point in corners
+        coordinates.append; (gd-float; point.x)
+        coordinates.append; (gd-float; 0.0)
+        coordinates.append; (gd-float; point.z)
+    writer.subresource; 'NavigationMesh', id
+    writer.property; 'vertices', (gd-call; 'PackedVector3Array', (move coordinates))
+    writer.property; 'polygons', (gd-array; (move polygons))
+
+private function write-navigation-meshes; writer ref godot-text-writer
+    # The long quay and the east arm share edges with the southwest pad.
+    walkable = list;
+        (corner; -1.45, 0.65), (corner; -0.5, 0.65), (corner; 0.45, 0.65), (corner; 0.45, 1.22),
+        (corner; -0.5, 1.22), (corner; -1.45, 1.22), (corner; -0.5, 1.85), (corner; -1.45, 1.85)
+    navigation-mesh; writer, 'WalkableNavmesh', walkable, (list; (quad; 0, 1, 4, 5), (quad; 1, 2, 3, 4), (quad; 5, 4, 6, 7))
+    # The red island has its own region and deliberately has no connection to the quay.
+    island = list; (corner; 1.15, 0.65), (corner; 1.85, 0.65), (corner; 1.85, 1.85), (corner; 1.15, 1.85)
+    navigation-mesh; writer, 'IslandNavmesh', island, (list; (quad; 0, 1, 2, 3))
+
+private function write-navigation-art; writer ref godot-text-writer
+    paint; writer, 'WalkablePaint', (color; 0.18, 0.45, 0.48), 0.76
+    box-mesh; writer, 'WalkablePad', 'WalkablePaint', 0.95, 0.026, 1.2
+    box-mesh; writer, 'WalkableArm', 'WalkablePaint', 0.95, 0.026, 0.57
+    paint; writer, 'IslandPaint', (color; 0.42, 0.2, 0.24), 0.76
+    box-mesh; writer, 'IslandPad', 'IslandPaint', 0.7, 0.026, 1.2
+
+    writer.subresource; 'StandardMaterial3D', 'NavigatorPaint'
+    writer.property; 'albedo_color', (color; 0.96, 0.77, 0.26)
+    writer.property; 'emission_enabled', (gd-bool; true)
+    writer.property; 'emission', (color; 0.34, 0.16, 0.015)
+    cylinder-mesh; writer, 'NavigatorBody', 'NavigatorPaint', 0.094, 0.13, 0.135
+    unlit-paint; writer, 'LampPaint', (color; 1.0, 0.96, 0.66)
+    box-mesh; writer, 'NavigatorLamp', 'LampPaint', 0.065, 0.095, 0.065
+
+    unlit-paint; writer, 'WaypointPaint', (color; 0.41, 1.0, 0.63)
+    cylinder-mesh; writer, 'WaypointDisc', 'WaypointPaint', 0.119, 0.12, 0.03
+    unlit-paint; writer, 'BeaconPaint', (color; 1.0, 0.43, 0.45)
+    writer.subresource; 'PrismMesh', 'IslandBeacon'
+    writer.property; 'material', (gd-sub; 'BeaconPaint')
+    writer.property; 'size', (vector3; 0.18, 0.3, 0.12)
+
+private function status-label; writer ref godot-text-writer, name string, status string, tint godot-value, initially-visible bool = false
+    writer.node; name, 'Label3D', 'Status'
+    if not initially-visible
+        writer.property; 'visible', (gd-bool; false)
+    writer.property; 'text', (gd-string; 'ROVER  /  ' + status)
+    writer.property; 'pixel_size', (gd-float; 0.0045)
+    writer.property; 'modulate', move tint
+
+function write-navigation; writer ref godot-text-writer
+    writer.scene;
+    write-navigation-meshes; writer
+    write-navigation-art; writer
+
+    writer.node; 'Navigation', 'Node3D'
+    writer.node; 'Walkable', 'NavigationRegion3D', '.'
+    writer.property; 'navigation_mesh', (gd-sub; 'WalkableNavmesh')
+    place-mesh; writer, 'Pad', 'Walkable', 'WalkablePad', -0.975, -0.014, 1.25
+    place-mesh; writer, 'Arm', 'Walkable', 'WalkableArm', -0.025, -0.014, 0.935
+    writer.node; 'Island', 'NavigationRegion3D', '.'
+    writer.property; 'navigation_mesh', (gd-sub; 'IslandNavmesh')
+    place-mesh; writer, 'Pad', 'Island', 'IslandPad', 1.5, -0.014, 1.25
+
+    writer.node; 'Navigator', 'Node3D', '.'
+    position; writer, -1.18, 0.0, 1.68
+    place-mesh; writer, 'Body', 'Navigator', 'NavigatorBody', 0.0, 0.072, 0.0
+    place-mesh; writer, 'Lamp', 'Navigator', 'NavigatorLamp', 0.0, 0.16, 0.0
+    writer.node; 'Waypoint', 'Node3D', '.'
+    position; writer, 0.25, 0.0, 0.9
+    place-mesh; writer, 'Disc', 'Waypoint', 'WaypointDisc', 0.0, 0.016, 0.0
+    writer.node; 'IslandTarget', 'Node3D', '.'
+    position; writer, 1.54, 0.0, 1.03
+    place-mesh; writer, 'Beacon', 'IslandTarget', 'IslandBeacon', 0.0, 0.17, 0.0
+
+    writer.node; 'Status', 'Node3D', '.'
+    position; writer, -0.3, 0.06, 2.06
+    status-label; writer, 'Standby', 'STANDBY', (color; 0.74, 0.93, 1.0), true
+    status-label; writer, 'Synchronizing', 'SYNCING MAP', (color; 0.74, 0.93, 1.0)
+    status-label; writer, 'Following', 'EN ROUTE', (color; 0.74, 0.93, 1.0)
+    status-label; writer, 'Arrived', 'DELIVERED', (color; 0.51, 1.0, 0.7)
+    status-label; writer, 'FollowingPartial', 'PARTIAL ROUTE', (color; 1.0, 0.82, 0.44)
+    status-label; writer, 'Blocked', 'TARGET BLOCKED', (color; 1.0, 0.60, 0.50)
+    status-label; writer, 'NoRoute', 'NO ROUTE', (color; 1.0, 0.60, 0.50)

@@ -17,14 +17,20 @@ function test-project-settings-ordered-output;
     project = instance project-settings;
         "Εcho \"Hall\"\\Beta\nLine\r\tEnd", (instance project-file-ref; 'res://game/entry room.scn'),
         features = (list; 'Mobile', '4.7', 'Quote "probe"'),
-        window = (instance project-window; 960, 540, false),
+        window = (instance project-window; 960, 540, false, (instance project-stretch-mode::canvas-items;)),
         physics = (instance project-physics; 120, (instance project-physics-engine-3d::jolt;)),
         rendering = (instance project-rendering;
-            (instance project-renderer::mobile;), (instance scene-color; 0.5, 0.25, 0.125, 0.75))
+            (instance project-renderer::mobile;), (instance scene-color; 0.5, 0.25, 0.125, 0.75)),
+        input-actions = (list;
+            (instance project-input-action; 'move-left', 0.25, (list; 65, 4194319)),
+            (instance project-input-action; 'move_right', 0.5, (list; 68)))
     expected = ''.concat;
         "config_version=5\n\n[application]\n\nconfig/name=\"Εcho \\\"Hall\\\"\\\\Beta\\nLine\\r\\tEnd\"\n",
         "run/main_scene=\"res://game/entry room.scn\"\nconfig/features=PackedStringArray(\"Mobile\", \"4.7\", \"Quote \\\"probe\\\"\")\n",
         "\n[display]\n\nwindow/size/viewport_width=960\nwindow/size/viewport_height=540\nwindow/size/resizable=false\n",
+        "window/stretch/mode=\"canvas_items\"\n",
+        "\n[input]\n\nmove-left={{\n\"deadzone\": 0.25,\n\"events\": [Object(InputEventKey,\"physical_keycode\":65), Object(InputEventKey,\"physical_keycode\":4194319)]\n}}\n",
+        "move_right={{\n\"deadzone\": 0.5,\n\"events\": [Object(InputEventKey,\"physical_keycode\":68)]\n}}\n",
         "\n[physics]\n\ncommon/physics_ticks_per_second=120\n3d/physics_engine=\"Jolt Physics\"\n",
         "\n[rendering]\n\nrenderer/rendering_method=\"mobile\"\nenvironment/defaults/default_clear_color=Color(0.5, 0.25, 0.125, 0.75)\n"
     assert-equal-string; expected, (render-project-test; project)
@@ -67,3 +73,18 @@ function test-project-settings-reject-unsupported-controls-and-invalid-sizes-bef
     expect-project-error; bad-window, 'project viewport dimensions must be positive'
     bad-physics = instance project-settings; 'Test', physics = (instance project-physics; -1)
     expect-project-error; bad-physics, 'project physics tick rate must be positive'
+
+function test-project-settings-reject-invalid-input-actions-before-output;
+    injection = instance project-settings; 'Test', input-actions = (list;
+        (instance project-input-action; "move\n[input]", 0.2, (list; 65)))
+    expect-project-error; injection, "invalid project input action name: move\n[input]"
+    duplicates = instance project-settings; 'Test', input-actions = (list;
+        (instance project-input-action; 'move', 0.2, (list; 65)),
+        (instance project-input-action; 'move', 0.2, (list; 68)))
+    expect-project-error; duplicates, 'duplicate project input action: move'
+    bad-deadzone = instance project-settings; 'Test', input-actions = (list;
+        (instance project-input-action; 'move', 1.2, (list; 65)))
+    expect-project-error; bad-deadzone, 'project input deadzone must be between zero and one: move'
+    bad-key = instance project-settings; 'Test', input-actions = (list;
+        (instance project-input-action; 'move', 0.2, (list; -1)))
+    expect-project-error; bad-key, 'project physical keycode must be positive: move'

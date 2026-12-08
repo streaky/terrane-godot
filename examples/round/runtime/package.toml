@@ -1,0 +1,15 @@
+package = "example/round-runtime"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/round-runtime" = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot]
+path = "../../.."
+
+[terrane-dependencies.example.round-rules]
+path = "../rules"

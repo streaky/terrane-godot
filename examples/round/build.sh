@@ -2,9 +2,12 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 artifact=$(terrane build .)
-stage=.trn/game
-mkdir -p "$stage/.godot" "$stage/bin"
-cp -R game/. "$stage/"
-install -m 755 "$artifact" "$stage/bin/libround.so"
-printf 'res://round.gdextension\n' > "$stage/.godot/extension_list.cfg"
-printf '%s\n' "$PWD/$stage"
+# Build a fresh project before replacing the disposable development stage.
+stage=$(mktemp -d .trn/game.XXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+./stage-project.sh "$stage" "$artifact"
+cp -R -- game/tests "$stage/"
+rm -rf -- .trn/game
+mv -T -- "$stage" .trn/game
+trap - EXIT
+printf '%s\n' "$PWD/.trn/game"

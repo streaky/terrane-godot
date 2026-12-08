@@ -1,0 +1,12 @@
+namespace motion-generator
+
+from /core/collections import list
+from /streaky/godot-authoring import
+    extension-descriptor, extension-library, extension-library-path, extension-version, project-file-ref,
+    scene-authoring-error, write-extension-descriptor
+
+function write-motion-extension; write function from string to none throws scene-authoring-error, library project-file-ref
+    mapping = instance extension-library; 'linux.x86_64', (instance extension-library-path::project; file = move library)
+    libraries = list; mapping
+    descriptor = instance extension-descriptor; 'terrane_godot_init', (instance extension-version; 4, 7), libraries
+    write-extension-descriptor; write, descriptor

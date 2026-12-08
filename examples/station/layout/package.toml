@@ -1,0 +1,9 @@
+package = "example/station-layout"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/station-layout" = "src"
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../authoring"

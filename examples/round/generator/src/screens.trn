@@ -1,0 +1,133 @@
+namespace round-generator
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-call, gd-ext, gd-float, gd-int, gd-name, gd-string
+
+function rgba godot-value; red float64, green float64, blue float64, alpha float64 = 1.0
+    channels = list; (gd-float; red), (gd-float; green), (gd-float; blue), (gd-float; alpha)
+    return gd-call; 'Color', channels
+
+function accent godot-value;
+    return rgba; 0.45, 0.95, 0.81
+
+private function brief-color godot-value;
+    return rgba; 0.78, 0.87, 0.94
+
+function hint-color godot-value;
+    return rgba; 0.72, 0.82, 0.9
+
+function vector godot-value; x float64, y float64
+    components = list; (gd-float; x), (gd-float; y)
+    return gd-call; 'Vector2', components
+
+function position-node; w ref godot-text-writer, x float64, y float64
+    w.property; 'position', (vector; x, y)
+
+function polygon; w ref godot-text-writer, name string, parent string, color godot-value, points list of float64, x float64 = 0.0, y float64 = 0.0
+    w.node; name, 'Polygon2D', parent
+    if x != 0.0 or y != 0.0
+        position-node; w, x, y
+    w.property; 'color', color
+    coordinates list of godot-value = list;
+    for point in points
+        coordinates.append; (gd-float; point)
+    w.property; 'polygon', (gd-call; 'PackedVector2Array', coordinates)
+
+function diamond list of float64; half-width float64, half-height float64
+    return list; 0.0, -half-height, half-width, 0.0, 0.0, half-height, -half-width, 0.0
+
+function offsets; w ref godot-text-writer, left float64, top float64, right float64 = 0.0, bottom float64 = 0.0
+    if left != 0.0
+        w.property; 'offset_left', (gd-float; left)
+    if top != 0.0
+        w.property; 'offset_top', (gd-float; top)
+    if right != 0.0
+        w.property; 'offset_right', (gd-float; right)
+    if bottom != 0.0
+        w.property; 'offset_bottom', (gd-float; bottom)
+
+function ignore-mouse; w ref godot-text-writer
+    w.property; 'mouse_filter', (gd-int; 2)
+
+function interface-theme; w ref godot-text-writer
+    w.external; 'Theme', 'res://interface.tres', 'Interface'
+
+function panel; w ref godot-text-writer, name string, parent string, left float64, top float64, right float64, bottom float64, themed bool = false
+    w.node; name, 'Panel', parent
+    offsets; w, left, top, right, bottom
+    ignore-mouse; w
+    if themed
+        w.property; 'theme', (gd-ext; 'Interface')
+
+function write-label; w ref godot-text-writer, name string, parent string, left float64, top float64, text string|none = none, size int64 = 0, color godot-value|none = none, right float64 = 0.0, alignment int64 = 0
+    w.node; name, 'Label', parent
+    offsets; w, left, top, right
+    if color != none
+        w.property; 'theme_override_colors/font_color', color
+    if size != 0
+        w.property; 'theme_override_font_sizes/font_size', (gd-int; size)
+    if text != none
+        w.property; 'text', (gd-string; text)
+    if alignment != 0
+        w.property; 'horizontal_alignment', (gd-int; alignment)
+
+function button; w ref godot-text-writer, name string, parent string, text string, left float64, top float64, right float64, bottom float64, themed bool = false, on-press bool = false
+    w.node; name, 'Button', parent
+    offsets; w, left, top, right, bottom
+    if themed
+        w.property; 'theme', (gd-ext; 'Interface')
+    if on-press
+        w.property; 'action_mode', (gd-int; 0)
+    w.property; 'text', (gd-string; text)
+
+function round-root; w ref godot-text-writer, name string, behavior string
+    w.node; name, 'TerraneUiNode2D'
+    w.property; 'behavior', (gd-name; behavior)
+
+private function screen-shell; w ref godot-text-writer, name string, behavior string
+    w.scene;
+    interface-theme; w
+    w.external; 'Theme', 'res://generated/dispatch.tres', 'Dispatch'
+    round-root; w, name, behavior
+    horizon = list; 0.0, 247.0, 640.0, 126.0, 640.0, 360.0, 0.0, 360.0
+    polygon; w, 'Horizon', '.', (rgba; 0.062, 0.11, 0.17), horizon
+    panel; w, 'Frame', '.', 32.0, 26.0, 608.0, 334.0, themed = true
+
+private function menu; w ref godot-text-writer
+    w.node; 'Menu', 'Control', '.'
+    ignore-mouse; w
+    w.property; 'theme', (gd-ext; 'Dispatch')
+
+private function menu-action; w ref godot-text-writer, name string, text string, top float64
+    button; w, name, 'Menu', text, 66.0, top, 253.0, top + 46.0, themed = true
+
+public function write-title; w godot-text-writer
+    screen-shell; w, 'Title', 'round-title'
+    beacon-x = 515.0
+    beacon-y = 120.0
+    polygon; w, 'BeaconHalo', '.', (rgba; 0.1, 0.23, 0.27), (diamond; 53.0, 53.0), beacon-x, beacon-y
+    polygon; w, 'Beacon', '.', (rgba; 0.98, 0.79, 0.36), (diamond; 24.0, 34.0), beacon-x, beacon-y
+    lower-facet = list; 0.0, 2.0, 24.0, 0.0, 0.0, 34.0, -24.0, 0.0
+    polygon; w, 'BeaconCut', '.', (rgba; 0.69, 0.38, 0.14), lower-facet, beacon-x, beacon-y
+    menu; w
+    write-label; w, 'Dispatch', 'Menu', 66.0, 52.0, 'RELAY STATION  /  FIELD DISPATCH', 15, (accent;)
+    write-label; w, 'Heading', 'Menu', 64.0, 74.0, 'SIGNAL RUN', 52
+    write-label; w, 'Brief', 'Menu', 66.0, 149.0, "Recover the lost signal.\nCarry it to the uplink and transmit.", color = (brief-color;)
+    menu-action; w, 'Start', 'START RUN', 226.0
+    write-label; w, 'Controls', 'Menu', 66.0, 290.0, 'WASD / ARROWS  move     SPACE  confirm / transmit     ESC  pause', 15, (hint-color;)
+
+public function write-result; w godot-text-writer
+    screen-shell; w, 'Result', 'round-result'
+    insignia-x = 515.0
+    polygon; w, 'Insignia', '.', (rgba; 0.1, 0.28, 0.27), (diamond; 52.0, 52.0), insignia-x, 130.0
+    check-mark = list; -28.0, 0.0, -21.0, -8.0, -7.0, 5.0, 20.0, -23.0, 28.0, -14.0, -6.0, 20.0
+    polygon; w, 'Check', 'Insignia', (accent;), check-mark
+    w.node; 'DeliveredSignal', 'Node2D', '.'
+    position-node; w, insignia-x, 224.0
+    menu; w
+    write-label; w, 'Receipt', 'Menu', 66.0, 52.0, 'RELAY STATION  /  TRANSMISSION RECEIPT', 15, (accent;)
+    write-label; w, 'Heading', 'Menu', 64.0, 77.0, 'UPLINK COMPLETE', 42
+    write-label; w, 'Score', 'Menu', 66.0, 151.0, size = 22, color = (rgba; 0.94, 0.8, 0.45)
+    write-label; w, 'Time', 'Menu', 66.0, 184.0, color = (brief-color;)
+    menu-action; w, 'Replay', 'RUN AGAIN', 237.0
+    write-label; w, 'Controls', 'Menu', 66.0, 294.0, 'SPACE  confirm', 15, (hint-color;)

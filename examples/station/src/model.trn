@@ -1,7 +1,7 @@
 namespace station
 
 from /streaky/godot import scene-node-3d, scene-pose-3d, scene-vector-3d, scene-reparent-mode, scene-error
-from /streaky/godot import instantiate-scene-3d, load-packed-scene, register-spatial-physics
+from /streaky/godot import instantiate-scene-3d, load-packed-scene
 
 class model-view
     drone scene-node-3d
@@ -19,29 +19,21 @@ class model-view
         this.dock = dock
         this.rest = rest
 
-class model-run
-    view (shared ref model-view)|none = none
-
-function model-ready; root scene-node-3d, model shared ref model-run
-    model.view = none
-    try
-        carrier = model-mount; root, 'MountA'
-        dock = model-mount; root, 'MountB'
-        rest = carrier.local-pose;
-        drone = spawn-service-drone; carrier
-        # Turn the imported nose across the rail. Lift it the same distance
-        # in world space even when the carrier has a different orientation.
-        x = instance scene-vector-3d; 0.0, 0.0, -1.0
-        y = instance scene-vector-3d; 0.0, 1.0, 0.0
-        z = instance scene-vector-3d; 1.0, 0.0, 0.0
-        offset = instance scene-vector-3d; 0.04, 0.10, 0.18
-        drone.set-local-pose; (instance scene-pose-3d; x, y, z, offset)
-        world = drone.world-pose;
-        raised = instance scene-vector-3d; world.position.x, world.position.y + 0.12, world.position.z
-        drone.set-world-pose; (instance scene-pose-3d; world.basis-x, world.basis-y, world.basis-z, raised)
-        model.view = shared ref (instance model-view; drone, carrier, dock, rest)
-    catch scene-error as error
-        print; 'Survey Station model: ' + error.message
+function station-model shared ref model-view throws scene-error; root scene-node-3d
+    carrier = model-mount; root, 'MountA'
+    dock = model-mount; root, 'MountB'
+    rest = carrier.local-pose;
+    drone = spawn-service-drone; carrier
+    # Turn the imported nose across the rail, then lift it in world space.
+    x = instance scene-vector-3d; 0.0, 0.0, -1.0
+    y = instance scene-vector-3d; 0.0, 1.0, 0.0
+    z = instance scene-vector-3d; 1.0, 0.0, 0.0
+    offset = instance scene-vector-3d; 0.04, 0.10, 0.18
+    drone.set-local-pose; (instance scene-pose-3d; x, y, z, offset)
+    world = drone.world-pose;
+    raised = instance scene-vector-3d; world.position.x, world.position.y + 0.12, world.position.z
+    drone.set-world-pose; (instance scene-pose-3d; world.basis-x, world.basis-y, world.basis-z, raised)
+    return shared ref (instance model-view; drone, carrier, dock, rest)
 
 function model-mount scene-node-3d throws scene-error; root scene-node-3d, name string
     found = root.child; name
@@ -57,7 +49,8 @@ function spawn-service-drone scene-node-3d throws scene-error; carrier scene-nod
         packed.release;
 
 function step-model throws scene-error; view shared ref model-view, seconds float64
-    view.elapsed = view.elapsed + seconds
+    if view.handoffs < 2
+        view.elapsed = view.elapsed + seconds
     # The first handoff keeps the drone steady in the room; the second keeps
     # its offset from the mount, so the drone visibly snaps to the carrier.
     if view.handoffs == 0 and view.elapsed >= 1.2
@@ -78,17 +71,3 @@ function step-model throws scene-error; view shared ref model-view, seconds floa
     rest = view.rest
     offset = instance scene-vector-3d; rest.position.x + view.offset, rest.position.y + 0.4 * view.offset, rest.position.z
     view.carrier.set-local-pose; (instance scene-pose-3d; rest.basis-x, rest.basis-y, rest.basis-z, offset)
-
-function register-model shared ref model-run;
-    model = shared ref (instance model-run;)
-    tick = function; _root scene-node-3d, seconds float64
-        view = model.view
-        if view != none
-            try
-                step-model; view, seconds
-            catch scene-error as error
-                print; 'Survey Station model: ' + error.message
-                model.view = none
-    if not (register-spatial-physics; 'station', tick)
-        print; 'Survey Station model: could not register the fixed tick'
-    return model

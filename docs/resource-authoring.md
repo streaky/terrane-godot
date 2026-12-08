@@ -21,17 +21,17 @@ Give `authored-node-kind-2d::themed-control` the same `theme-resource-ref` to pu
 From the Godot package root, run:
 
 ```sh
-python3 examples/shared-theme/test.py
+python3 tests/shared-theme/test.py
 ```
 
-The test builds the [Terrane consumer](../examples/shared-theme/src/main.trn) and uses only disposable project directories. It checks reproducible Theme and scene bytes and then runs stock Godot headlessly. Two distinct scenes resolve the same Theme instance and read back the authored values. A second run replaces `res://shared.tres` with the [hand-authored Theme](../examples/shared-theme/game/shared.tres): the scene constructors and files are unchanged, and both scenes see the replacement values.
+The test builds the [Terrane consumer](../tests/shared-theme/src/main.trn) and uses only disposable project directories. It checks reproducible Theme and scene bytes and then runs stock Godot headlessly. Two distinct scenes resolve the same Theme instance and read back the authored values. A second run replaces `res://shared.tres` with the [hand-authored Theme](../tests/shared-theme/game/shared.tres): the scene constructors and files are unchanged, and both scenes see the replacement values.
 
 To inspect the generated project yourself, prepare an empty stage and copy the static project settings into it:
 
 ```sh
-generator=$(terrane build examples/shared-theme)
+generator=$(terrane build tests/shared-theme)
 stage=$(mktemp -d)
-cp examples/shared-theme/game/project.godot "$stage/"
+cp tests/shared-theme/game/project.godot "$stage/"
 "$generator" "$stage" generated
 ```
 

@@ -7,12 +7,13 @@ private class extension-test-capture
     text string = ''
 
 private function library-for extension-library; tags string, path string
-    return instance extension-library; tags, (instance project-file-ref; path)
+    file = instance project-file-ref; path
+    return instance extension-library; tags, (instance extension-library-path::project; file = file)
 
 function test-extension-descriptor-keeps-library-order-and-quotes-paths;
     desktop = library-for; 'linux.x86_64.debug', 'res://bin/lib"debug".so'
     portable = library-for; 'linux.x86_64', 'res://bin/lib.so'
-    windows = library-for; 'windows.x86_64', 'res://bin/extension.dll'
+    windows = instance extension-library; 'windows.x86_64', (instance extension-library-path::descriptor-relative; path = 'bin/extension.dll')
     libraries = list; desktop, portable, windows
     descriptor = instance extension-descriptor; '_extension_init2', (instance extension-version; 4, 7, 2), libraries
     capture = shared ref (instance extension-test-capture;)
@@ -22,7 +23,7 @@ function test-extension-descriptor-keeps-library-order-and-quotes-paths;
     expected = ''.concat;
         "[configuration]\nentry_symbol = \"_extension_init2\"\ncompatibility_minimum = \"4.7.2\"\n\n[libraries]\n",
         'linux.x86_64.debug = "res://bin/lib\"debug\".so"' + "\n",
-        "linux.x86_64 = \"res://bin/lib.so\"\nwindows.x86_64 = \"res://bin/extension.dll\"\n"
+        "linux.x86_64 = \"res://bin/lib.so\"\nwindows.x86_64 = \"bin/extension.dll\"\n"
     assert-equal-string; expected, capture.text
 
 private function expect-extension-error; descriptor ref extension-descriptor, expected string
@@ -69,3 +70,16 @@ function test-extension-descriptor-rejects-invalid-library-mappings;
     expect-extension-error; outside, 'invalid project file path: res://../extension.dll'
     multiline = instance extension-descriptor; 'init', version, (list; first, (library-for; 'windows', "res://evil\"\n[configuration].dll"))
     expect-extension-error; multiline, 'control character in project file path'
+
+function test-extension-descriptor-rejects-invalid-descriptor-relative-paths;
+    version = instance extension-version; 4, 7
+    first = library-for; 'linux.x86_64', 'res://bin/lib.so'
+    for path in (list; '', '/driver.so', 'res://driver.so', 'user://driver.so', 'C:/driver.dll', 'bin\\driver.dll', './driver.so', '../driver.so', 'bin/../driver.so', 'bin//driver.so', 'bin/')
+        file = instance extension-library-path::descriptor-relative; path = path
+        mapping = instance extension-library; 'windows', file
+        descriptor = instance extension-descriptor; 'init', version, (list; first, mapping)
+        expect-extension-error; descriptor, 'invalid descriptor-relative library path: ' + path
+    multiline = instance extension-library-path::descriptor-relative; path = "evil\"\n[configuration].dll"
+    mapping = instance extension-library; 'windows', multiline
+    descriptor = instance extension-descriptor; 'init', version, (list; first, mapping)
+    expect-extension-error; descriptor, 'control character in descriptor-relative library path'

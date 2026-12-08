@@ -4,18 +4,31 @@
 
 > **Early implementation · Linux x86-64.** Use stock Godot to run a Terrane behavior as an extension, or run the engine inside a Terrane executable using a matching Godot shared library. The broader API below is still a design goal.
 
-## Run the headless checks
+## Two games, from build to playtest
 
-From this checkout, run `tools/test-all.sh`. It runs the Terrane rule tests and the headless engine contracts, including the editor save/reopen test. Have stock Godot on `PATH` and the [pinned embedded runtime](docs/embedded-host.md) built first (`tools/build-libgodot.sh`); use `GODOT_LIBRARY` to select its location. The runner reports the display-only checks separately. `terrane test .` alone does not run these example consumers.
+Start with [Signal Run (2D)](#play-signal-run-in-2d) for a complete pickup-and-delivery round, or [Survey Station (3D)](#dispatch-a-survey-in-3d) for navigation, model handoffs and a live camera feed. They are independent Terrane games using the same public library. The [coverage guide](docs/coverage.md) maps capabilities across the pair; neither game needs to demonstrate everything.
 
-## Play a round
+Both games build every `.tscn`, `.tres`, `project.godot`, and `.gdextension` they use from [Terrane source](docs/scene-authoring.md). The stages are disposable: edit the generators, not the generated files. Static versions live in the regression fixtures, not in the example projects. This is an example policy, not a requirement for games using the library.
 
-The [playable example](examples/round/) uses stock Godot and a Terrane game extension. From the package root:
+## Play Signal Run in 2D
+
+Launch [Signal Run](examples/round/) with stock Godot and its Terrane extension. From the package root:
 
 ```sh
 project=$(examples/round/build.sh)
 godot --path "$project"
 ```
+
+Or launch the same game from Terrane, without a game extension in the project:
+
+```sh
+app=$(examples/round/host/build.sh)
+"$app" .trn/engine/libgodot.so examples/round/host/.trn/game
+```
+
+The host replaces its disposable `examples/round/host/.trn/game` by default. Set `SIGNAL_RUN_HOST_STAGE` to an absolute path to stage elsewhere, and pass that same path to `"$app"` instead. A custom destination must be absent or empty; the host will not replace an existing project there.
+
+This path requires the [pinned embedded runtime](docs/embedded-host.md). The stock build and embedded executable share the game's registration and rules.
 
 Press **Space** to start. Use **WASD** or the **arrow keys** to collect the signal and reach the transmitter. **Esc** pauses the room, and **Space** resumes from the focused button. At the transmitter, a fresh press of **Space** delivers the signal and takes the score into the result scene.
 
@@ -31,53 +44,28 @@ For the focused checks, run `timeout 60 godot --headless --path "$project" --fix
 
 See [build and launch a relocatable bundle](docs/shipping.md) for the player distribution and host requirements. The [coverage audit](docs/coverage.md) distinguishes operations the examples exercise from the low-level APIs and native boundaries still to tackle.
 
-## Visit the 3D survey station
+## Dispatch a survey in 3D
 
-The [station](examples/station/) is a separate stock-Godot consumer. Watch the imported service drone ride a moving mount and the dock monitor show a live second view. On the deck, the navigator can reach its first target, but must stop at the edge when the next target is on a disconnected island.
+In [Survey Station](examples/station/), choose a cargo destination on the dispatch console. **Space** selects the focused green waypoint; **Right**, then **Space**, selects the red island instead. Watch the dock camera during loading. The rover can deliver to the waypoint, but on the island route it must stop at the gap without claiming delivery. **Space** on Replay opens a fresh dispatch.
 
 ```sh
 station=$(examples/station/build.sh)
 godot --path "$station"
 ```
 
-The build imports the model into the staged project; the source asset directory needs no editor cache. See [spatial handles and reparenting](docs/spatial.md), [viewport textures](docs/viewport.md), and [navigation paths](docs/navigation.md) for the library operations behind the scene.
+The build generates the station, navigation and monitor scenes, project settings and extension descriptor, then imports the model into the staged project. The source assets need no editor cache. See [model handoffs](docs/spatial.md), [viewport textures](docs/viewport.md), and [navigation paths](docs/navigation.md) for the operations behind the game.
+
+Station builds and imports in a temporary sibling directory. If generation or import fails, the previous project stays playable. `STATION_STAGE` selects the destination (default: `examples/station/.trn/game`; relative overrides are resolved from `examples/station`). Start with an absent or empty directory outside your source files. A successful rebuild replaces the entire Station-owned stage, **including local edits**; it refuses an unfamiliar nonempty destination. The old default stage is recognized for migration, but an old custom stage without the ownership marker must be moved aside first.
+
+Run `examples/station/playtest/test.sh "$station"` for a keyboard-driven test of both orders and replay, or watch the [recorded dispatches](examples/station/videos/survey-station.mp4).
 
 Run `godot --headless --path "$station" --fixed-fps 60 --script res://tests/model.gd` for the transform checks, or substitute `navigation.gd` for the route checks. `godot --path "$station" --fixed-fps 60 --script res://tests/monitor.gd` needs a real rendering display: it blanks the second camera and compares pixels on the monitor and on its unchanged bezel.
 
-## Wire a Terrane behavior in the Godot editor
+## Run the regression checks
 
-The [panel](examples/panel/) uses one Terrane callback for two independently configured nodes. Set a node's value in the Inspector, connect a button's `pressed` signal to its `activate` method, and connect `activated` to a label's `set_text`. The scene stores the values and connections; the game supplies the callback, without a Rust class per behavior.
+`tools/test-all.sh` runs both games and the narrower regression fixtures under `tests/`. Have stock Godot on `PATH` and the [pinned embedded runtime](docs/embedded-host.md) built first (`tools/build-libgodot.sh`); use `GODOT_LIBRARY` to select its location. The runner reports display-only checks separately.
 
-See [editor behaviors](docs/editor-behaviors.md) for the authoring workflow. Run `examples/panel/tests/editor-roundtrip.sh` to exercise a save, a fresh editor reopen, and playback in a disposable project.
-
-## Run the motion example
-
-With `terrane` and Godot 4.7 (`godot`) on `PATH`, run these commands from the `terrane-godot` repository root:
-
-```sh
-project=$(examples/motion/build.sh)
-godot --headless --path "$project" --fixed-fps 30 --script res://tests/motion.gd
-```
-
-The first command builds the consumer and stages the extension and scene under `examples/motion/.trn/game`. The second checks two moving nodes, removes one, and checks that the other continues moving. It also checks physics priority and tree order against sibling nodes in main-thread groups. Neither command needs a display. To see the two markers move, run `godot --path "$project"` on a display.
-
-[Writing a physics behavior](docs/physics-behaviors.md) explains registration, scene binding, and what the callback receives.
-
-## Start the engine from Terrane
-
-The [embedded motion example](docs/embedded-host.md) opens the same game from a Terrane `main`, selects a new scene in response to the active scene, and returns to the caller when the game closes. This path needs **libgodot**, not the `godot` command. The package provides a local build recipe; it does not replace the system installation.
-
-## Build a room from scene instances
-
-The [room example](examples/room/src/main.trn) instantiates two collectibles from one saved scene and attaches a new child from Terrane. It collects one item, carries the other into the next room, and leaves the old room's score listener behind. To run its headless check:
-
-```sh
-engine=$(tools/build-libgodot.sh)
-app=$(examples/room/build.sh)
-python examples/room/test.py "$app" "$engine"
-```
-
-See [scene instances](docs/scene-instances.md) for node identity and lifetimes, and [scene signals](docs/scene-signals.md) for payloads and disconnection. For build-time authoring, Terrane can [describe the project, its extension and scenes](docs/scene-authoring.md), or [share a generated Theme resource between scenes](docs/resource-authoring.md). Each can be used alongside editor-authored files.
+Use the fixtures when investigating a specific engine contract: [physics ordering](docs/physics-behaviors.md), [editor save and reopen](docs/editor-behaviors.md), [scene identity](docs/scene-instances.md), [signal lifetime](docs/scene-signals.md), or [generated versus static resources](docs/resource-authoring.md). They are not additional games to build or ship.
 
 ## Working with Godot from Terrane
 

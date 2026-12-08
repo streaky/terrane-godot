@@ -9,13 +9,14 @@ private class scene-test-capture
 function test-arbitrary-node-composition;
     plain = instance authored-node-kind-2d::plain;
     root = instance authored-node-2d; 'Stage', plain
-    wing = instance authored-node-2d; 'Wing', plain, '.', (instance scene-point-2d; 12.0, -4.0)
-    group = instance authored-node-2d; 'Group', plain, 'Wing'
+    wing-name = 'Aile été\\Est'
+    wing = instance authored-node-2d; wing-name, plain, '.', (instance scene-point-2d; 12.0, -4.0)
+    group = instance authored-node-2d; 'Group', plain, wing-name
     behavior = instance authored-node-kind-2d::physics; binding = (instance physics-binding-2d; 'step')
-    actor = instance authored-node-2d; 'Actor', behavior, 'Wing'
+    actor = instance authored-node-2d; 'Actor', behavior, wing-name
     triangle = list; (instance scene-point-2d; 0.0, 0.0), (instance scene-point-2d; 1.0, 0.0), (instance scene-point-2d; 0.0, 1.0)
     geometry = instance authored-node-kind-2d::polygon; color = (instance scene-color; 1.0, 0.5, 0.0), vertices = triangle
-    patch = instance authored-node-2d; 'Patch', geometry, 'Wing/Group', (instance scene-point-2d; 1.0, 2.0)
+    patch = instance authored-node-2d; 'Patch', geometry, (wing-name + '/Group'), (instance scene-point-2d; 1.0, 2.0)
     nodes = list; root, wing, actor, group, patch
     capture = shared ref (instance scene-test-capture;)
     sink = function; fragment string
@@ -23,10 +24,10 @@ function test-arbitrary-node-composition;
     write-scene-2d; sink, nodes
     expected = ''.concat;
         "[gd_scene format=3]\n\n[node name=\"Stage\" type=\"Node2D\"]\n",
-        "\n[node name=\"Wing\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(12.0, -4.0)\n",
-        "\n[node name=\"Actor\" type=\"TerranePhysicsNode2D\" parent=\"Wing\"]\nbehavior = &\"step\"\n",
-        "\n[node name=\"Group\" type=\"Node2D\" parent=\"Wing\"]\n",
-        "\n[node name=\"Patch\" type=\"Polygon2D\" parent=\"Wing/Group\"]\nposition = Vector2(1.0, 2.0)\n",
+        "\n[node name=\"Aile été\\\\Est\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(12.0, -4.0)\n",
+        "\n[node name=\"Actor\" type=\"TerranePhysicsNode2D\" parent=\"Aile été\\\\Est\"]\nbehavior = &\"step\"\n",
+        "\n[node name=\"Group\" type=\"Node2D\" parent=\"Aile été\\\\Est\"]\n",
+        "\n[node name=\"Patch\" type=\"Polygon2D\" parent=\"Aile été\\\\Est/Group\"]\nposition = Vector2(1.0, 2.0)\n",
         "color = Color(1.0, 0.5, 0.0, 1.0)\npolygon = PackedVector2Array(0.0, 0.0, 1.0, 0.0, 0.0, 1.0)\n"
     assert-equal-string; expected, capture.text
 
@@ -56,3 +57,46 @@ function test-invalid-tree-does-not-reach-sink;
     expect-tree-error; forward-parent, 'parent of Group must precede it: Wing'
     duplicate = list; root, wing, group, group
     expect-tree-error; duplicate, 'duplicate node path: Wing/Group'
+    compound-child = instance authored-node-2d; 'Wing/Group', plain, '.'
+    invalid-name-tree = list; root, compound-child
+    expect-tree-error; invalid-name-tree, 'invalid Godot node name: Wing/Group'
+    tab-child = instance authored-node-2d; "Wing\tGroup", plain, '.'
+    tab-name-tree = list; root, tab-child
+    expect-tree-error; tab-name-tree, 'control character in Godot node name'
+    invalid-behavior = instance authored-node-kind-2d::physics; binding = (instance physics-binding-2d; 'step fast')
+    invalid-key = instance authored-node-2d; 'Actor', invalid-behavior, '.'
+    invalid-key-tree = list; root, invalid-key
+    expect-tree-error; invalid-key-tree, 'invalid behavior key: step fast'
+
+function test-scene-node-ref-paths;
+    root = scene-root-ref;
+    wing = root.child; 'Wing'
+    ramp = wing.child; 'Ramp'
+    winglet = root.child; 'Winglet'
+    target = winglet.child; 'Balcon été'
+    assert-equal-string; '.', (root.scene-path;)
+    assert-equal-string; '', (root.node-name;)
+    assert-equal-string; '', (root.parent-path;)
+    assert-equal-string; 'Winglet/Balcon été', (target.scene-path;)
+    assert-equal-string; 'Balcon été', (target.node-name;)
+    assert-equal-string; 'Winglet', (target.parent-path;)
+    assert-equal-string; '.', (winglet.parent-path;)
+    assert-equal-string; 'Winglet/Balcon été', (target.relative-to; root)
+    assert-equal-string; '../..', (root.relative-to; target)
+    assert-equal-string; 'Ramp', (ramp.relative-to; wing)
+    assert-equal-string; '..', (wing.relative-to; ramp)
+    assert-equal-string; '../../Winglet/Balcon été', (target.relative-to; ramp)
+    same-target = winglet.child; 'Balcon été'
+    assert-equal-string; '.', (target.relative-to; same-target)
+
+function test-scene-node-ref-rejects-invalid-children;
+    root = scene-root-ref;
+    parent = root.child; 'Wing'
+    invalid = list; '', '.', '..', 'part.name', '/Root', 'A/B', 'Node:property', 'Node@2', 'Node"Name', '%Unique',
+        "A\0B", "A\tB", "A\nB", "A\u{7f}B"
+    for name in invalid
+        try
+            _ = parent.child; name
+            fail; 'accepted an invalid child name: ' + name
+        catch scene-authoring-error
+            continue

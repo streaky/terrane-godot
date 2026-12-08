@@ -44,7 +44,7 @@ In the fixed callback, multiply the movement vector by speed (pixels per second)
 
 For a nonblocking pickup or exit, author a monitoring `Area2D` with a shape and a collision mask that includes the player's layer. `area-overlaps-body; area, body` reports whether that specific body is in the area's latest physics overlap snapshot. It is not an immediate query of the transform following a move. Poll it on fixed ticks; score, one-time collection, and exit eligibility stay in the application. Scene operations report invalid/stale handles and wrong engine types as `scene-error`.
 
-The [round example](../examples/round/src/main.trn) combines solid movement with nonblocking sensors.
+The [Signal Run game logic](../examples/round/runtime/src/game.trn) combines solid movement with nonblocking sensors. The generated relay keeps its identity as it passes from the pickup to the player and then to the delivery receipt.
 
 ## Native boundary
 

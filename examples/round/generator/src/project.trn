@@ -1,0 +1,27 @@
+namespace round-generator
+
+from /core/collections import list
+from /streaky/godot-authoring import
+    project-file-ref, project-input-action, project-physics, project-physics-engine-3d, project-renderer,
+    project-rendering, project-settings, project-stretch-mode, project-window, scene-authoring-error, scene-color,
+    write-project-settings
+
+function write-round-project; write function from string to none throws scene-authoring-error, title-scene project-file-ref
+    left-arrow int32 = 4194319
+    up-arrow int32 = 4194320
+    right-arrow int32 = 4194321
+    down-arrow int32 = 4194322
+    actions = list;
+        (instance project-input-action; 'move_left', 0.2, (list; 65, left-arrow)),
+        (instance project-input-action; 'move_right', 0.2, (list; 68, right-arrow)),
+        (instance project-input-action; 'move_up', 0.2, (list; 87, up-arrow)),
+        (instance project-input-action; 'move_down', 0.2, (list; 83, down-arrow))
+    project = instance project-settings;
+        'Signal Run', title-scene,
+        features = (list; '4.7', 'GL Compatibility'),
+        window = (instance project-window; 640, 360, stretch-mode = (instance project-stretch-mode::canvas-items;)),
+        physics = (instance project-physics; 60, (instance project-physics-engine-3d::dummy;)),
+        rendering = (instance project-rendering;
+            (instance project-renderer::compatibility;), (instance scene-color; 0.045, 0.075, 0.12, 1.0)),
+        input-actions = actions
+    write-project-settings; write, project

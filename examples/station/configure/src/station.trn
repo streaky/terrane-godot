@@ -1,0 +1,57 @@
+namespace station-configure
+
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-float, gd-int, gd-name, gd-sub
+
+private function write-deck-resources; writer ref godot-text-writer
+    writer.subresource; 'Environment', 'Dusk'
+    writer.property; 'background_mode', (gd-int; 1)
+    writer.property; 'background_color', (color; 0.08, 0.125, 0.19)
+    writer.property; 'ambient_light_source', (gd-int; 2)
+    writer.property; 'ambient_light_color', (color; 0.59, 0.7, 0.87)
+    writer.property; 'ambient_light_energy', (gd-float; 0.6)
+    paint; writer, 'DeckPaint', (color; 0.14, 0.23, 0.29), 0.85
+    box-mesh; writer, 'DeckMesh', 'DeckPaint', 10.0, 0.24, 5.0
+    paint; writer, 'DockPaint', (color; 0.23, 0.35, 0.41), 0.75
+    cylinder-mesh; writer, 'DockMesh', 'DockPaint', 1.05, 1.18, 0.42
+
+private function directional-light; writer ref godot-text-writer, name string, x-angle float64, y-angle float64, tint godot-value, energy float64
+    writer.node; name, 'DirectionalLight3D', '.'
+    rotation; writer, x-angle, y-angle, 0.0
+    writer.property; 'light_color', move tint
+    writer.property; 'light_energy', (gd-float; energy)
+
+private function model-mount; writer ref godot-text-writer, name string, x float64, y float64, z float64, heading float64
+    writer.node; name, 'Node3D', '.'
+    position; writer, x, y, z
+    rotation; writer, 0.0, heading, 0.0
+
+function write-station; writer ref godot-text-writer
+    writer.scene;
+    writer.external; 'PackedScene', 'res://monitor.tscn', 'Monitor'
+    writer.external; 'PackedScene', 'res://navigation.tscn', 'Navigation'
+    write-deck-resources; writer
+
+    writer.node; 'Station', 'TerraneSpatialController'
+    writer.property; 'ready_key', (gd-name; 'station')
+    writer.property; 'physics_key', (gd-name; 'station')
+    writer.node; 'Environment', 'WorldEnvironment', '.'
+    writer.property; 'environment', (gd-sub; 'Dusk')
+    directional-light; writer, 'KeyLight', -0.95, -0.55, (color; 1.0, 0.89, 0.72), 1.25
+    writer.property; 'shadow_enabled', (gd-bool; true)
+    directional-light; writer, 'FillLight', -0.42, 2.35, (color; 0.48, 0.78, 1.0), 0.65
+
+    writer.node; 'Camera', 'Camera3D', '.'
+    position; writer, 0.0, 2.6, 8.0
+    rotation; writer, -0.14835, 0.0, 0.0
+    writer.property; 'fov', (gd-float; 41.0)
+    writer.property; 'current', (gd-bool; true)
+    place-mesh; writer, 'Deck', '.', 'DeckMesh', 0.0, -0.2, 0.0
+    place-mesh; writer, 'Dock', '.', 'DockMesh', -1.6, 0.13, 0.0
+
+    # The service drone is imported by Godot, then handed between these mounts at runtime.
+    model-mount; writer, 'MountA', -1.85, 1.05, 0.0, -0.261799
+    model-mount; writer, 'MountB', -1.35, 1.1, -0.2, 0.436332
+    writer.instance-node; 'Monitor', 'Monitor', '.'
+    position; writer, 2.1, 1.8, 0.0
+    writer.instance-node; 'Navigation', 'Navigation', '.'
+    write-overlay; writer

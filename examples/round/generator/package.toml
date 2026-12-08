@@ -1,0 +1,19 @@
+package = "round-generator"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+round-generator = "src"
+
+[terrane-dependencies.example.round-runtime]
+path = "../runtime"
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../authoring"
+
+[consumers.physics]
+tool = "streaky/godot-authoring::physics"
+declarations = ["/example/round-runtime::relay-motion"]
+
+[profile]
+capabilities = ["build", "process"]

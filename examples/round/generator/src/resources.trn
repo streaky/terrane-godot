@@ -1,0 +1,91 @@
+namespace round-generator
+
+from /core/collections import list
+from /streaky/godot-authoring import
+    gd-bool, gd-call, gd-float, gd-int, gd-name, gd-sub, godot-text-writer, godot-value
+
+private function rounded-style; writer ref godot-text-writer, id string, radius int64
+    writer.subresource; 'StyleBoxFlat', id
+    for corner in (list; 'top_left', 'top_right', 'bottom_right', 'bottom_left')
+        writer.property; 'corner_radius_' + corner, (gd-int; radius)
+
+private function style-border; writer ref godot-text-writer, width int64, color godot-value
+    for side in (list; 'left', 'top', 'right', 'bottom')
+        writer.property; 'border_width_' + side, (gd-int; width)
+    writer.property; 'border_color', move color
+
+function write-interface-theme; writer godot-text-writer
+    writer.resource; 'Theme'
+    rounded-style; writer, 'ButtonNormal', 6
+    writer.property; 'bg_color', (feedback-color; 0.07, 0.22, 0.26)
+    rounded-style; writer, 'ButtonHover', 6
+    writer.property; 'bg_color', (feedback-color; 0.1, 0.33, 0.36)
+    rounded-style; writer, 'ButtonFocus', 6
+    writer.property; 'draw_center', (gd-bool; false)
+    style-border; writer, 2, (feedback-color; 0.46, 1.0, 0.83)
+    rounded-style; writer, 'Panel', 12
+    writer.property; 'bg_color', (feedback-color; 0.065, 0.12, 0.18)
+    style-border; writer, 1, (feedback-color; 0.21, 0.39, 0.44)
+    writer.body;
+    writer.property; 'default_font_size', (gd-int; 18)
+    for state in (list; 'font_color', 'font_focus_color')
+        writer.property; 'Button/colors/' + state, (feedback-color; 0.9, 1.0, 0.96)
+    for state in (list; 'font_hover_color', 'font_pressed_color')
+        writer.property; 'Button/colors/' + state, (feedback-color; 1.0, 1.0, 1.0)
+    writer.property; 'Button/styles/normal', (gd-sub; 'ButtonNormal')
+    writer.property; 'Button/styles/hover', (gd-sub; 'ButtonHover')
+    writer.property; 'Button/styles/pressed', (gd-sub; 'ButtonHover')
+    writer.property; 'Button/styles/focus', (gd-sub; 'ButtonFocus')
+    writer.property; 'Panel/styles/panel', (gd-sub; 'Panel')
+
+private function master-bus; writer ref godot-text-writer, index int32, name string
+    prefix = "bus/{index}/"
+    writer.property; prefix + 'name', (gd-name; name)
+    writer.property; prefix + 'solo', (gd-bool; false)
+    writer.property; prefix + 'mute', (gd-bool; false)
+    writer.property; prefix + 'bypass_fx', (gd-bool; false)
+    writer.property; prefix + 'volume_db', (gd-float; 0.0)
+    writer.property; prefix + 'send', (gd-name; 'Master')
+
+function write-audio-buses; writer godot-text-writer
+    writer.resource; 'AudioBusLayout'
+    writer.body;
+    master-bus; writer, 1, 'Music'
+    master-bus; writer, 2, 'SFX'
+
+private class glow-stop
+    offset float64
+    luminance float64
+    alpha float64
+
+    function construct; offset float64, luminance float64, alpha float64
+        this.offset = offset
+        this.luminance = luminance
+        this.alpha = alpha
+
+function write-relay-light; writer godot-text-writer
+    stops = list;
+        (instance glow-stop; 0.0, 1.0, 1.0),
+        (instance glow-stop; 0.38, 1.0, 1.0),
+        (instance glow-stop; 0.56, 0.8, 1.0),
+        (instance glow-stop; 0.76, 0.65, 0.18),
+        (instance glow-stop; 1.0, 0.45, 0.0)
+    offsets list of godot-value = list;
+    colors list of godot-value = list;
+    for stop in stops
+        offsets.append; (gd-float; stop.offset)
+        colors.append; (gd-float; stop.luminance)
+        colors.append; (gd-float; stop.luminance)
+        colors.append; (gd-float; stop.luminance)
+        colors.append; (gd-float; stop.alpha)
+    writer.resource; 'GradientTexture2D'
+    writer.subresource; 'Gradient', 'Glow'
+    writer.property; 'offsets', (gd-call; 'PackedFloat32Array', move offsets)
+    writer.property; 'colors', (gd-call; 'PackedColorArray', move colors)
+    writer.body;
+    writer.property; 'gradient', (gd-sub; 'Glow')
+    writer.property; 'width', (gd-int; 36)
+    writer.property; 'height', (gd-int; 36)
+    writer.property; 'fill', (gd-int; 1)
+    writer.property; 'fill_from', (feedback-vector; 0.5, 0.5)
+    writer.property; 'fill_to', (feedback-vector; 1.0, 0.5)

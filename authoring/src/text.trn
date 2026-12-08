@@ -1,0 +1,250 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+from /core/errors import throwable
+
+enum godot-value-shape
+    plain-string; text string
+    string-name; text string
+    integer; number int64
+    real; number float64
+    boolean; state bool
+    external; id string
+    subresource; id string
+    call; name string, arguments list of godot-value
+    array; values list of godot-value
+    dictionary; keys list of godot-value, values list of godot-value
+
+# Values can only be built through the checked constructors below.
+public class godot-value
+    private shape godot-value-shape
+
+    private function construct; shape godot-value-shape
+        this.shape = move shape
+
+private function require-godot-text; text ref string
+    for byte in text.bytes
+        if (byte < 32 and byte != 9 and byte != 10 and byte != 13) or byte == 127
+            throw scene-authoring-error; 'unsupported control character in Godot text'
+
+private function required-godot-string string; text ref string, field string
+    if text == ''
+        throw scene-authoring-error; field + ' must not be empty'
+    require-godot-text; text
+    return quoted-godot-string; text
+
+public function gd-string godot-value; s string
+    require-godot-text; s
+    return instance godot-value; (instance godot-value-shape::plain-string; text = (move s))
+
+public function gd-name godot-value; s string
+    require-godot-text; s
+    return instance godot-value; (instance godot-value-shape::string-name; text = (move s))
+
+public function gd-int godot-value; n int64
+    return instance godot-value; (instance godot-value-shape::integer; number = n)
+
+public function gd-float godot-value; n float64
+    if not n.finite
+        throw scene-authoring-error; 'Godot float must be finite'
+    return instance godot-value; (instance godot-value-shape::real; number = n)
+
+public function gd-bool godot-value; b bool
+    return instance godot-value; (instance godot-value-shape::boolean; state = b)
+
+private function require-resource-id; id ref string
+    if id == ''
+        throw scene-authoring-error; 'Godot resource ID must not be empty'
+    require-godot-text; id
+
+public function gd-ext godot-value; id string
+    require-resource-id; id
+    return instance godot-value; (instance godot-value-shape::external; id = (move id))
+
+public function gd-sub godot-value; id string
+    require-resource-id; id
+    return instance godot-value; (instance godot-value-shape::subresource; id = (move id))
+
+private function accepts-argument bool; value ref godot-value, text-argument bool, integer-argument bool
+    shape = ref value.shape
+    match ref shape
+        case godot-value-shape::plain-string; _
+            return text-argument
+        case godot-value-shape::integer; number
+            return not text-argument and (not integer-argument or (number >= -2147483648 and number <= 2147483647))
+        case godot-value-shape::real; _
+            return not text-argument and not integer-argument
+        case else
+            return false
+
+# Only supported Variant constructors may supply an unquoted constructor name.
+public function gd-call godot-value; name string, args list of godot-value
+    text-argument = false
+    integer-argument = false
+    count int = 0
+    group-size int = 1
+    if name == 'Vector2'
+        count = 2
+    else if name == 'Vector2i'
+        count = 2
+        integer-argument = true
+    else if name == 'Vector3'
+        count = 3
+    else if name == 'Color'
+        count = 4
+    else if name == 'NodePath'
+        count = 1
+        text-argument = true
+    else if name == 'PackedVector2Array'
+        group-size = 2
+    else if name == 'PackedVector3Array'
+        group-size = 3
+    else if name == 'PackedColorArray'
+        group-size = 4
+    else if name == 'PackedInt32Array'
+        integer-argument = true
+    else if name != 'PackedFloat32Array'
+        throw scene-authoring-error; 'unsupported Godot Variant constructor: ' + name
+    if (count != 0 and args.length != count) or args.length % group-size != 0
+        throw scene-authoring-error; 'invalid argument count for Godot Variant constructor: ' + name
+    for arg in args
+        if not (accepts-argument; arg, text-argument, integer-argument)
+            throw scene-authoring-error; 'invalid argument type or range for Godot Variant constructor: ' + name
+    return instance godot-value; (instance godot-value-shape::call; name = (move name), arguments = (move args))
+
+public function gd-array godot-value; values list of godot-value
+    return instance godot-value; (instance godot-value-shape::array; values = (move values))
+
+public function gd-dict godot-value; keys list of godot-value, values list of godot-value
+    if keys.length != values.length
+        throw scene-authoring-error; 'Godot dictionary needs the same number of keys and values'
+    return instance godot-value; (instance godot-value-shape::dictionary; keys = (move keys), values = (move values))
+
+private function write-godot-values; sink function from string to none throws throwable, values ref list of godot-value
+    first = true
+    for value in values
+        if not first
+            sink; ', '
+        write-godot-value; sink, value
+        first = false
+
+private function write-godot-value; sink function from string to none throws throwable, value ref godot-value
+    shape = ref value.shape
+    match ref shape
+        case godot-value-shape::plain-string; text
+            sink; (quoted-godot-string; text)
+        case godot-value-shape::string-name; text
+            sink; '&' + (quoted-godot-string; text)
+        case godot-value-shape::integer; number
+            sink; "{number}"
+        case godot-value-shape::real; number
+            sink; (float-token; number)
+        case godot-value-shape::boolean; state
+            sink; "{state}"
+        case godot-value-shape::external; id
+            token = quoted-godot-string; id
+            sink; "ExtResource({token})"
+        case godot-value-shape::subresource; id
+            token = quoted-godot-string; id
+            sink; "SubResource({token})"
+        case godot-value-shape::call; name, arguments
+            sink; name + '('
+            write-godot-values; sink, arguments
+            sink; ')'
+        case godot-value-shape::array; values
+            sink; '['
+            write-godot-values; sink, values
+            sink; ']'
+        case godot-value-shape::dictionary; keys, values
+            sink; '{'
+            index int = 0
+            while index < keys.length
+                if index != 0
+                    sink; ', '
+                write-godot-value; sink, keys[index]
+                sink; ': '
+                write-godot-value; sink, values[index]
+                index = index + 1
+            sink; '}'
+
+private function require-property-key; key ref string
+    if key == ''
+        throw scene-authoring-error; 'Godot property key must not be empty'
+    allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_/-'
+    for scalar in key.scalars
+        if not (allowed.contains; scalar)
+            throw scene-authoring-error; 'invalid Godot property key: ' + key
+
+# The caller orders sections and chooses how to publish the finished text.
+# Each method validates its input before writing; sink failures propagate.
+public class godot-text-writer
+    private sink function from string to none throws throwable
+
+    public function construct; sink function from string to none throws scene-authoring-error
+        this.sink = move sink
+
+    public function scene;
+        sink = this.sink
+        sink; "[gd_scene format=3]\n"
+
+    public function resource; type string
+        type-token = required-godot-string; type, 'Godot resource type'
+        sink = this.sink
+        sink; "[gd_resource type={type-token} format=3]\n"
+
+    public function external; type string, path string, id string
+        type-token = required-godot-string; type, 'Godot resource type'
+        location = required-godot-string; path, 'Godot resource path'
+        identifier = required-godot-string; id, 'Godot resource ID'
+        sink = this.sink
+        sink; "\n[ext_resource type={type-token} path={location} id={identifier}]\n"
+
+    public function subresource; type string, id string
+        type-token = required-godot-string; type, 'Godot resource type'
+        identifier = required-godot-string; id, 'Godot resource ID'
+        sink = this.sink
+        sink; "\n[sub_resource type={type-token} id={identifier}]\n"
+
+    public function body;
+        sink = this.sink
+        sink; "\n[resource]\n"
+
+    public function node; name string, type string, parent string = ''
+        require-node-name; name
+        name-token = quoted-godot-string; name
+        node-type = required-godot-string; type, 'Godot node type'
+        parent-attribute = godot-parent-attribute; parent
+        sink = this.sink
+        sink; "\n[node name={name-token} type={node-type}{parent-attribute}]\n"
+
+    public function instance-node; name string, external-id string, parent string = ''
+        require-node-name; name
+        name-token = quoted-godot-string; name
+        identifier = required-godot-string; external-id, 'Godot resource ID'
+        parent-attribute = godot-parent-attribute; parent
+        sink = this.sink
+        sink; "\n[node name={name-token}{parent-attribute} instance=ExtResource({identifier})]\n"
+
+    public function connection; signal string, source string, target string, method string
+        event-name = required-godot-string; signal, 'Godot connection signal'
+        source-path = required-godot-node-path; source, 'Godot connection source'
+        target-path = required-godot-node-path; target, 'Godot connection target'
+        method-name = required-godot-string; method, 'Godot connection method'
+        sink = this.sink
+        sink; "\n[connection signal={event-name} from={source-path} to={target-path} method={method-name}]\n"
+
+    public function property; key string, value godot-value
+        require-property-key; key
+        sink = this.sink
+        sink; key + ' = '
+        write-godot-value; sink, value
+        sink; "\n"
+
+private function required-godot-node-path string; path ref string, field string
+    require-scene-node-text; path, field, true
+    return quoted-godot-string; path
+
+private function godot-parent-attribute string; parent ref string
+    if parent == ''
+        return ''
+    return ' parent=' + (required-godot-node-path; parent, 'Godot node parent')

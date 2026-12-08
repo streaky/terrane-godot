@@ -10,3 +10,6 @@ capabilities = ["build"]
 
 [terrane-dependencies.streaky.godot]
 path = "../.."
+
+[terrane-dependencies.example.station-layout]
+path = "layout"

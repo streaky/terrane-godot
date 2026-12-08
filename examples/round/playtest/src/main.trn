@@ -12,6 +12,9 @@ private class observations
     prompt int64 = 0
     clock int64 = 0
     timer int64 = 0
+    relay int64 = 0
+    result int64 = 0
+    abandoned-relay int64 = 0
     start-x float64 = 0.0
     camera-x float64 = 0.0
     wall-x float64 = 0.0
@@ -82,6 +85,7 @@ private function round-plan playtest-timeline; capture-dir string
         seen.prompt = child; seen.room, 'HUD/Prompt'
         seen.clock = child; seen.room, 'HUD/Clock'
         seen.timer = child; seen.room, 'ClockTimer'
+        seen.relay = child; seen.room, 'Pickup/Relay'
         require; (text; seen.score) == 'SIGNAL  0 / 1', 'A fresh room did not start with an empty inventory'
         start = position; seen.player
         seen.start-x = start.x
@@ -106,6 +110,7 @@ private function round-plan playtest-timeline; capture-dir string
         score = text; seen.score
         prompt = text; seen.prompt
         require; (current-scene;) == seen.room and point.x > seen.start-x and score == 'SIGNAL  1 / 1' and prompt == transmit, "Did not collect and reach the exit: x={point.x}, score={score}, prompt={prompt}"
+        require; (child; seen.room, 'Player/Relay') == seen.relay and (node; seen.room, 'Pickup') == 0, 'Pickup did not transfer the original relay to the player'
         center = camera-center; seen.camera
         require; center.x > seen.camera-x, 'Camera did not follow the player'
         seen.earned = score
@@ -157,6 +162,8 @@ private function round-plan playtest-timeline; capture-dir string
     check-result = function;
         require; not ((is-live; seen.timer) or (is-live; seen.clock) or (is-live; seen.room)), 'Old room outlived its transition'
         root = current-scene;
+        seen.result = root
+        require; (child; root, 'DeliveredSignal/Relay') == seen.relay, 'Result did not receive the relay collected in the old room'
         received = text; (child; root, 'Menu/Score')
         earned = seen.earned
         require; received == 'SIGNAL DELIVERED  •  1 / 1', "Score did not survive the transition: {earned} -> {received}"
@@ -170,15 +177,23 @@ private function round-plan playtest-timeline; capture-dir string
     check-replay = function;
         root = current-scene;
         require; (text; (child; root, 'HUD/Score')) == 'SIGNAL  0 / 1' and (node; root, 'Pickup') != 0, 'Replay did not start a fresh round'
+        require; not ((is-live; seen.result) or (is-live; seen.relay)), 'Result or delivered relay survived replay'
+        seen.abandoned-relay = child; root, 'Pickup/Relay'
         seen.replay-clock = child; root, 'HUD/Clock'
         require; (text; seen.replay-clock) == 'TIME  0 s', 'Replay inherited the old room clock'
-    leave-audio-room = function;
+    collect-before-abandon = function;
         clock = text; seen.replay-clock
         require; clock == 'TIME  1 s', 'Replay clock did not advance once: ' + clock
         seen.voice = audio-playback; (child; (current-scene;), 'Music')
         require; (is-live; seen.voice), 'Replay room music did not start a playback'
+        key; right, true
+    collected-for-abandon = function bool;
+        return (node; (current-scene;), 'Player/Relay') == seen.abandoned-relay
+    leave-audio-room = function;
+        key; right, false
         change-scene; title
     await-mixer = function;
+        require; not (is-live; seen.abandoned-relay), 'Carried relay survived abandoning its room'
         seen.mixer-deadline = (monotonic-ms;) + 2000
     voice-released = function bool;
         if not (is-live; seen.voice)
@@ -192,6 +207,8 @@ private function round-plan playtest-timeline; capture-dir string
         quit; 0
     plan.action; check-replay
     plan.physics; 62
+    plan.action; collect-before-abandon
+    plan.until; (physics-frame;), 240, collected-for-abandon, 'Replay did not pick up the relay before leaving the room'
     plan.action; leave-audio-room
     plan.scene; title
     plan.action; await-mixer

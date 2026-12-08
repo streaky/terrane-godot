@@ -1,0 +1,168 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://monitor.tscn" id="Monitor"]
+[ext_resource type="PackedScene" path="res://navigation.tscn" id="Navigation"]
+
+[sub_resource type="Environment" id="Dusk"]
+background_mode = 1
+background_color = Color(0.08, 0.125, 0.19, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.59, 0.7, 0.87, 1)
+ambient_light_energy = 0.6
+
+[sub_resource type="StandardMaterial3D" id="DeckPaint"]
+albedo_color = Color(0.14, 0.23, 0.29, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="DeckMesh"]
+material = SubResource("DeckPaint")
+size = Vector3(10, 0.24, 5)
+
+[sub_resource type="StandardMaterial3D" id="DockPaint"]
+albedo_color = Color(0.23, 0.35, 0.41, 1)
+roughness = 0.75
+
+[sub_resource type="CylinderMesh" id="DockMesh"]
+material = SubResource("DockPaint")
+top_radius = 1.05
+bottom_radius = 1.18
+height = 0.42
+radial_segments = 12
+
+[node name="Station" type="TerraneSpatialController"]
+ready_key = &"station"
+physics_key = &"station"
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Dusk")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.95, -0.55, 0)
+light_color = Color(1, 0.89, 0.72, 1)
+light_energy = 1.25
+shadow_enabled = true
+
+[node name="FillLight" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.42, 2.35, 0)
+light_color = Color(0.48, 0.78, 1, 1)
+light_energy = 0.65
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 2.6, 8)
+rotation = Vector3(-0.14835, 0, 0)
+fov = 41.0
+current = true
+
+[node name="Deck" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.2, 0)
+mesh = SubResource("DeckMesh")
+
+[node name="Dock" type="MeshInstance3D" parent="."]
+position = Vector3(-1.6, 0.13, 0)
+mesh = SubResource("DockMesh")
+
+[node name="MountA" type="Node3D" parent="."]
+position = Vector3(-1.85, 1.05, 0)
+rotation = Vector3(0, -0.261799, 0)
+
+[node name="MountB" type="Node3D" parent="."]
+position = Vector3(-1.35, 1.1, -0.2)
+rotation = Vector3(0, 0.436332, 0)
+
+[node name="Monitor" parent="." instance=ExtResource("Monitor")]
+position = Vector3(2.1, 1.8, 0)
+
+[node name="Navigation" parent="." instance=ExtResource("Navigation")]
+
+[node name="Overlay" type="CanvasLayer" parent="."]
+
+[node name="Header" type="ColorRect" parent="Overlay"]
+offset_right = 800.0
+offset_bottom = 46.0
+mouse_filter = 2
+color = Color(0.035, 0.063, 0.098, 0.97)
+
+[node name="Callsign" type="Label" parent="Overlay/Header"]
+offset_left = 19.0
+offset_top = 8.0
+text = "SURVEY STATION   /   DOCK 06"
+theme_override_font_sizes/font_size = 20
+theme_override_colors/font_color = Color(0.69, 0.93, 0.94, 1)
+
+[node name="Feed" type="Label" parent="Overlay/Header"]
+offset_left = 596.0
+offset_top = 12.0
+text = "TELEMETRY   •   LIVE"
+theme_override_font_sizes/font_size = 15
+
+[node name="Console" type="TerraneUiNode2D" parent="Overlay"]
+behavior = &"station.console"
+
+[node name="DispatchWaypoint" type="TerraneBehavior2D" parent="Overlay/Console"]
+behavior = &"station.dispatch"
+value = "Green waypoint"
+
+[node name="DispatchIsland" type="TerraneBehavior2D" parent="Overlay/Console"]
+behavior = &"station.dispatch"
+value = "Red island"
+
+[node name="Panel" type="ColorRect" parent="Overlay/Console"]
+offset_left = 18.0
+offset_top = 54.0
+offset_right = 782.0
+offset_bottom = 128.0
+mouse_filter = 2
+color = Color(0.05, 0.09, 0.132, 0.98)
+
+[node name="State" type="Label" parent="Overlay/Console"]
+offset_left = 30.0
+offset_top = 59.0
+offset_right = 530.0
+offset_bottom = 83.0
+text = "DISPATCH CONSOLE  /  Choose a destination"
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.69, 0.93, 0.94, 1)
+
+[node name="Order" type="Label" parent="Overlay/Console"]
+offset_left = 530.0
+offset_top = 59.0
+offset_right = 770.0
+offset_bottom = 83.0
+text = "TAB / ARROWS + ENTER   OR   CLICK"
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.76, 0.82, 0.89, 1)
+horizontal_alignment = 2
+
+[node name="Orders" type="HBoxContainer" parent="Overlay/Console"]
+offset_left = 30.0
+offset_top = 86.0
+offset_right = 770.0
+offset_bottom = 119.0
+theme_override_constants/separation = 10
+
+[node name="Waypoint" type="Button" parent="Overlay/Console/Orders"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_right = NodePath("../Island")
+theme_override_colors/font_color = Color(0.61, 1, 0.77, 1)
+text = "01   Dispatch to green waypoint"
+
+[node name="Island" type="Button" parent="Overlay/Console/Orders"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_left = NodePath("../Waypoint")
+theme_override_colors/font_color = Color(1, 0.68, 0.63, 1)
+text = "02   Dispatch to red island"
+
+[node name="Replay" type="Button" parent="Overlay/Console"]
+visible = false
+offset_left = 586.0
+offset_top = 86.0
+offset_right = 770.0
+offset_bottom = 119.0
+text = "Replay dispatch"
+
+[connection signal="pressed" from="Overlay/Console/Orders/Waypoint" to="Overlay/Console/DispatchWaypoint" method="activate"]
+[connection signal="pressed" from="Overlay/Console/Orders/Island" to="Overlay/Console/DispatchIsland" method="activate"]
+[connection signal="activated" from="Overlay/Console/DispatchWaypoint" to="Overlay/Console/Order" method="set_text"]
+[connection signal="activated" from="Overlay/Console/DispatchIsland" to="Overlay/Console/Order" method="set_text"]

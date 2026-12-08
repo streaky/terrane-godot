@@ -1,0 +1,32 @@
+namespace example/round-runtime
+
+from /streaky/godot import scene-node-2d, scene-error, load-packed-scene, instantiate-scene, try-play-audio-stream
+
+function audio-ready; root scene-node-2d
+    error = try-play-audio-stream; root, 'Music', 'res://feedback/telemetry.res'
+    if error != none
+        print; 'Signal Run music: ' + error.message
+
+function audio-pickup; root scene-node-2d
+    try
+        pickup = find-node; root, 'Pickup'
+        position = pickup.local-position;
+        chime = instantiate-pickup-chime; root
+        try
+            chime.set-local-position; position
+            play-failure = try-play-audio-stream; chime, '.', 'res://feedback/recovery-chime.res'
+            if play-failure != none
+                chime.queue-free;
+                print; 'Signal Run pickup audio: ' + play-failure.message
+        catch scene-error as error
+            chime.queue-free;
+            print; 'Signal Run pickup audio: ' + error.message
+    catch scene-error as error
+        print; 'Signal Run pickup audio: ' + error.message
+
+private function instantiate-pickup-chime scene-node-2d throws scene-error; root scene-node-2d
+    packed = load-packed-scene; 'res://feedback/pickup-chime.tscn'
+    try
+        return instantiate-scene; packed, root
+    finally
+        packed.release;

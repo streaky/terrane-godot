@@ -1,0 +1,157 @@
+[gd_scene format=3]
+
+[sub_resource type="NavigationMesh" id="WalkableNavmesh"]
+vertices = PackedVector3Array(-1.45, 0, 0.65, -0.5, 0, 0.65, 0.45, 0, 0.65, 0.45, 0, 1.22, -0.5, 0, 1.22, -1.45, 0, 1.22, -0.5, 0, 1.85, -1.45, 0, 1.85)
+polygons = [PackedInt32Array(0, 1, 4, 5), PackedInt32Array(1, 2, 3, 4), PackedInt32Array(5, 4, 6, 7)]
+
+[sub_resource type="NavigationMesh" id="IslandNavmesh"]
+vertices = PackedVector3Array(1.15, 0, 0.65, 1.85, 0, 0.65, 1.85, 0, 1.85, 1.15, 0, 1.85)
+polygons = [PackedInt32Array(0, 1, 2, 3)]
+
+[sub_resource type="StandardMaterial3D" id="WalkablePaint"]
+albedo_color = Color(0.18, 0.45, 0.48, 1)
+roughness = 0.76
+
+[sub_resource type="BoxMesh" id="WalkablePad"]
+material = SubResource("WalkablePaint")
+size = Vector3(0.95, 0.026, 1.2)
+
+[sub_resource type="BoxMesh" id="WalkableArm"]
+material = SubResource("WalkablePaint")
+size = Vector3(0.95, 0.026, 0.57)
+
+[sub_resource type="StandardMaterial3D" id="IslandPaint"]
+albedo_color = Color(0.42, 0.2, 0.24, 1)
+roughness = 0.76
+
+[sub_resource type="BoxMesh" id="IslandPad"]
+material = SubResource("IslandPaint")
+size = Vector3(0.7, 0.026, 1.2)
+
+[sub_resource type="StandardMaterial3D" id="NavigatorPaint"]
+albedo_color = Color(0.96, 0.77, 0.26, 1)
+emission_enabled = true
+emission = Color(0.34, 0.16, 0.015, 1)
+
+[sub_resource type="CylinderMesh" id="NavigatorBody"]
+material = SubResource("NavigatorPaint")
+top_radius = 0.094
+bottom_radius = 0.13
+height = 0.135
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="LampPaint"]
+shading_mode = 0
+albedo_color = Color(1, 0.96, 0.66, 1)
+
+[sub_resource type="BoxMesh" id="NavigatorLamp"]
+material = SubResource("LampPaint")
+size = Vector3(0.065, 0.095, 0.065)
+
+[sub_resource type="StandardMaterial3D" id="WaypointPaint"]
+shading_mode = 0
+albedo_color = Color(0.41, 1, 0.63, 1)
+
+[sub_resource type="CylinderMesh" id="WaypointDisc"]
+material = SubResource("WaypointPaint")
+top_radius = 0.119
+bottom_radius = 0.12
+height = 0.03
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="BeaconPaint"]
+shading_mode = 0
+albedo_color = Color(1, 0.43, 0.45, 1)
+
+[sub_resource type="PrismMesh" id="IslandBeacon"]
+material = SubResource("BeaconPaint")
+size = Vector3(0.18, 0.3, 0.12)
+
+[node name="Navigation" type="Node3D"]
+
+[node name="Walkable" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("WalkableNavmesh")
+
+[node name="Pad" type="MeshInstance3D" parent="Walkable"]
+position = Vector3(-0.975, -0.014, 1.25)
+mesh = SubResource("WalkablePad")
+
+[node name="Arm" type="MeshInstance3D" parent="Walkable"]
+position = Vector3(-0.025, -0.014, 0.935)
+mesh = SubResource("WalkableArm")
+
+[node name="Island" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("IslandNavmesh")
+
+[node name="Pad" type="MeshInstance3D" parent="Island"]
+position = Vector3(1.5, -0.014, 1.25)
+mesh = SubResource("IslandPad")
+
+[node name="Navigator" type="Node3D" parent="."]
+position = Vector3(-1.18, 0, 1.68)
+
+[node name="Body" type="MeshInstance3D" parent="Navigator"]
+position = Vector3(0, 0.072, 0)
+mesh = SubResource("NavigatorBody")
+
+[node name="Lamp" type="MeshInstance3D" parent="Navigator"]
+position = Vector3(0, 0.16, 0)
+mesh = SubResource("NavigatorLamp")
+
+[node name="Waypoint" type="Node3D" parent="."]
+position = Vector3(0.25, 0, 0.9)
+
+[node name="Disc" type="MeshInstance3D" parent="Waypoint"]
+position = Vector3(0, 0.016, 0)
+mesh = SubResource("WaypointDisc")
+
+[node name="IslandTarget" type="Node3D" parent="."]
+position = Vector3(1.54, 0, 1.03)
+
+[node name="Beacon" type="MeshInstance3D" parent="IslandTarget"]
+position = Vector3(0, 0.17, 0)
+mesh = SubResource("IslandBeacon")
+
+[node name="Status" type="Node3D" parent="."]
+position = Vector3(-0.3, 0.06, 2.06)
+
+[node name="Standby" type="Label3D" parent="Status"]
+text = "ROVER  /  STANDBY"
+pixel_size = 0.0045
+modulate = Color(0.74, 0.93, 1, 1)
+
+[node name="Synchronizing" type="Label3D" parent="Status"]
+visible = false
+text = "ROVER  /  SYNCING MAP"
+pixel_size = 0.0045
+modulate = Color(0.74, 0.93, 1, 1)
+
+[node name="Following" type="Label3D" parent="Status"]
+visible = false
+text = "ROVER  /  EN ROUTE"
+pixel_size = 0.0045
+modulate = Color(0.74, 0.93, 1, 1)
+
+[node name="Arrived" type="Label3D" parent="Status"]
+visible = false
+text = "ROVER  /  DELIVERED"
+pixel_size = 0.0045
+modulate = Color(0.51, 1, 0.7, 1)
+
+[node name="FollowingPartial" type="Label3D" parent="Status"]
+visible = false
+text = "ROVER  /  PARTIAL ROUTE"
+pixel_size = 0.0045
+modulate = Color(1, 0.82, 0.44, 1)
+
+[node name="Blocked" type="Label3D" parent="Status"]
+visible = false
+text = "ROVER  /  TARGET BLOCKED"
+pixel_size = 0.0045
+modulate = Color(1, 0.60, 0.50, 1)
+
+[node name="NoRoute" type="Label3D" parent="Status"]
+visible = false
+text = "ROVER  /  NO ROUTE"
+pixel_size = 0.0045
+modulate = Color(1, 0.60, 0.50, 1)

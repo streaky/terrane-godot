@@ -1,13 +1,19 @@
 # Author scenes, project settings, extensions and resources in Terrane
 
-Motion builds its `.tscn`, `project.godot`, and (for stock Godot) `.gdextension` from [ordinary Terrane code](../examples/motion/generator/src/main.trn). No running Godot session is needed. Its [motion rule](../examples/motion/rules/src/motion.trn) is an ordinary public function: it takes a `physics-position-2d` and a delta in seconds (`float64`), and returns the new local `physics-position-2d`.
+The public games generate their Godot text artifacts from ordinary Terrane code. See [Signal Run's generator](../examples/round/generator/src/) for a 2D game with controls, shader materials, animations and sound buses; see [Survey Station's generator](../examples/station/configure/src/) for a 3D world, camera feed and navigation geometry. Their builds read no static versions of those files. The [comparison fixtures](../tests/game-authoring/) load the generated and independently authored files with Godot.
 
-## Build and inspect the example
+Use the higher-level scene, Theme, project and descriptor builders when they express what you need. For other scene and resource types, `godot-text-writer` emits sections, nodes, instance and signal connections, and structured property values. This keeps scene construction in Terrane functions without embedding a `.tscn` or `.tres` document in a string. Godot still validates engine class and property semantics when it loads the file.
+
+Survey Station's [console declarations](../examples/station/layout/src/console.trn) describe where its dispatch buttons belong. Start at `scene-root-ref` and use `child` to declare one name at a time. For any resulting reference, `scene-path` names it from the scene root, `parent-path` and `node-name` specify its placement, and `target.relative-to; origin` names the target from another declaration in the same scene. For example, the generator uses the waypoint button's path from its sibling for keyboard focus and its path from the root for the `pressed` connection. Gameplay uses its path from the console to focus the button on each freshly loaded station.
+
+These references describe authored structure, not live engine objects. They neither keep a previous scene instance alive nor guarantee that an editor-authored or runtime-modified tree matches the declaration. Regular path-based APIs still work for those trees.
+
+## Inspect the focused Motion fixture
 
 From the package root:
 
 ```sh
-project=$(examples/motion/build.sh)
+project=$(tests/motion/build.sh)
 cat "$project/motion.tscn"
 godot --headless --path "$project" --script res://tests/motion.gd
 ```
@@ -16,11 +22,13 @@ The [embedded host build](embedded-host.md#build-and-run-the-motion-host) uses t
 
 Each artifact is independently optional. Pass `--authored` for the editor-authored Motion scene, `--authored-project` for `game/project.godot`, or `--authored-extension` for `game/motion.gdextension` (stock build only). Combine flags as needed. The build writes to the staging directory, not the source assets. It refuses to replace edited or unfamiliar staged files with different bytes; use a fresh stage or move the edited files aside. Matching files need no write and do not become generator-owned simply by matching.
 
-For scene bytes alone, run `terrane run examples/motion/generator`. Pass `-- project` or `-- extension` to emit the corresponding file instead. Stdout is the artifact; compiling the declaration consumer separately writes registration source under `.trn/generated/physics/registration.trn`.
+For scene bytes alone, run `terrane run tests/motion/generator`. Pass `-- project` or `-- extension` to emit the corresponding file instead. Stdout is the artifact; compiling the declaration consumer separately writes registration source under `.trn/generated/physics/registration.trn`.
 
 ## Share references across files
 
-A `project-file-ref` names a file by its logical `res://` path, regardless of whether it came from the editor or a generator. Motion gives the same reference to the [project settings](../examples/motion/generator/src/settings.trn) and to the build script that stages the main scene. Likewise, the [extension descriptor](../examples/motion/generator/src/extension.trn) and the binary installer use one library reference. A different main-scene filename or library location therefore does not require synchronized edits to the generated files. Static files retain their own references.
+A `project-file-ref` names a file by its logical `res://` path, regardless of whether it came from the editor or a generator. Motion gives the same reference to the [project settings](../tests/motion/generator/src/settings.trn) and to the build script that stages the main scene. Likewise, the [extension descriptor](../tests/motion/generator/src/extension.trn) and the binary installer use one library reference. A different main-scene filename or library location therefore does not require synchronized edits to the generated files. Static files retain their own references.
+
+Choose the library's path relative to the right directory. `extension-library-path::project` takes a `project-file-ref` and emits its `res://` path. For a library shipped beside the descriptor, use `extension-library-path::descriptor-relative` with `driver.so` (or `bin/driver.so` for a subdirectory). Godot resolves this path from the descriptor, not the project root. Use `/` between names; the writer rejects schemes, backslashes, and empty, `.` or `..` components.
 
 Use `write-project-settings` for the title, main scene, feature tags, window, physics and rendering settings. Use `write-extension-descriptor` for the entry symbol, minimum version and ordered feature-tag-to-library mappings. Both accept a caller-provided text sink; neither opens files nor requires ownership of the rest of the project. For settings outside these models, continue using an authored file. See [resource authoring](resource-authoring.md) for `.tres` and shared theme references.
 
@@ -40,8 +48,8 @@ Call `register-physics-behaviors` in the extension's initialization or pass it a
 
 `write-scene-2d` takes a text sink (`function from string to none throws scene-authoring-error`) and an ordered list of `authored-node-2d` values. Each node has a name, a kind, an optional local position, and a parent path. Motion uses plain `Node2D`, `TerranePhysicsNode2D` with a typed behavior binding, and `Polygon2D` with color and vertices. These are independent building blocks: the motion example puts polygons under physics nodes, but a physics node has no required children.
 
-List the root first with no parent. Use `.` for root children and `/`-separated root-relative paths (such as `Room/Decoration`) for deeper parents; each parent must appear before its children. Siblings must have distinct names. Names and behavior keys use nonempty ASCII letters, digits, `_` and `-`; coordinates and colors must be finite, and polygons need at least three vertices. The writer validates the tree before calling the sink. The example writes fragments to UTF-8 stdout; the writer itself does not publish files and is not a general serializer for arbitrary Godot resources.
+List the root first with no parent. Use `.` for root children and `/`-separated root-relative paths (such as `Room/Decoration`) for deeper parents; each parent must appear before its children. Siblings must have distinct names. Node names must be nonempty and cannot contain `.`, `:`, `@`, `/`, `"`, `%`, or ASCII control characters (including DEL). Behavior keys must be nonempty and use only ASCII letters, digits, `_` and `-`; coordinates and colors must be finite, and polygons need at least three vertices. The writer validates the tree before calling the sink. The example writes fragments to UTF-8 stdout; the writer itself does not publish files and is not a general serializer for arbitrary Godot resources.
 
 The writer preserves small nonzero components with exponent notation. The loaded positions, colors, and vertices are still subject to Godot's component precision and range.
 
-The two steps solve different problems: declaration metadata supplies the function identity while the ordinary Terrane type checker validates the callback; the typed writer expresses scene geometry as executable Terrane rather than encoding positions and vertices into annotations. Run `python3 examples/motion/tests/generation.py` to check reproducible output, rejection of incompatible callbacks, and recovery after interrupted staging. This test also starts Godot headlessly to check that position, color, and polygon components survive loading at Godot's component precision, including values outside the signed 64-bit integer range and tiny nonzero values of both signs.
+The two steps solve different problems: declaration metadata supplies the function identity while the ordinary Terrane type checker validates the callback; the typed writer expresses scene geometry as executable Terrane rather than encoding positions and vertices into annotations. Run `python3 tests/motion/tests/generation.py` to check reproducible output, rejection of incompatible callbacks, and recovery after interrupted staging. This test also starts Godot headlessly to check that position, color, and polygon components survive loading at Godot's component precision, including values outside the signed 64-bit integer range and tiny nonzero values of both signs.
