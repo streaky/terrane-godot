@@ -8,12 +8,14 @@ from /streaky/godot-authoring import
 
 function main;
     large = 100000000000000000000.0
-    root = instance authored-node-2d; 'Roundtrip', (instance authored-node-kind-2d::plain;)
+    tiny = 0.00000000000000000001
+    negative-tiny = -0.000000000000000012345
+    root = instance authored-node-2d; 'Roundtrip', (instance authored-node-kind-2d::plain;), position = (instance scene-point-2d; tiny, negative-tiny)
     vertices = list;
         (instance scene-point-2d; large, 0.0),
         (instance scene-point-2d; 0.0, -large),
-        (instance scene-point-2d; -0.5, 0.25)
-    geometry = instance authored-node-kind-2d::polygon; color = (instance scene-color; large, -large, 0.25, 0.75), vertices = vertices
+        (instance scene-point-2d; tiny, negative-tiny)
+    geometry = instance authored-node-kind-2d::polygon; color = (instance scene-color; large, -large, tiny, negative-tiny), vertices = vertices
     polygon = instance authored-node-2d; 'Polygon', geometry, '.', (instance scene-point-2d; large, -large)
     output = (stdout;).text; utf8
     write = function; text string

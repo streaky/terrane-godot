@@ -6,8 +6,9 @@ engine=${GODOT_LIBRARY:-.trn/engine/libgodot.so}
 [[ -f $engine ]] || { printf 'Missing %s; run tools/build-libgodot.sh or set GODOT_LIBRARY.\n' "$engine" >&2; exit 1; }
 engine=$(realpath "$engine")
 unset DISPLAY WAYLAND_DISPLAY PANEL_EDITOR_CAPTURE
-log=$(mktemp)
-trap 'rm -f -- "$log"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+log=$work/check.log
 run() { printf '\nChecking: %s\n' "$*" >&2; timeout -k 5 300 "$@"; }
 expect() {
     local marker=$1; shift
@@ -17,9 +18,13 @@ expect() {
 run terrane test authoring
 run terrane test examples/round/rules
 run python3 examples/motion/tests/generation.py
-# Generation above checks the writer separately; run the authored fixture too.
-motion=$(run examples/motion/build.sh --authored)
-expect 'Second kept moving' godot --headless --path "$motion" --fixed-fps 30 --script res://tests/motion.gd
+# Use fresh stages: never replace a developer's existing hand-authored scene.
+for mode in generated authored; do
+    args=()
+    if [[ $mode == authored ]]; then args+=(--authored); fi
+    motion=$(MOTION_STAGE="$work/$mode" run examples/motion/build.sh "${args[@]}")
+    expect 'Second kept moving' godot --headless --path "$motion" --fixed-fps 30 --script res://tests/motion.gd
+done
 host=$(run examples/motion/host/build.sh --authored)
 run python3 examples/motion/host/test.py "$host" "$engine"
 room=$(run examples/room/build.sh)
