@@ -21,15 +21,24 @@ def snapshot(project, output, assets):
     return json.loads(output.read_text())
 
 
-def main(game, stage):
-    for root, dirs, names in os.walk(EXAMPLES):
+def game_artifacts(directory):
+    for root, dirs, names in os.walk(directory):
         dirs[:] = [d for d in dirs if d not in {'.trn', '.godot'}]
         for name in names:
             if Path(name).suffix in SUFFIXES:
-                raise AssertionError(f'static game artifact in the examples: {Path(root) / name}')
+                yield (Path(root) / name).relative_to(directory).as_posix()
+
+
+def main(game, stage):
+    static = next(game_artifacts(EXAMPLES), None)
+    assert static is None, f'static game artifact in the examples: {static}'
     references = HERE / game
-    assets = sorted(str(p.relative_to(references)) for p in references.rglob('*') if p.is_file())
+    assets = sorted(game_artifacts(references))
     assert assets, f'no references for {game}'
+    staged = set(game_artifacts(stage))
+    if staged != set(assets):
+        raise AssertionError(f'{game}: no reference for {sorted(staged.difference(assets))}; '
+                             f'not staged: {sorted(set(assets) - staged)}')
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         actual = snapshot(stage, work / 'actual.json', assets)
