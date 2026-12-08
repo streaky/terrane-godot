@@ -1,0 +1,135 @@
+namespace observatory
+
+from /core/errors import throwable, coercion-error
+from /example/observatory-model import Clock, Site, days-per-year, make-clock, make-site
+from /streaky/godot import scene-error, scene-text-control, bind-view-line-edit
+
+private function clock-minutes-per-day float64;
+    return 1440.0
+
+class input-error implements throwable
+    message string
+
+    function construct; message string
+        this.message = message
+
+    function render string;
+        return this.message
+
+class observation-controls
+    year scene-text-control
+    day scene-text-control
+    hour scene-text-control
+    minute scene-text-control
+    latitude scene-text-control
+    longitude scene-text-control
+
+    function construct throws scene-error; root-id int64, path string
+        this.year = bind-view-line-edit; root-id, path + 'Year'
+        this.day = bind-view-line-edit; root-id, path + 'Day'
+        this.hour = bind-view-line-edit; root-id, path + 'Hour'
+        this.minute = bind-view-line-edit; root-id, path + 'Minute'
+        this.latitude = bind-view-line-edit; root-id, path + 'Latitude'
+        this.longitude = bind-view-line-edit; root-id, path + 'Longitude'
+
+    function set-observation; clock Clock, site Site
+        minute = minute-of-day; clock
+        time = minute.div-rem; 60
+        this.year.set-text; (clock.year.to-string;)
+        this.day.set-text; (clock.day.to-string;)
+        this.hour.set-text; (two-digits; time.quotient)
+        this.minute.set-text; (two-digits; time.remainder)
+        this.latitude.set-text; (site.latitude.to-string;)
+        this.longitude.set-text; (site.longitude.to-string;)
+
+    function read-clock Clock;
+        year = read-whole; this.year, 'Year'
+        day = read-whole; this.day, 'Day'
+        hour = read-whole; this.hour, 'Hour'
+        minute = read-whole; this.minute, 'Minute'
+        year-length = days-per-year;
+        if day < 1 or day > year-length
+            throw instance input-error; ('Day must be 1–' + year-length)
+        if hour < 0 or hour > 23
+            throw instance input-error; 'Hour must be 00–23'
+        if minute < 0 or minute > 59
+            throw instance input-error; 'Minute must be 00–59'
+        minutes float64 = hour * 60 + minute
+        clock = make-clock; year, day, minutes / (clock-minutes-per-day;)
+        if clock != none
+            return clock
+        throw instance input-error; 'Year must be 1–9007199254740991'
+
+    function read-site Site;
+        latitude = read-coordinate; this.latitude, 'Latitude', 90.0
+        longitude = read-coordinate; this.longitude, 'Longitude', 180.0
+        site = make-site; latitude, longitude
+        if site != none
+            return site
+        throw instance input-error; 'Coordinates are out of range'
+
+private function read-whole int64; field scene-text-control, name string
+    text = (field.text;).trim;
+    try
+        parsed int = text.radix; 10
+        value = parsed.coerce.checked; int64
+        if value != none
+            return value
+    catch coercion-error
+        throw instance input-error; (name + ' must be a whole number')
+    throw instance input-error; (name + ' exceeds the supported range')
+
+# The form accepts ordinary signed decimal degrees, including .5 and 35.0.
+private function decimal-degrees float64|none; text string, limit float64
+    digits = (text.trim;).encode; utf8
+    if digits.length == 0
+        return none
+    index int = 0
+    negative = digits[0] == 45
+    if negative or digits[0] == 43
+        index = 1
+    fractional = false
+    saw-digit = false
+    value = 0.0
+    scale = 1.0
+    while index < digits.length
+        byte = digits[index]
+        if byte == 46 and not fractional
+            fractional = true
+        else if byte >= 48 and byte <= 57
+            saw-digit = true
+            digit float64 = byte - 48
+            if fractional
+                scale = scale * 0.1
+                value = value + digit * scale
+            else
+                value = value * 10.0 + digit
+            if value > limit
+                return none
+        else
+            return none
+        index = index + 1
+    if not saw-digit
+        return none
+    if negative
+        return -value
+    return value
+
+private function read-coordinate float64; field scene-text-control, name string, limit float64
+    value = decimal-degrees; (field.text;), limit
+    if value != none
+        return value
+    throw instance input-error; (name + ' must be within ±' + limit + '°')
+
+function minute-of-day int64; clock Clock
+    # Round off arithmetic noise from a freshly entered integral minute,
+    # without ever displaying 24:00 before the date actually rolls over.
+    minute int64 = (clock.fraction * (clock-minutes-per-day;) + 0.000000001).floor;
+    if minute >= 1440
+        return 1439
+    return minute
+
+function two-digits string; value int64
+    if value < 10
+        return '0' + value
+    return value.to-string;

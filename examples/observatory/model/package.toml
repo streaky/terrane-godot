@@ -1,0 +1,6 @@
+package = "example/observatory-model"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/observatory-model" = "src"

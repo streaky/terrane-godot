@@ -6,7 +6,7 @@
 
 ## Playable examples
 
-Start with [Signal Run (2D)](#play-signal-run-in-2d) for a pickup-and-delivery round, [Survey Station (3D)](#dispatch-a-survey-in-3d) for navigation and model handoffs, or the [Suspension Playground](#drop-a-four-point-suspension-rig) for a Terrane physics model driving a rigid body. The [coverage guide](docs/coverage.md) maps their capabilities.
+Start with [Signal Run (2D)](#play-signal-run-in-2d) for a pickup-and-delivery round, [Survey Station (3D)](#dispatch-a-survey-in-3d) for navigation and model handoffs, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, or the [Observatory](docs/observatory.md) to watch a fictional planet's daylight and shadows change over a one-minute day. The [coverage guide](docs/coverage.md) maps their capabilities.
 
 The examples build every `.tscn`, `.tres`, `project.godot`, and `.gdextension` they use from [Terrane source](docs/scene-authoring.md). The stages are disposable: edit the generators, not the generated files. Static versions live in regression fixtures, not in the example projects. This is an example policy, not a requirement for games using the library.
 
