@@ -19,6 +19,8 @@ run terrane test authoring
 run bash tests/scene-views/test.sh
 run terrane test examples/round/rules
 run terrane test examples/suspension/model
+run bash tests/rigid-physics/test.sh
+run python3 tests/game-authoring/suspension-staging.py
 run python3 tests/motion/tests/generation.py
 run python3 tests/shared-theme/test.py
 # Use fresh stages: never replace a developer's existing hand-authored scene.
