@@ -8,13 +8,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use godot::classes::node::ProcessMode;
-use godot::classes::{INode, INode2D, InputEvent, Node, Node2D};
+use godot::classes::{CanvasItem, INode, INode2D, InputEvent, Node, Node2D};
 use godot::global::Error;
 use godot::init::is_editor_hint;
 use godot::prelude::*;
 
 use crate::SceneNode2d;
-use crate::scene_runtime::{require_scene_thread, resolve, resolve_descendant};
+use crate::scene_runtime::{find, is_dying, require_scene_thread, resolve, resolve_descendant};
 use crate::scene_signals::{link_gui_input, link_void};
 
 type ReadyHook = Arc<dyn Fn(SceneNode2d) + Send + Sync>;
@@ -143,17 +143,50 @@ impl TerraneKeyboardListener {
 }
 
 pub(crate) fn connect_button(owner: i64, path: &str, callback: VoidHook) -> bool {
-    let Some(mut button) = resolve_descendant(owner, path)
+    let Some(button) = resolve_descendant(owner, path)
         .ok()
         .filter(|node| node.is_class("BaseButton"))
     else {
         return false;
     };
+    connect_button_target(button, owner, callback).is_ok()
+}
+
+fn resolve_view_button(id: i64) -> Result<Gd<CanvasItem>, String> {
+    require_scene_thread()?;
+    find::<CanvasItem>(id)
+        .filter(|node| node.is_class("Button") && !is_dying(node))
+        .ok_or_else(|| format!("Button {id} is stale or queued for deletion"))
+}
+
+pub(crate) fn focus_view_button(id: i64) -> Result<(), String> {
+    resolve_view_button(id)?
+        .try_call("grab_focus", &[])
+        .map_err(|error| format!("could not focus Button {id}: {error}"))?;
+    Ok(())
+}
+
+pub(crate) fn set_view_button_visible(id: i64, visible: bool) -> Result<(), String> {
+    let mut canvas_item = resolve_view_button(id)?;
+    crate::write_ui_visibility(&mut canvas_item, visible);
+    Ok(())
+}
+
+pub(crate) fn connect_view_button(id: i64, callback: VoidHook) -> Result<(), String> {
+    connect_button_target(resolve_view_button(id)?.upcast(), id, callback)
+        .map_err(|detail| format!("could not connect Button {id}: {detail}"))
+}
+
+fn connect_button_target(
+    mut button: Gd<Node>,
+    receiver: i64,
+    callback: VoidHook,
+) -> Result<(), &'static str> {
     let event_id = Arc::new(AtomicI64::new(0));
     let button_id = button.instance_id();
     let pending = Arc::clone(&event_id);
     let observe = link_gui_input(
-        owner,
+        receiver,
         Arc::new(move |event| {
             // BaseButton handles this built-in action in its native GUI
             // handler, after gui_input is emitted. Don't intercept it here.
@@ -169,13 +202,13 @@ pub(crate) fn connect_button(owner: i64, path: &str, callback: VoidHook) -> bool
             }
         }),
     );
-    let pressed = link_void(owner, callback);
+    let pressed = link_void(receiver, callback);
     if button.connect("gui_input", &observe) != Error::OK {
-        return false;
+        return Err("could not observe gui_input");
     }
     if button.connect("pressed", &pressed) != Error::OK {
         button.disconnect("gui_input", &observe);
-        return false;
+        return Err("could not connect pressed signal");
     }
     let mut guard =
         Gd::<TerraneButtonInput>::from_init_fn(|base| TerraneButtonInput { base, event_id });
@@ -185,9 +218,9 @@ pub(crate) fn connect_button(owner: i64, path: &str, callback: VoidHook) -> bool
         guard.free();
         button.disconnect("pressed", &pressed);
         button.disconnect("gui_input", &observe);
-        return false;
+        return Err("could not attach input guard");
     }
-    true
+    Ok(())
 }
 
 fn control_flag(node: &mut Node, method: &str) -> Option<bool> {

@@ -18,7 +18,7 @@ use godot::prelude::*;
 use godot::sys::{self, GodotFfi};
 
 use crate::godot_bridge::{godot_text, nonempty_name as signal_name};
-use crate::scene_runtime::{resolve, scene_active};
+use crate::scene_runtime::{live_scene_node, resolve, scene_active};
 
 pub(crate) fn define(emitter: i64, name: &str) -> bool {
     let (Ok(mut object), Some(signal)) = (resolve(emitter), signal_name(name)) else {
@@ -257,7 +257,7 @@ unsafe extern "C" fn deliver(
             }
             return;
         }
-        let Ok(receiver) = resolve(slot.receiver) else {
+        let Some(receiver) = live_scene_node(slot.receiver) else {
             return;
         };
         match &slot.callback {

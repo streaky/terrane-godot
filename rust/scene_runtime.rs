@@ -237,7 +237,34 @@ pub(crate) fn resolve_descendant(owner: i64, path: &str) -> Result<Gd<Node>, Str
         .ok_or_else(|| format!("descendant '{path}' is missing or queued for deletion"))
 }
 
+pub(crate) fn bind_view_node(root_id: i64, path: &str, expected: &str) -> Result<i64, String> {
+    require_scene_thread()?;
+    let root = live_scene_node(root_id)
+        .ok_or_else(|| format!("scene view root {root_id} is stale or queued for deletion"))?;
+    let node = find_relative_descendant(&root, path)?
+        .ok_or_else(|| format!("scene view path '{path}' is missing (expected {expected})"))?;
+    if is_dying(&node) {
+        return Err(format!(
+            "scene view path '{path}' is stale or queued for deletion (expected {expected})"
+        ));
+    }
+    if !node.is_class(expected) {
+        let actual = node.get_class();
+        return Err(format!("scene view path '{path}' expected {expected}, found {actual}"));
+    }
+    Ok(node.instance_id().to_i64())
+}
+
+// Call only after checking that the scene runtime is active on this thread.
+pub(crate) fn live_scene_node(id: i64) -> Option<Gd<Node>> {
+    find::<Node>(id).filter(|node| !is_dying(node))
+}
+
 pub(crate) fn find_descendant(owner: &Node, path: &str) -> Result<Option<Gd<Node>>, String> {
+    Ok(find_relative_descendant(owner, path)?.filter(|node| !is_dying(node)))
+}
+
+fn find_relative_descendant(owner: &Node, path: &str) -> Result<Option<Gd<Node>>, String> {
     // Preserve strict spelling for separators and NUL, which the parser can discard.
     if path.split('/').any(str::is_empty) || path.contains([':', '\0']) {
         return Err(format!("'{path}' is not a relative descendant path"));
@@ -256,7 +283,7 @@ pub(crate) fn find_descendant(owner: &Node, path: &str) -> Result<Option<Gd<Node
     }
     Ok(owner
         .get_node_or_null(&parsed)
-        .filter(|node| owner.is_ancestor_of(node) && !is_dying(node)))
+        .filter(|node| owner.is_ancestor_of(node)))
 }
 
 // Reacquire the same descendant after user code, never a replacement at its path.

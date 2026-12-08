@@ -2,6 +2,34 @@ namespace streaky/godot
 
 from /deps/godot/classes import CanvasItem as native-ui-canvas-item, SceneTree as native-ui-scene-tree
 
+# A non-owning identity for one Button (including subclasses), not its path.
+public class scene-button
+    private id int64
+
+    private function construct; id int64
+        this.id = id
+
+    public function focus throws scene-error;
+        failure string|none = rust
+            crate::playable_ui::focus_view_button(self.id).err()
+        check-scene-failure; failure
+
+    public function set-visible throws scene-error; visible bool
+        failure string|none = rust
+            crate::playable_ui::set_view_button_visible(self.id, visible).err()
+        check-scene-failure; failure
+
+    public function connect-pressed throws scene-error; callback function to none
+        failure string|none = rust
+            crate::playable_ui::connect_view_button(self.id, callback).err()
+        check-scene-failure; failure
+
+public function bind-view-button scene-button throws scene-error; root-id int64, path string
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::{bind_view_node, outcome};
+        outcome(bind_view_node(root_id, &path, "Button"))
+    return instance scene-button; (scene-value; move result)
+
 # Bind a TerraneUiNode2D behavior name before instantiating its scene.
 public function register-scene-ready bool; name string, callback function from scene-node-2d to none
     return rust
