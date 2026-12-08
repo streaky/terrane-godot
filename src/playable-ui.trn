@@ -21,7 +21,7 @@ public class scene-button
 
     public function set-text throws scene-error; text string
         failure string|none = rust
-            crate::playable_ui::set_view_text(self.id, &text).err()
+            crate::playable_ui::set_view_button_text(self.id, &text).err()
         check-scene-failure; failure
 
     public function connect-pressed throws scene-error; callback function to none

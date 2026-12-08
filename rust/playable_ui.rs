@@ -319,6 +319,10 @@ pub(crate) fn set_text(owner: i64, path: &str, text: &str) -> bool {
     control(owner, path).is_some_and(|node| write_text(node, text).is_ok())
 }
 
+pub(crate) fn set_view_button_text(id: i64, text: &str) -> Result<(), String> {
+    write_text(resolve_view_button(id)?.upcast(), text)
+}
+
 pub(crate) fn view_text(id: i64) -> Result<String, String> {
     let value = resolve_text_view(id)?
         .try_call("get_text", &[])
@@ -333,7 +337,7 @@ pub(crate) fn set_view_text(id: i64, text: &str) -> Result<(), String> {
     write_text(resolve_text_view(id)?, text)
 }
 
-// Only typed Button, Label and LineEdit binding creates these handles.
+// Only typed Label and LineEdit binding creates these handles.
 fn resolve_text_view(id: i64) -> Result<Gd<Node>, String> {
     require_scene_thread()?;
     live_scene_node(id).ok_or_else(|| format!("text control {id} is stale or queued for deletion"))
