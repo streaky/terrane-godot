@@ -14,7 +14,9 @@ use godot::init::is_editor_hint;
 use godot::prelude::*;
 
 use crate::SceneNode2d;
-use crate::scene_runtime::{find, is_dying, require_scene_thread, resolve, resolve_descendant};
+use crate::scene_runtime::{
+    find, is_dying, live_scene_node, require_scene_thread, resolve, resolve_descendant,
+};
 use crate::scene_signals::{link_gui_input, link_void};
 
 type ReadyHook = Arc<dyn Fn(SceneNode2d) + Send + Sync>;
@@ -314,13 +316,36 @@ pub(crate) fn set_visible(owner: i64, path: &str, visible: bool) -> bool {
 }
 
 pub(crate) fn set_text(owner: i64, path: &str, text: &str) -> bool {
+    control(owner, path).is_some_and(|node| write_text(node, text).is_ok())
+}
+
+pub(crate) fn view_text(id: i64) -> Result<String, String> {
+    let value = resolve_text_view(id)?
+        .try_call("get_text", &[])
+        .map_err(|error| format!("could not get text for control {id}: {error}"))?;
+    value
+        .try_to::<GString>()
+        .map(|text| text.to_string())
+        .map_err(|error| format!("could not read text for control {id}: {error}"))
+}
+
+pub(crate) fn set_view_text(id: i64, text: &str) -> Result<(), String> {
+    write_text(resolve_text_view(id)?, text)
+}
+
+// Only typed Button, Label and LineEdit binding creates these handles.
+fn resolve_text_view(id: i64) -> Result<Gd<Node>, String> {
+    require_scene_thread()?;
+    live_scene_node(id).ok_or_else(|| format!("text control {id} is stale or queued for deletion"))
+}
+
+fn write_text(mut node: Gd<Node>, text: &str) -> Result<(), String> {
     if text.contains('\0') {
-        return false;
+        return Err("control text contains NUL".into());
     }
-    let Some(mut node) = control(owner, path) else {
-        return false;
-    };
-    node.try_call("set_text", &[GString::from(text).to_variant()]).is_ok()
+    node.try_call("set_text", &[GString::from(text).to_variant()])
+        .map(|_| ())
+        .map_err(|error| format!("could not set text for control {}: {error}", node.instance_id()))
 }
 
 fn control(owner: i64, path: &str) -> Option<Gd<Node>> {

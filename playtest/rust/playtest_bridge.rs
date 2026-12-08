@@ -209,11 +209,27 @@ pub(crate) fn key_code(key: Key) -> i64 {
 
 pub(crate) fn key(code: i64, pressed: bool) {
     require_active().expect("keyboard input requires the active Godot scene thread");
+    send_key(code, 0, pressed);
+}
+
+pub(crate) fn type_text(text: &str) {
+    require_active().expect("text input requires the active Godot scene thread");
+    for character in text.chars() {
+        let unicode = i64::from(u32::from(character));
+        send_key(0, unicode, true);
+        send_key(0, unicode, false);
+    }
+}
+
+fn send_key(code: i64, unicode: i64, pressed: bool) {
     let mut event = ClassDb::singleton()
         .instantiate("InputEventKey")
         .to::<Gd<InputEvent>>();
     event.set("keycode", &code.to_variant());
     event.set("physical_keycode", &code.to_variant());
+    if unicode != 0 {
+        event.set("unicode", &unicode.to_variant());
+    }
     event.set("pressed", &pressed.to_variant());
     let mut input = Input::singleton();
     input.parse_input_event(&event);

@@ -19,6 +19,11 @@ public class scene-button
             crate::playable_ui::set_view_button_visible(self.id, visible).err()
         check-scene-failure; failure
 
+    public function set-text throws scene-error; text string
+        failure string|none = rust
+            crate::playable_ui::set_view_text(self.id, &text).err()
+        check-scene-failure; failure
+
     public function connect-pressed throws scene-error; callback function to none
         failure string|none = rust
             crate::playable_ui::connect_view_button(self.id, callback).err()
@@ -29,6 +34,35 @@ public function bind-view-button scene-button throws scene-error; root-id int64,
         use crate::scene_runtime::{bind_view_node, outcome};
         outcome(bind_view_node(root_id, &path, "Button"))
     return instance scene-button; (scene-value; move result)
+
+# A non-owning identity for a text-bearing control.
+public class scene-text-control
+    private id int64
+
+    private function construct; id int64
+        this.id = id
+
+    public function text string throws scene-error;
+        result godot-scene-outcome of string = rust
+            crate::scene_runtime::outcome(crate::playable_ui::view_text(self.id))
+        return scene-value; move result
+
+    public function set-text throws scene-error; text string
+        failure string|none = rust
+            crate::playable_ui::set_view_text(self.id, &text).err()
+        check-scene-failure; failure
+
+public function bind-view-line-edit scene-text-control throws scene-error; root-id int64, path string
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::{bind_view_node, outcome};
+        outcome(bind_view_node(root_id, &path, "LineEdit"))
+    return instance scene-text-control; (scene-value; move result)
+
+public function bind-view-label scene-text-control throws scene-error; root-id int64, path string
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::{bind_view_node, outcome};
+        outcome(bind_view_node(root_id, &path, "Label"))
+    return instance scene-text-control; (scene-value; move result)
 
 # Bind a TerraneUiNode2D behavior name before instantiating its scene.
 public function register-scene-ready bool; name string, callback function from scene-node-2d to none
