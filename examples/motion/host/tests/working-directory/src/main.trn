@@ -1,0 +1,50 @@
+namespace embedded-cwd-test
+
+from /core/errors import throwable
+from /core/process import arguments
+from /streaky/godot import embedded-action, embedded-error, run-embedded
+
+function working-directory string;
+    path string = rust
+        std::env::current_dir().expect("resolve fixture cwd").into_os_string().into_string().expect("UTF-8 fixture path")
+    return path
+
+# Native fixture operations deliberately invalidate the saved pathname or deny
+# search permission. They never change the project directory itself.
+function move-directory; original string, moved string, deny-search bool
+    rust
+        use std::{fs, os::unix::fs::PermissionsExt};
+        fs::rename(&original, &moved).expect("rename fixture cwd");
+        fs::create_dir(&original).expect("replace fixture cwd pathname");
+        if deny_search {
+            fs::set_permissions(&moved, fs::Permissions::from_mode(0o600)).expect("deny search of saved cwd");
+        }
+
+function unlink-executable;
+    rust
+        let executable = std::env::current_exe().expect("resolve fixture executable");
+        assert_eq!(executable.file_name().and_then(|name| name.to_str()), Some("cwd-probe"));
+        std::fs::remove_file(executable).expect("unlink staged copy of fixture executable");
+
+function setup;
+    return
+
+function main throws throwable;
+    args = arguments;
+    original = working-directory;
+    mode = args[2].text
+    moved = args[3].text
+    if mode == 'unlinked-executable'
+        unlink-executable;
+    visit = function embedded-action; path string
+        print; 'active: ' + path
+        move-directory; original, moved, (mode == 'restore-error' or mode == 'both-errors')
+        if mode == 'engine-error' or mode == 'both-errors'
+            return instance embedded-action::change-scene; path = 'res://nonexistent.tscn'
+        return embedded-action::quit
+    try
+        run-embedded; args[0].text, args[1].text, true, setup, visit
+    catch embedded-error as error
+        print; 'cwd: ' + (working-directory;)
+        throw error
+    print; 'cwd: ' + (working-directory;)

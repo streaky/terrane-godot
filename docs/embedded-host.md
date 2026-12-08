@@ -27,7 +27,9 @@ The [host's `main`](../examples/motion/host/src/main.trn) calls `run-embedded` s
 
 The setup callback registers the game's physics behaviors. The scene callback decides what happens next: keep running, change to a supplied scene, or quit. Returning a change request is not evidence that it succeeded; wait for the replacement scene callback. A startup or scene-change failure is reported to the caller as `embedded-error`.
 
-The host starts the loose project from the supplied directory, including names with spaces or literal `%20`, and restores the caller's working directory after shutdown. The working directory is process-wide while Godot runs; other host threads should not change it or rely on relative paths. Packs are unsupported in this mode. If a `.pck` matches the executable's name or stem beside the executable or in the project directory, move it aside. The host also rejects executables with an embedded pack.
+The host starts the loose project from the supplied directory, including names with spaces or literal `%20`, and restores the caller's working directory on return, even if it was renamed while Godot ran. The working directory is process-wide while Godot runs; other host threads should not change it or rely on relative paths. If restoration fails, `embedded-error` reports that failure along with any startup or runtime error.
+
+Packs are unsupported in this mode. If a `.pck` matches the executable's name or stem beside the executable or in the project directory, move it aside. The host also rejects executables with an embedded pack. If permission to read the executable is denied, both the host and Godot skip the embedded-pack probe; the sidecar checks still apply.
 
 Treat the engine path and game project as trusted native program inputs. Use a fresh process for each game session rather than assuming engine teardown permits reinitialization. Stock Godot remains a separate supported entry point; see [physics behaviors](physics-behaviors.md) for that workflow.
 

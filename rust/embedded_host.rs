@@ -32,10 +32,11 @@ mod linux {
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
     use std::fs::{self, File};
     use std::io;
+    use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::FileExt;
+    use std::os::unix::fs::{FileExt, OpenOptionsExt};
     use std::panic::{self, AssertUnwindSafe};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::ptr::{self, NonNull};
     use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -113,9 +114,22 @@ mod linux {
             return Err("embedded Godot cannot start inside an active or previously run engine".into());
         }
 
-        let mut cwd = WorkingDirectory(Some(env::current_dir().map_err(|error| {
-            format!("could not save working directory before starting Godot: {error}")
-        })?));
+        let mut cwd = WorkingDirectory::save()?;
+        let result = run_in_project(engine_library, project_directory, headless, setup, scene_changed);
+        match (result, cwd.restore()) {
+            (Ok(()), restored) => restored,
+            (Err(error), Ok(())) => Err(error),
+            (Err(error), Err(restore_error)) => Err(format!("{error}; {restore_error}")),
+        }
+    }
+
+    fn run_in_project(
+        engine_library: &str,
+        project_directory: &str,
+        headless: bool,
+        setup: impl FnOnce() + 'static,
+        scene_changed: impl FnMut(String) -> EmbeddedAction,
+    ) -> Result<(), String> {
         let engine = Library::open(engine_library)?;
         let (create, destroy) = engine.entrypoints()?;
         env::set_current_dir(project_directory).map_err(|error| {
@@ -147,21 +161,34 @@ mod linux {
                 .and_then(|instance| instance.run(&setup_scope, scene_changed))
         }));
         panic::set_hook(panic_hook);
-        let result = match result {
+        match result {
             Ok(result) => result,
             Err(payload) => panic::resume_unwind(payload),
-        };
-        result.and(cwd.restore())
+        }
     }
 
-    struct WorkingDirectory(Option<PathBuf>);
+    struct WorkingDirectory(Option<File>);
 
     impl WorkingDirectory {
+        fn save() -> Result<Self, String> {
+            // Linux fcntl ABI from asm-generic/fcntl.h, except SPARC's override.
+            #[cfg(any(target_arch = "sparc", target_arch = "sparc64"))]
+            const O_PATH: c_int = 1 << 24;
+            #[cfg(not(any(target_arch = "sparc", target_arch = "sparc64")))]
+            const O_PATH: c_int = 1 << 21;
+            // "." is necessarily a directory. O_PATH needs no read permission,
+            // so a search-only working directory can still be restored.
+            File::options().read(true).custom_flags(O_PATH).open(".")
+                .map(|dir| Self(Some(dir)))
+                .map_err(|error| format!("could not save working directory before starting Godot: {error}"))
+        }
+
         fn restore(&mut self) -> Result<(), String> {
-            if let Some(path) = self.0.take() {
-                env::set_current_dir(&path).map_err(|error| {
-                    format!("could not restore working directory '{}': {error}", path.display())
-                })?;
+            if let Some(dir) = self.0.take() {
+                // SAFETY: `dir` keeps the open directory descriptor live.
+                if unsafe { fchdir(dir.as_raw_fd()) } != 0 {
+                    return Err(format!("could not restore working directory: {}", io::Error::last_os_error()));
+                }
             }
             Ok(())
         }
@@ -205,7 +232,13 @@ mod linux {
     }
 
     fn executable_has_pack(path: &Path) -> io::Result<bool> {
-        let file = File::open(path)?;
+        let file = match File::open(path) {
+            Ok(file) => file,
+            // Godot also skips its embedded-pack probe when the executable
+            // cannot be opened for reading. Sidecars are checked independently.
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(false),
+            Err(error) => return Err(error),
+        };
         let len = file.metadata()?.len();
         let invalid_elf = || io::Error::new(io::ErrorKind::InvalidData, "unsupported or invalid ELF layout");
         let in_file = |start: u64, size: u64| start <= len && size <= len - start;
@@ -352,6 +385,7 @@ mod linux {
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
         fn dlerror() -> *const c_char;
         fn dlclose(handle: *mut c_void) -> c_int;
+        fn fchdir(fd: c_int) -> c_int;
         fn getpid() -> c_int;
         fn gettid() -> c_int;
     }
