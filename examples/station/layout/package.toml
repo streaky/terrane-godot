@@ -1,0 +1,6 @@
+package = "example/station-layout"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/station-layout" = "src"

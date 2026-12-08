@@ -1,6 +1,7 @@
 namespace station-playtest
 
 from /core/errors import throwable
+from /example/station-layout import replay-button
 from /streaky/godot-playtest import playtest-error, playtest-timeline, on-frame, current-scene, node, is-live, focus-owner, text
 from /streaky/godot-playtest import key-right, key-space, quit, user-args, has-feature, fail, physics-frame, process-frame
 
@@ -47,7 +48,8 @@ private function plan-dispatch playtest-timeline; capture-dir string
     delivered = function bool;
         return (text; seen.status) == 'DELIVERED  /  Cargo reached its destination'
     replay-focused = function;
-        expect-focus; seen.console, 'Replay'
+        button = replay-button;
+        expect-focus; seen.console, button.name
     island-focused = function;
         expect-focus; seen.console, 'Orders/Island'
     red-loading = function;

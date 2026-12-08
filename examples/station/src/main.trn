@@ -1,5 +1,6 @@
 namespace station
 
+from /example/station-layout import replay-button
 from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, register-spatial-ready, register-spatial-physics, register-editor-behavior, register-scene-ready
 from /streaky/godot import change-scene-to-file, connect-button-pressed, focus-control, set-control-visible, set-text
 
@@ -40,6 +41,11 @@ private function dispatch string; run shared ref console-run, value string
             return dispatch-order; view, ui, value
     return ''
 
+private function offer-replay; ui scene-node-2d
+    button = replay-button;
+    set-control-visible; ui, button.name, true
+    focus-control; ui, button.name
+
 private function advance-dispatch throws scene-error; view shared ref station-view, ui scene-node-2d, target scene-node-3d, seconds float64
     step-model; view.model, seconds
     if view.model.handoffs < 2
@@ -56,8 +62,7 @@ private function advance-dispatch throws scene-error; view shared ref station-vi
             set-text; ui, 'State', 'MAP OFFLINE  /  Rover held at the dock'
         else
             set-text; ui, 'State', 'NO ROUTE  /  Rover could not leave the dock'
-        set-control-visible; ui, 'Replay', true
-        focus-control; ui, 'Replay'
+        offer-replay; ui
         view.active = false
     else if before != shown
         if shown == 'Following'
@@ -77,8 +82,7 @@ private function tick-console; view shared ref station-view, ui scene-node-2d, r
     catch scene-error as error
         view.active = false
         set-text; ui, 'State', 'DISPATCH ABORTED  /  Station equipment offline'
-        set-control-visible; ui, 'Replay', true
-        focus-control; ui, 'Replay'
+        offer-replay; ui
         print; 'Survey Station: ' + error.message
 
 function main;
@@ -88,7 +92,8 @@ function main;
         replay = function;
             if not (change-scene-to-file; ui, 'res://station.tscn')
                 print; 'Survey Station: could not reload the station'
-        connect-button-pressed; ui, 'Replay', replay
+        button = replay-button;
+        connect-button-pressed; ui, button.name, replay
         focus-control; ui, 'Orders/Waypoint'
     ready = function; root scene-node-3d
         run.view = none

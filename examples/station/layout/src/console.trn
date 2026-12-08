@@ -1,0 +1,13 @@
+namespace example/station-layout
+
+# A direct child of the console, not an instance ID or a live Godot handle.
+public class console-button
+    name string
+    caption string
+
+    function construct; name string, caption string
+        this.name = move name
+        this.caption = move caption
+
+public function replay-button console-button;
+    return instance console-button; 'Replay', 'Replay dispatch'

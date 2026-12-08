@@ -4,6 +4,8 @@ The public games generate their Godot text artifacts from ordinary Terrane code.
 
 Use the higher-level scene, Theme, project and descriptor builders when they express what you need. For other scene and resource types, `godot-text-writer` emits sections, nodes, instance and signal connections, and structured property values. This keeps scene construction in Terrane functions without embedding a `.tscn` or `.tres` document in a string. Godot still validates engine class and property semantics when it loads the file.
 
+Survey Station shares one [Replay button declaration](../examples/station/layout/src/console.trn) between the scene generator and the gameplay package. The generator places a `Button` under the console; gameplay connects and focuses that direct child relative to the live console instance. Renaming the declaration changes both uses. The declaration is not a live handle: moving the node to a different parent, deleting it at runtime, or substituting a different scene is not checked by the Terrane compiler.
+
 ## Inspect the focused Motion fixture
 
 From the package root:

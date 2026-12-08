@@ -1,6 +1,7 @@
 namespace station-configure
 
 from /core/collections import list
+from /example/station-layout import console-button, replay-button
 from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-int, gd-name, gd-string
 
 private function offsets; writer ref godot-text-writer, left float64, top float64, right float64, bottom float64
@@ -45,6 +46,12 @@ private function connect-dispatch; writer ref godot-text-writer, console string,
     writer.connection; 'pressed', (orders + '/' + button), (console + '/' + behavior), 'activate'
     writer.connection; 'activated', (console + '/' + behavior), (console + '/Order'), 'set_text'
 
+private function place-replay; writer ref godot-text-writer, parent string, button console-button
+    writer.node; button.name, 'Button', parent
+    writer.property; 'visible', (gd-bool; false)
+    offsets; writer, 586.0, 86.0, 770.0, 119.0
+    writer.property; 'text', (gd-string; button.caption)
+
 function write-overlay; writer ref godot-text-writer
     overlay = 'Overlay'
     header = overlay + '/Header'
@@ -73,10 +80,7 @@ function write-overlay; writer ref godot-text-writer
     writer.property; 'theme_override_constants/separation', (gd-int; 10)
     order-button; writer, orders, 'Waypoint', '01   Dispatch to green waypoint', (color; 0.61, 1.0, 0.77), 'right', 'Island'
     order-button; writer, orders, 'Island', '02   Dispatch to red island', (color; 1.0, 0.68, 0.63), 'left', 'Waypoint'
-    writer.node; 'Replay', 'Button', console
-    writer.property; 'visible', (gd-bool; false)
-    offsets; writer, 586.0, 86.0, 770.0, 119.0
-    writer.property; 'text', (gd-string; 'Replay dispatch')
+    place-replay; writer, console, (replay-button;)
 
     connect-dispatch; writer, console, orders, 'Waypoint', 'DispatchWaypoint'
     connect-dispatch; writer, console, orders, 'Island', 'DispatchIsland'

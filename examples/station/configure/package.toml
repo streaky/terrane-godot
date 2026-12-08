@@ -10,3 +10,6 @@ capabilities = ["build", "process"]
 
 [terrane-dependencies.streaky.godot-authoring]
 path = "../../../authoring"
+
+[terrane-dependencies.example.station-layout]
+path = "../layout"
