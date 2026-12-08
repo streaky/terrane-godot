@@ -55,6 +55,12 @@ if [[ ! -d $source_dir ]]; then
     mv -- "$stage" "$source_dir"
     stage=
 fi
+# The pinned archive does not contain custom.py. Godot would execute it even
+# with explicit flags, so refuse local additions instead of silently using them.
+if [[ -e $source_dir/custom.py || -L $source_dir/custom.py ]]; then
+    printf "Unexpected Godot build configuration '%s'; move it out of the cached source tree before building.\n" "$source_dir/custom.py" >&2
+    exit 1
+fi
 if [[ ! -d $scons_dir ]]; then
     fetch https://files.pythonhosted.org/packages/ce/bf/931fb9fbb87234c32b8b1b1c15fba23472a10777c12043336675633809a7/scons-4.10.1-py3-none-any.whl \
         "$wheel" bd9d1c52f908d874eba92a8c0c0a8dcf2ed9f3b88ab956d0fce1da479c4e7126
@@ -81,6 +87,8 @@ fi
 # core classes even for 2D games: godot-rust eagerly resolves their methods.
 flags=(
     platform=linuxbsd target=template_debug library_type=shared_library
+    precision=single threads=yes deprecated=yes
+    disable_3d=no disable_xr=no
     use_llvm=yes linker=lld optimize=size lto=none debug_symbols=no
     disable_path_overrides=no
     x11=yes wayland=no opengl3=yes vulkan=no use_sowrap=yes
@@ -91,11 +99,15 @@ flags=(
     scu_build=yes scu_limit=8 extra_suffix=terrane
 )
 
-# SCons keeps object signatures in the extracted tree and skips up-to-date work.
-unset SCONSFLAGS
+# Keep native tool and pkg-config discovery, but isolate SCons from the caller's
+# flags, caches, version overrides and user/site configuration.
+build_env=(env -i "PATH=$PATH" "BUILD_NAME=custom_build" "GODOT_VERSION_STATUS=stable")
+if [[ -v PKG_CONFIG_PATH ]]; then
+    build_env+=("PKG_CONFIG_PATH=$PKG_CONFIG_PATH")
+fi
 cd -- "$source_dir"
-python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); import SCons.Script; SCons.Script.main()' \
-    "$scons_dir" -j "$jobs" "${flags[@]}" >&2
+"${build_env[@]}" python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); import SCons.Script; SCons.Script.main()' \
+    "$scons_dir" --no-site-dir -j "$jobs" "${flags[@]}" >&2
 
 shopt -s nullglob
 outputs=(bin/libgodot.linuxbsd.template_debug.*.terrane.so)

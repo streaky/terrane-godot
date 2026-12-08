@@ -2,7 +2,7 @@
 
 ## Build and launch the bundle
 
-Build on Linux x86-64 with Bash, GNU coreutils, `strip` from binutils, Python 3, the Terrane CLI and its pinned Rust toolchain (including Cargo), and a stock Godot 4.7.2 executable. Use the ordinary `godot` on `PATH`, or set `GODOT` to the path of the executable to redistribute. No export templates, editor import, or Godot source build are required. A clean Terrane build may still need to populate its Rust toolchain and dependency caches.
+Build on Linux x86-64 with Bash, GNU coreutils, `strip` from binutils, Python 3.11 or newer, rustup and the Terrane CLI with its pinned Rust toolchain, and a stock Godot 4.7.2 executable. Use the ordinary `godot` on `PATH`, or set `GODOT` to the path of the executable to redistribute. No export templates, editor import, or Godot source build are required. A clean Terrane build may still need to populate its Rust toolchain and dependency caches.
 
 The packaging build remaps checkout paths in the native library. If you need custom Rust build flags for this bundle, pass them via `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`. The script appends the path remap to those environment flags; Cargo configuration flags are not merged into them.
 
@@ -29,6 +29,8 @@ The destination needs an x86-64 Linux host with the shared libraries required by
 
 The scenes, shader, bus layout, and synthesized audio are already Godot-native runtime assets; there are no external imports in this example. The only shipped `.godot` file is the GDExtension discovery list, which makes the extension available before Godot loads the first scene. No editor cache, source build artifacts, or test drivers are shipped. The Godot attribution and third-party notices come from the bundled binary. Native notices and dependency source links come from the pinned Rust toolchain and the generated release crate's locked Cargo resolution.
 
+The Rust standard-library copyright report and its license texts are under `licenses/Rust-standard-library.html` and `licenses/licenses/`. They come from the exact Rust pin written into the generated release crate, even if your shell selects another toolchain.
+
 ## Verify after relocation
 
 Headless startup uses the normal project main scene. The full Terrane playtest uses the same engine and project from the bundle, but builds and loads its test-only driver separately:
@@ -50,8 +52,8 @@ Run the focused proof scripts directly from the checkout, not by adding them to 
 
 ```sh
 tests="$source_tree/examples/round/game/tests"
-"$bundle/signal-run" --headless --fixed-fps 60 --script "$tests/feedback.gd"
-"$bundle/signal-run" --headless --audio-driver Dummy --script "$tests/audio.gd"
-"$bundle/signal-run" --audio-driver Dummy --fixed-fps 60 --script "$tests/feedback.gd" \
+timeout 60 "$bundle/signal-run" --headless --fixed-fps 60 --script "$tests/feedback.gd"
+timeout 60 "$bundle/signal-run" --headless --audio-driver Dummy --script "$tests/audio.gd"
+timeout 60 "$bundle/signal-run" --audio-driver Dummy --fixed-fps 60 --script "$tests/feedback.gd" \
   -- --capture "$work/screenshots"
 ```

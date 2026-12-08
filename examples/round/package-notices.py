@@ -5,16 +5,24 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tomllib
 
 
 def main(artifact, output):
     crate = artifact.resolve().parents[2]
+    # Use the pin Terrane wrote for this crate, not rustup's ambient selection.
+    with (crate / "rust-toolchain.toml").open("rb") as manifest:
+        toolchain = tomllib.load(manifest)["toolchain"]["channel"]
     metadata = json.loads(subprocess.check_output([
-        "cargo", "metadata", "--offline", "--locked", "--format-version", "1",
+        "rustup", "run", toolchain, "cargo", "metadata", "--offline", "--locked", "--format-version", "1",
         "--filter-platform", "x86_64-unknown-linux-gnu",
     ], cwd=crate))
-    sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], cwd=crate, text=True).strip())
-    shutil.copyfile(sysroot / "share/doc/rust/COPYRIGHT-library.html", output / "Rust-standard-library.html")
+    sysroot = Path(subprocess.check_output(
+        ["rustup", "run", toolchain, "rustc", "--print", "sysroot"], cwd=crate, text=True
+    ).strip())
+    docs = sysroot / "share/doc/rust"
+    shutil.copyfile(docs / "COPYRIGHT-library.html", output / "Rust-standard-library.html")
+    shutil.copytree(docs / "licenses", output / "licenses")
 
     mit_terms = (output / "Signal-Run-MIT.txt").read_text(encoding="utf-8").split("Permission", 1)[1]
     (output / "Terrane-runtime-MIT.txt").write_text(
