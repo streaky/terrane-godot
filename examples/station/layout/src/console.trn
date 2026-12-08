@@ -1,6 +1,6 @@
 namespace example/station-layout
 
-from /streaky/godot-authoring import scene-node-ref, scene-root-ref
+from /streaky/godot-authoring import scene-node-ref, scene-root-ref, scene-view-member, scene-view-node-kind
 
 public function station-overlay scene-node-ref;
     return (scene-root-ref;).child; 'Overlay'
@@ -11,11 +11,11 @@ public function station-console scene-node-ref;
 public function orders-node scene-node-ref;
     return (station-console;).child; 'Orders'
 
-public function waypoint-node scene-node-ref;
-    return (orders-node;).child; 'Waypoint'
-
 public function island-node scene-node-ref;
     return (orders-node;).child; 'Island'
 
-public function replay-node scene-node-ref;
-    return (station-console;).child; 'Replay'
+public function waypoint-member scene-view-member;
+    return instance scene-view-member; 'waypoint', ((orders-node;).child; 'Waypoint'), scene-view-node-kind::button
+
+public function replay-member scene-view-member;
+    return instance scene-view-member; 'replay', ((station-console;).child; 'Replay'), scene-view-node-kind::button

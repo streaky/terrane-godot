@@ -97,6 +97,12 @@ public class scene-node-3d
             crate::spatial::reparent(self.id, parent.id, keep_world).err()
         check-scene-failure; failure
 
+public function bind-view-spatial scene-node-3d throws scene-error; root-id int64, path string
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::{bind_view_node, outcome};
+        outcome(bind_view_node(root_id, &path, "Node3D"))
+    return instance scene-node-3d; (scene-value; move result)
+
 public function instantiate-scene-3d scene-node-3d throws scene-error; packed scene-packed-resource, parent scene-node-3d
     result godot-scene-outcome of int64 = rust
         use crate::scene_runtime::outcome;

@@ -13,3 +13,7 @@ path = "../.."
 
 [terrane-dependencies.example.station-layout]
 path = "layout"
+
+[consumers.console]
+tool = "example/station-layout::console"
+declarations = ["/example/station-layout::station-console"]

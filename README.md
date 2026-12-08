@@ -73,6 +73,8 @@ The library aims to cover much of what [godot-rust](https://godot-rust.github.io
 
 Convenience and direct control should work together. For example, you might load a character scene with a single helper, then use the nodes in that same scene to start a walk animation or change a material when the character takes damage. The library provides access to the engine; your game decides what a hit means and how the character reacts.
 
+When gameplay needs particular nodes, [declare a named scene view](docs/scene-authoring.md#named-scene-views). Terrane code can then work with a button or spatial node by its gameplay name, without knowing where the artist placed it in the tree. The view holds live node identities, not paths to look up again on each operation.
+
 [Library design: what belongs in `streaky/godot`, and what belongs in a game](docs/library-boundary.md)
 
 ## License

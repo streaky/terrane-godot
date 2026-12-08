@@ -1,0 +1,15 @@
+package = "station-console-consumer"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+station-console-consumer = "src"
+
+[profile]
+capabilities = ["build", "process"]
+
+[terrane-dependencies.example.station-layout]
+path = ".."
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../../authoring"

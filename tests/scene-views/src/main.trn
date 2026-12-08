@@ -1,0 +1,84 @@
+namespace scene-views-test
+
+from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-vector-3d, register-editor-behavior, register-spatial-ready
+
+private class fixture-state
+    root scene-node-3d|none = none
+    first-root scene-node-3d|none = none
+    first (shared ref menu-view)|none = none
+    active (shared ref menu-view)|none = none
+
+private function translate throws scene-error; pivot scene-node-3d, x float64, y float64
+    pose = pivot.local-pose;
+    position = pose.position
+    next-position = instance scene-vector-3d; position.x + x, position.y + y, position.z
+    pivot.set-local-pose; (instance scene-pose-3d; pose.basis-x, pose.basis-y, pose.basis-z, next-position)
+
+private function configure throws scene-error; view shared ref menu-view
+    pivot = view.pivot
+    translate; pivot, 10.0, 0.0
+    pressed = function;
+        try
+            translate; pivot, 0.0, 1.0
+        catch scene-error as error
+            print; 'Unexpected press failure: ' + error.message
+    view.play.connect-pressed; pressed
+
+private function focus throws scene-error; view shared ref menu-view
+    view.play.focus;
+
+private function require-view shared ref menu-view throws scene-error; view (shared ref menu-view)|none
+    if view != none
+        return view
+    throw scene-error; 'fixture has no view'
+
+private function bind-root shared ref menu-view throws scene-error; root scene-node-3d|none
+    if root != none
+        return shared ref (bind-menu-view; (root.identity;))
+    throw scene-error; 'fixture has no root'
+
+private function update string throws scene-error; state shared ref fixture-state, command string
+    if command == 'stale-focus' or command == 'stale-hide' or command == 'stale-connect' or command == 'stale-pose'
+        first = require-view; state.first
+        if command == 'stale-focus'
+            focus; first
+        else if command == 'stale-hide'
+            first.play.set-visible; false
+        else if command == 'stale-pose'
+            first.pivot.local-pose;
+        else
+            first.play.connect-pressed; function;
+                print; 'Unexpected stale press'
+        return 'ok'
+    if command == 'focus-active' or command == 'hide-active' or command == 'show-active'
+        active = require-view; state.active
+        if command == 'focus-active'
+            focus; active
+        else
+            active.play.set-visible; command == 'show-active'
+        return 'ok'
+    root = state.root
+    if command == 'rebind-first'
+        root = state.first-root
+    view = bind-root; root
+    configure; view
+    if command == 'bind-first'
+        state.first = view
+        state.first-root = root
+    else
+        state.active = view
+    return 'ok'
+
+function main;
+    state = shared ref (instance fixture-state;)
+    root-ready = function; root scene-node-3d
+        state.root = root
+    execute = function string; command string
+        try
+            return update; state, command
+        catch scene-error as error
+            return error.message
+    root-registered = register-spatial-ready; 'views-root', root-ready
+    dispatch-registered = register-editor-behavior; 'views-test', execute
+    if not (root-registered and dispatch-registered)
+        print; 'Could not register the scene view fixture'

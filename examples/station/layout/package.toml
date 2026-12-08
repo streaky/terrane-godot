@@ -7,3 +7,6 @@ rust-toolchain = "pinned"
 
 [terrane-dependencies.streaky.godot-authoring]
 path = "../../../authoring"
+
+[consumer-tools]
+console = "consumer/package.toml"

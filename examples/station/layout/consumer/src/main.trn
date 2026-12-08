@@ -1,0 +1,20 @@
+namespace station-console-consumer
+
+from /core/build/consumer import consumer-error, emit-error, emit-source, error-origin, read-request, selected
+from /core/collections import list
+from /example/station-layout import replay-member, station-console, waypoint-member
+from /streaky/godot-authoring import generate-scene-view, scene-authoring-error
+
+function main;
+    try
+        request = read-request;
+        root = selected; request, 'callable'
+        try
+            members = list; (waypoint-member;), (replay-member;)
+            console = station-console;
+            source = generate-scene-view; 'generated/station-console', 'station-console-view', 'bind-station-console', members, console
+            emit-source; 'view', source
+        catch scene-authoring-error as error
+            emit-error; root, error.message
+    catch consumer-error as error
+        emit-error; (error-origin;), error.message
