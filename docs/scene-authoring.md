@@ -24,6 +24,8 @@ At runtime pass the identity of the actual root instance to the generated binder
 
 `bind-view-button` and `bind-view-spatial` in `/streaky/godot` are public so generated Terrane modules can import them. They are generator support, not a second recommended lookup API: call your named view binder in gameplay, or use the path-based operations for nodes chosen at runtime.
 
+From a `scene-node-3d` handle, use `root.child; 'Rig/Wheel'` to look up a `Node3D`, or `root.child-node-2d; 'Overlay/Marker'` to look up a `Node2D`. Both accept subclasses and take relative paths made of child names separated by `/`, without parent traversal, unique-name shortcuts, or property subpaths. They return `none` for missing or queued descendants and throw `scene-error` for invalid paths, live nodes of the wrong class, or an unusable root. These lookups must run on the scene thread.
+
 The identity belongs to the target, not its original parent. Moving a still-live target does not invalidate it, and putting a new node at its old path does not redirect it. A queued or freed target is not usable.
 
 Button members support focus, visibility and connecting a pressed callback. A spatial member **is the existing `scene-node-3d`**, not a second set of generated Godot methods. Its pose operations use the library's existing projection on the bound node. Generation supplies knowledge of *which object* the game meant; it doesn't broaden the compiled Godot bindings or statically verify arbitrary editor edits.

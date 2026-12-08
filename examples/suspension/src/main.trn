@@ -3,7 +3,7 @@ namespace suspension
 from /core/collections import unordered-map
 from /example/suspension-model import suspension-force
 from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, scene-pose-3d, scene-vector-3d
-from /streaky/godot import bind-view-spatial, bind-view-ui-node, connect-raw-key, set-text, register-scene-ready, register-spatial-ready, register-spatial-physics
+from /streaky/godot import connect-raw-key, set-text, register-scene-ready, register-spatial-ready, register-spatial-physics
 from /streaky/godot import rigid-point-3d, cast-body-ray-3d, apply-body-force-3d, reset-rigid-body-3d, set-rigid-body-frozen-3d
 
 private function full-droop float64;
@@ -11,6 +11,18 @@ private function full-droop float64;
 
 private function platform-rise float64;
     return 0.75
+
+private function require-child scene-node-3d throws scene-error; parent scene-node-3d, path string
+    child = parent.child; path
+    if child != none
+        return child
+    throw instance scene-error; 'missing suspension node ' + path
+
+private function require-hud scene-node-2d throws scene-error; root scene-node-3d
+    hud = root.child-node-2d; 'HUD'
+    if hud != none
+        return hud
+    throw instance scene-error; 'missing suspension node HUD'
 
 private class wheel
     visual scene-node-3d
@@ -20,7 +32,7 @@ private class wheel
     contact bool = false
 
     function construct throws scene-error; chassis scene-node-3d, path string, x float64, z float64
-        this.visual = bind-view-spatial; (chassis.identity;), path
+        this.visual = require-child; chassis, path
         this.pose = this.visual.local-pose;
         this.mount = instance scene-vector-3d; x, -0.12, z
         this.travel = this.mount.y - this.pose.position.y
@@ -77,10 +89,9 @@ private class lab
     failed bool = false
 
     function construct throws scene-error; root scene-node-3d
-        id = root.identity;
-        chassis = bind-view-spatial; id, 'Chassis'
-        platform = bind-view-spatial; id, 'Platform'
-        this.hud = bind-view-ui-node; id, 'HUD'
+        chassis = require-child; root, 'Chassis'
+        platform = require-child; root, 'Platform'
+        this.hud = require-hud; root
         this.chassis = chassis
         this.platform = platform
         this.drop-pose = chassis.world-pose;

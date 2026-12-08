@@ -117,13 +117,6 @@ public function construct-node-2d scene-node-2d throws scene-error; parent scene
         outcome(construct(parent.id, &name))
     return instance scene-node-2d; (scene-value; move result)
 
-public function bind-view-ui-node scene-node-2d throws scene-error; root-id int64, path string
-    # Bind a checked Node2D descendant even when the owning scene is 3D.
-    result godot-scene-outcome of int64 = rust
-        use crate::scene_runtime::{bind_view_node, outcome};
-        outcome(bind_view_node(root_id, &path, "Node2D"))
-    return instance scene-node-2d; (scene-value; move result)
-
 # Move the native result into source values so Terrane can infer the
 # throwable ABI. Remove this carrier when inline Rust can return a typed
 # source-visible throwable result directly.

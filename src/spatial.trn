@@ -47,11 +47,18 @@ public class scene-node-3d
     public function child scene-node-3d|none throws scene-error; path string
         result godot-scene-outcome of (int64|none) = rust
             use crate::scene_runtime::outcome;
-            outcome(crate::spatial::child(self.id, &path))
+            outcome(crate::spatial::child::<godot::classes::Node3D>(self.id, &path))
         id = scene-value; move result
         if id != none
             return instance scene-node-3d; id
         return none
+
+    # Look up a Node2D using the same relative path rules as child.
+    public function child-node-2d scene-node-2d|none throws scene-error; path string
+        result godot-scene-outcome of (int64|none) = rust
+            use crate::scene_runtime::outcome;
+            outcome(crate::spatial::child::<godot::classes::Node2D>(self.id, &path))
+        return optional-scene-node; move result
 
     public function local-pose scene-pose-3d throws scene-error;
         result godot-scene-outcome of scene-pose-3d = rust

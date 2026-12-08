@@ -314,13 +314,17 @@ pub(crate) fn current_room() -> Result<Option<i64>, String> {
 }
 
 pub(crate) fn child(id: i64, path: &str) -> Result<Option<i64>, String> {
-    let node = resolve(id)?;
-    let Some(found) = find_descendant(&node, path)? else {
+    let owner = resolve(id)?;
+    child_of::<Node2D>(&owner, path)
+}
+
+pub(crate) fn child_of<T: GodotClass>(owner: &Node, path: &str) -> Result<Option<i64>, String> {
+    let Some(found) = find_descendant(owner, path)? else {
         return Ok(None);
     };
-    let found = found
-        .try_cast::<Node2D>()
-        .map_err(|_| format!("child '{path}' is not a Node2D"))?;
+    if !found.is_dynamic_class_of::<T>() {
+        return Err(format!("child '{path}' is not a {}", T::class_id()));
+    }
     Ok(Some(found.instance_id().to_i64()))
 }
 
