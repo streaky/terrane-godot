@@ -23,8 +23,40 @@ This is a map of public operations exercised by consumers, not a percentage of g
 - `godot_bridge`, `embedded_host` and `editor_behaviors`: stock extension entry, embedded engine ABI, class metadata, exported properties and callback dispatch. An editor-loadable class is not the same as starting game code in the editor.
 - `scene_runtime`, `scene_signals`, `spatial`: scene-thread checks, resource leases and detached-node custody, queued/stale ID checks, scoped borrows and reentrant signal dispatch. Pose/visibility operations already use projections where practical; these modules are not an alternative game object model.
 - `playable_physics`, `playable_ui`: engine virtual methods, input dispatch, native controls, timers, collision and overlap operations. Game-specific key choices, scoring and pause policy stay in Terrane.
-- `materials`, `animation`, `audio`, `viewport`, `navigation`: typed resource loading/duplication, clip completion, playback and engine calls unavailable in the minimal projected class set. A `try_call` used inside one of these modules is not public coverage of everything callable on that engine object.
+- `materials`, `animation`, `audio`, `viewport`, `navigation`: checked handles, resource ownership and engine calls outside the selected bindings. The bridges expose only their documented operations, not every method callable by name on those engine objects.
 - The separate [playtest package](../playtest/) bridges real engine frame notifications, input, scene inspection and viewport readback. Godot loads it alongside the game only for a test; it is not linked into the game. The shader-pixel and PCM probes still use GDScript for direct render/audio inspection.
+
+### Why the package uses minimal bindings
+
+The library and playtest pin `godot` 0.5.5 with `api-4-7` and `default-features = false`. The crate's default `__codegen-full` feature adds classes such as `AnimationPlayer`, `AudioStreamPlayer2D`, `ShaderMaterial`, `Area2D`, and `Control`. Their absence in this package is a build-cost choice, not a claim that Terrane cannot project those classes.
+
+To measure the choice, build the actual Signal Run extension with `terrane build .` in two disposable copies of `examples/round`, its rules package, and the Godot library. Keep their manifests, source, Rust modules, and dependency lockfiles; change only the Godot library's `default-features` setting. The comparison used Linux x86-64, Terrane `9500cff3`, the round package's pinned toolchain and debug profile, `CARGO_BUILD_JOBS=4`, the same populated Cargo registry, and fresh, separate `.trn` build and projection caches. The warm retry reused the completed minimal build without changing any inputs.
+
+| Binding set | Cached `godot-core` rustdoc JSON | Cold dependency projection | Cold extension build (total) | Warm unchanged build |
+| --- | ---: | ---: | ---: | ---: |
+| Minimal | 27.7 MiB | 48.75 s | 64.52 s (14.86 s compiling the native artifact) | 0.09 s |
+| Full | 165.5 MiB | Still reconciling projected owners and dependencies at 150 s; rustdoc generation had finished | Stopped at the 150 s timeout before native compilation | Not measured |
+
+The JSON sizes compare the same cached rustdoc input to projection, not the final extension or total cache size. Full codegen made that input about six times larger. The test-only playtest extension was not built in this comparison.
+
+Keep minimal bindings for now: full codegen spent longer in projection alone than the minimal extension took end to end. This is a bounded build-cost result, not a compilation error, a warm-cache comparison, or evidence that full bindings are unprojectable. Terrane's separate full-codegen survey covers generated API discovery, not the cost or method coverage of this game extension. Revisit the feature choice when the same cold build completes within a comparable budget, or when a narrower generated set exposes the needed methods at similar cost. Prove a typed call in a real consumer before replacing its dynamic dispatch.
+
+### When to remove the remaining adapters
+
+Remove the typed-call and lifecycle parts independently. Adding an engine class to the generated set makes typed calls possible to investigate; it does not supply safe instance lookup, host virtuals, or receiver-linked callbacks.
+
+See the native boundaries for [extension registration](physics-behaviors.md), [embedding](embedded-host.md), [scene instances](scene-instances.md), [scene signals](scene-signals.md), [spatial operations](spatial.md), and [editor behaviors](editor-behaviors.md). The four [inline signal calls](../src/signals.trn) each state which operation must become expressible before its adapter can go.
+
+| Bridge | Remove the native code when |
+| --- | --- |
+| `animation` | Terrane can resolve a live `AnimationPlayer` from the owner, control playback through projected methods, and keep a receiver-linked finish observer. The scanner must still report exactly one deferred outcome for completion, replacement or stop, and none after teardown. |
+| `audio` | Terrane can resolve and revalidate the player, load and downcast an `AudioStream` with the same failure distinctions, and assign and start it through typed calls. A failed load must leave the old stream in place; a successful dispatch must leave playback ownership with Godot. |
+| `materials` | Terrane can load and cast resources, revalidate the node for assignment, and shallow-duplicate a `ShaderMaterial` to write a float parameter. The external materials fixture must still distinguish missing from wrong-type resources without changing assignments on failure, and the private write must not affect the other sprite. |
+| `navigation` | Terrane can resolve a live owner's `World3D`, query the typed `NavigationServer3D` with the map RID, and read packed points without an extra bulk copy. Preserve `waiting-for-map` versus `no-route`, and use the Station probe to check that a partial endpoint is not reported as arrival. |
+| `viewport` | Terrane can resolve the mesh and `SubViewport`, obtain the live viewport texture, shallow-copy a typed surface material, and install the albedo texture on that surface alone. The monitor probe must still see the live feed on the receiving surface without changing its shared material or mesh. |
+| `playable_physics` | Terrane can declare per-instance fixed-step and input hooks with scene-thread delivery and teardown, and project the mapped input, body motion, collider and overlap calls on checked handles. Signal Run must still block on the wall, detect the pickup overlap, and not start movement from a consumed GUI event. |
+| `playable_ui` | Terrane can declare the ready and ordered input virtuals, resolve the controls, bind receiver-linked button and timer signals, and call the typed focus, timer, and scene APIs. The round playtest must still show that focus confirmation reaches the button but not gameplay, and callbacks from the old scene must not survive its destruction. |
+| `playtest_bridge` | A Terrane test extension can declare its own entrypoint, attach process/physics/post-draw callbacks with teardown, and project real key injection, checked observations and viewport readback. The separate driver must still advance while the game is paused, play an unchanged round, and capture only a rendered frame. |
 
 ## Suggested next work, in order
 
