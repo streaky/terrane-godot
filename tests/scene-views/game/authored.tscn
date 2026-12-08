@@ -8,5 +8,5 @@ ready_key = &"views-root"
 [node name="Play" type="CheckButton" parent="Menu"]
 text = "Launch from the editor"
 
-[node name="Pivot" type="Marker3D" parent="."]
+[node name="Pivot{{x}}\\y" type="Marker3D" parent="."]
 position = Vector3(4, 0, 2)

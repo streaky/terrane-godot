@@ -15,7 +15,7 @@ function main;
     root = scene-root-ref;
     menu = root.child; 'Menu'
     play = instance scene-view-member; 'play', (menu.child; 'Play'), scene-view-node-kind::button
-    pivot = instance scene-view-member; 'pivot', (root.child; 'Pivot'), scene-view-node-kind::node-3d
+    pivot = instance scene-view-member; 'pivot', (root.child; 'Pivot{{x}}\\y'), scene-view-node-kind::node-3d
     output = (stdout;).text; utf8
     emit = function; fragment string
         result = output.write-all; fragment

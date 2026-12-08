@@ -16,6 +16,10 @@ Control and timer paths are relative descendant names, for example `Menu/Continu
 - `connect-button-pressed; owner, path, callback` connects a no-argument callback to the real `BaseButton.pressed` signal. A focused, enabled button receives its normal Godot `ui_accept` keyboard or joypad-button event before the library stops that event from reaching unhandled gameplay input. Joypad axes bypass the shortcut stage, so do not bind the same axis to both confirmation and gameplay if you need that guarantee. Other keys and programmatic signal emissions are not consumed by the connection. `focus-control` and `release-control-focus` invoke Godot focus methods on a `Control`. Configure focusability in the saved scene; a successful method call does not make an ineligible control focusable.
 - `set-control-visible; owner, path, visible` changes a control's visibility. `set-text; owner, path, text` updates a control that exposes `set_text`, such as `Label` or `Button`.
 
+A [named scene view](scene-authoring.md#named-scene-views) exposes `scene-button` for a `Button` or one of its subclasses. For a `TextureButton` or `LinkButton`, use `connect-button-pressed` instead: those are `BaseButton` nodes, not `Button` nodes. `scene-button.connect-pressed` uses the same `pressed` signal and the same `ui_accept` handling as the path-based connection, including the joypad-axis caveat. It follows the bound button's identity, not its original path.
+
+`scene-button.focus` throws `scene-error` if the button does not take focus. A detached, hidden, or non-focusable button is not eligible. Reparenting a live button does not require rebinding it: after attaching it to a visible, focusable location, use the same handle. `scene-button.set-visible` changes visibility without changing identity.
+
 ## Pause, timers, and scene changes
 
 - `set-paused; owner, paused` sets the owner's `SceneTree` pause state. Author process modes on the nodes that should keep processing when paused or stop independently of their parent. Signals themselves are not disabled by pausing.
@@ -23,7 +27,7 @@ Control and timer paths are relative descendant names, for example `Menu/Continu
 - `start-timer; owner, path` starts or restarts a descendant `Timer` using its configured wait time. Use a scene-owned one-shot timer to end a temporary effect without leaving a callback running after the scene changes.
 - `change-scene-to-file; owner, path` requests Godot's scene change to a project resource path such as `res://next.tscn`. A successful request removes the old scene from the tree before Godot installs the new one at the end of the frame; do not use the old scene for more work after requesting the change. Pause is a property of the tree, not the outgoing scene; the game decides whether to clear it.
 
-These operations return `false` if the owner or target is unavailable, the target has the wrong type, or the engine rejects the requested operation. Each successful connection adds one callback. The button and timer callbacks are synchronous; detaching the owning node suspends delivery and destroying either the owner or emitter removes the connection. Destroying an input owner releases the listener and its captures. A scene change does not carry these subscriptions or Timer nodes into the next scene; store data that needs to survive in consumer-owned state.
+The path-based operations return `false` if the owner or target is unavailable, the target has the wrong type, or the engine rejects the requested operation. Each successful connection adds one callback. The button and timer callbacks are synchronous; detaching the owning node suspends delivery and destroying either the owner or emitter removes the connection. Destroying an input owner releases the listener and its captures. A scene change does not carry these subscriptions or Timer nodes into the next scene; store data that needs to survive in consumer-owned state.
 
 ## Native boundary
 

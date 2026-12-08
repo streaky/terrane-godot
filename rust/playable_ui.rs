@@ -160,9 +160,31 @@ fn resolve_view_button(id: i64) -> Result<Gd<CanvasItem>, String> {
 }
 
 pub(crate) fn focus_view_button(id: i64) -> Result<(), String> {
-    resolve_view_button(id)?
+    // Control.FocusMode.FOCUS_NONE (omitted by minimal gdext).
+    const FOCUS_NONE: i64 = 0;
+
+    let mut button = resolve_view_button(id)?;
+    let focus_error = |detail: &str| format!("could not focus Button {id}: {detail}");
+    if !button.is_inside_tree() {
+        return Err(focus_error("not inside the scene tree"));
+    }
+    if !button.is_visible_in_tree() {
+        return Err(focus_error("not visible in the scene tree"));
+    }
+    let mode = button
+        .try_call("get_focus_mode_with_override", &[])
+        .map_err(|error| format!("could not read focus mode for Button {id}: {error}"))?
+        .try_to::<i64>()
+        .map_err(|error| format!("could not read focus mode for Button {id}: {error}"))?;
+    if mode == FOCUS_NONE {
+        return Err(focus_error("focus mode is None"));
+    }
+    button
         .try_call("grab_focus", &[])
         .map_err(|error| format!("could not focus Button {id}: {error}"))?;
+    if !button.is_instance_valid() || control_flag(&mut button, "has_focus") != Some(true) {
+        return Err(focus_error("focus was not taken"));
+    }
     Ok(())
 }
 
