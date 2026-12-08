@@ -30,7 +30,7 @@ private function cylinder; writer ref godot-text-writer, id string, material str
 
 private function mesh-resources; writer ref godot-text-writer
     paint; writer, 'Steppe', (color; 0.36, 0.32, 0.23)
-    paint; writer, 'Salt', (color; 0.62, 0.57, 0.46)
+    paint; writer, 'Salt', (color; 0.35, 0.32, 0.26)
     paint; writer, 'Basalt', (color; 0.17, 0.225, 0.245)
     paint; writer, 'Copper', (color; 0.74, 0.29, 0.115)
     paint; writer, 'Brass', (color; 0.98, 0.72, 0.33)

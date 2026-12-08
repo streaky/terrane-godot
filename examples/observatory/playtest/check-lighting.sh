@@ -23,7 +23,7 @@ awk -v ns="$(patch noon "$shadow")" -v nd="$(patch noon "$deck")" \
     -v es="$(patch evening "$shadow")" -v ed="$(patch evening "$deck")" \
     -v md="$(patch midnight "$deck")" -v ny="$(patch noon "$sky")" -v my="$(patch midnight "$sky")" '
 BEGIN {
-    if (!(ns > nd * 0.85 && es < ed * 0.7 && md < nd * 0.35 && my < ny * 0.35)) {
+    if (!(nd < 0.94 && ns < 0.94 && ns > nd * 0.85 && es < ed * 0.7 && md < nd * 0.35 && my < ny * 0.35)) {
         printf "Unexpected lighting: noon strip/deck %.3f/%.3f, evening %.3f/%.3f; midnight deck %.3f; noon/midnight sky %.3f/%.3f\n", ns, nd, es, ed, md, ny, my > "/dev/stderr"
         exit 1
     }
@@ -31,5 +31,5 @@ BEGIN {
         printf "Expected a bright lunar disk and a cool cast shadow: disk/sky %.3f/%.3f, shadow/deck %.3f/%.3f, red/blue %.3f/%.3f\n", disc, lunarSky, ls, ld, red, blue > "/dev/stderr"
         exit 1
     }
-    print "Rendered terrace: evening shadow crosses the deck; both sky and unshadowed ground darken at night."
+    print "Rendered terrace: unclipped noon deck, long evening shadow, darker midnight sky and ground, and a visible lunar disk casting a cool shadow."
 }'
