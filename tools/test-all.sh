@@ -18,6 +18,7 @@ expect() {
 run terrane test authoring
 run bash tests/scene-views/test.sh
 run terrane test examples/round/rules
+run terrane test examples/suspension/model
 run python3 tests/motion/tests/generation.py
 run python3 tests/shared-theme/test.py
 # Use fresh stages: never replace a developer's existing hand-authored scene.
@@ -53,4 +54,6 @@ run python3 tests/game-authoring/test.py station "$station"
 run examples/station/playtest/test.sh "$station"
 expect 'both handoffs' godot --headless --fixed-fps 60 --path "$station" --script res://tests/model.gd
 expect 'without false arrival' godot --headless --fixed-fps 60 --path "$station" --script res://tests/navigation.gd
+rig=$(run examples/suspension/build.sh)
+run examples/suspension/playtest/test.sh "$rig"
 printf '\nHeadless checks passed. Skipped (display required): playthrough captures and movies, shader pixel comparisons, station camera pixels, and the visible editor capture.\n'

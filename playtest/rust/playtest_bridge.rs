@@ -7,13 +7,13 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use godot::classes::{ClassDb, Engine, Input, InputEvent, Node, Node2D, Object, Os, RenderingServer, SceneTree, Time};
+use godot::classes::{ClassDb, Engine, Input, InputEvent, Node, Node2D, Node3D, Object, Os, RenderingServer, SceneTree, Time};
 use godot::global::{Error, Key};
 use godot::init::is_editor_hint;
 use godot::obj::EngineEnum;
 use godot::prelude::*;
 
-use crate::{PlaytestOutcome, PlaytestPosition};
+use crate::{PlaytestOutcome, PlaytestPose3d, PlaytestPosition, PlaytestVector3d};
 
 pub(crate) const PROCESS: i64 = 0;
 pub(crate) const PHYSICS: i64 = 1;
@@ -231,6 +231,20 @@ fn position_value(vector: Vector2) -> PlaytestPosition {
 
 pub(crate) fn position(id: i64) -> Result<PlaytestPosition, String> {
     Ok(position_value(lookup::<Node2D>(id)?.get_global_position()))
+}
+
+fn vector_3d(vector: Vector3) -> PlaytestVector3d {
+    PlaytestVector3d { x: f64::from(vector.x), y: f64::from(vector.y), z: f64::from(vector.z) }
+}
+
+pub(crate) fn pose_3d(id: i64) -> Result<PlaytestPose3d, String> {
+    let transform = lookup::<Node3D>(id)?.get_global_transform();
+    Ok(PlaytestPose3d::terrane_construct(
+        vector_3d(transform.origin),
+        vector_3d(transform.basis.col_a()),
+        vector_3d(transform.basis.col_b()),
+        vector_3d(transform.basis.col_c()),
+    ))
 }
 
 pub(crate) fn camera_center(id: i64) -> Result<PlaytestPosition, String> {

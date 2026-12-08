@@ -4,11 +4,11 @@
 
 > **Early implementation · Linux x86-64.** Use stock Godot to run a Terrane behavior as an extension, or run the engine inside a Terrane executable using a matching Godot shared library. The broader API below is still a design goal.
 
-## Two games, from build to playtest
+## Playable examples
 
-Start with [Signal Run (2D)](#play-signal-run-in-2d) for a complete pickup-and-delivery round, or [Survey Station (3D)](#dispatch-a-survey-in-3d) for navigation, model handoffs and a live camera feed. They are independent Terrane games using the same public library. The [coverage guide](docs/coverage.md) maps capabilities across the pair; neither game needs to demonstrate everything.
+Start with [Signal Run (2D)](#play-signal-run-in-2d) for a pickup-and-delivery round, [Survey Station (3D)](#dispatch-a-survey-in-3d) for navigation and model handoffs, or the [Suspension Playground](#drop-a-four-point-suspension-rig) for a Terrane physics model driving a rigid body. The [coverage guide](docs/coverage.md) maps their capabilities.
 
-Both games build every `.tscn`, `.tres`, `project.godot`, and `.gdextension` they use from [Terrane source](docs/scene-authoring.md). The stages are disposable: edit the generators, not the generated files. Static versions live in the regression fixtures, not in the example projects. This is an example policy, not a requirement for games using the library.
+The examples build every `.tscn`, `.tres`, `project.godot`, and `.gdextension` they use from [Terrane source](docs/scene-authoring.md). The stages are disposable: edit the generators, not the generated files. Static versions live in regression fixtures, not in the example projects. This is an example policy, not a requirement for games using the library.
 
 ## Play Signal Run in 2D
 
@@ -61,9 +61,18 @@ Run `examples/station/playtest/test.sh "$station"` for a keyboard-driven test of
 
 Run `godot --headless --path "$station" --fixed-fps 60 --script res://tests/model.gd` for the transform checks, or substitute `navigation.gd` for the route checks. `godot --path "$station" --fixed-fps 60 --script res://tests/monitor.gd` needs a real rendering display: it blanks the second camera and compares pixels on the monitor and on its unchanged bezel.
 
+## Drop a four-point suspension rig
+
+```sh
+rig=$(examples/suspension/build.sh)
+godot --path "$rig"
+```
+
+Press **Space** to drop the chassis or reset it to the release position, **Right** to raise or lower the platform, and **Left** to switch damping on or off. Watch which side contacts first, then compare how long the chassis rocks after landing. The [suspension model](examples/suspension/model/src/suspension.trn) computes the four support forces; Godot integrates the resulting motion. See [how the playground works](docs/suspension.md) for the physics boundary and both kinds of Terrane tests.
+
 ## Run the regression checks
 
-`tools/test-all.sh` runs both games and the narrower regression fixtures under `tests/`. Have stock Godot on `PATH` and the [pinned embedded runtime](docs/embedded-host.md) built first (`tools/build-libgodot.sh`); use `GODOT_LIBRARY` to select its location. The runner reports display-only checks separately.
+`tools/test-all.sh` runs the examples and the narrower regression fixtures under `tests/`. Have stock Godot on `PATH` and the [pinned embedded runtime](docs/embedded-host.md) built first (`tools/build-libgodot.sh`); use `GODOT_LIBRARY` to select its location. The runner reports display-only checks separately.
 
 Use the fixtures when investigating a specific engine contract: [physics ordering](docs/physics-behaviors.md), [editor save and reopen](docs/editor-behaviors.md), [scene identity](docs/scene-instances.md), [signal lifetime](docs/scene-signals.md), or [generated versus static resources](docs/resource-authoring.md). They are not additional games to build or ship.
 

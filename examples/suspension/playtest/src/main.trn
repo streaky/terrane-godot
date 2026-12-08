@@ -1,0 +1,188 @@
+namespace suspension-playtest
+
+from /core/errors import throwable
+from /streaky/godot-playtest import playtest-error, playtest-pose-3d, playtest-timeline, on-frame, current-scene, node, pose-3d
+from /streaky/godot-playtest import key-left, key-right, key-space, quit, user-args, fail, physics-frame
+
+private class rig-observations
+    chassis int64 = 0
+    platform int64 = 0
+    spawn-height float64 = 0.0
+    first-fall-height float64 = 0.0
+    low-platform float64 = 0.0
+    low-chassis float64 = 0.0
+    high-platform float64 = 0.0
+
+private class motion-window
+    ticks int64 = 0
+    min-height float64 = 0.0
+    max-height float64 = 0.0
+    min-roll float64 = 0.0
+    max-roll float64 = 0.0
+
+    mutable function sample bool; pose playtest-pose-3d, duration int64
+        height = pose.origin.y
+        # World vertical component of the chassis's local right axis: negative
+        # when the +X (platform) side is lower than the -X (fixed-pad) side.
+        roll = pose.basis-x.y
+        if this.ticks == 0 or height < this.min-height
+            this.min-height = height
+        if this.ticks == 0 or height > this.max-height
+            this.max-height = height
+        if this.ticks == 0 or roll < this.min-roll
+            this.min-roll = roll
+        if this.ticks == 0 or roll > this.max-roll
+            this.max-roll = roll
+        this.ticks = this.ticks + 1
+        return this.ticks == duration
+
+private function require throws playtest-error; condition bool, explanation string
+    if not condition
+        throw instance playtest-error; explanation
+
+private function observe-rig throws playtest-error; rig shared ref rig-observations
+    scene = current-scene;
+    rig.chassis = node; scene, 'Chassis'
+    rig.platform = node; scene, 'Platform'
+    chassis = pose-3d; rig.chassis
+    rig.spawn-height = chassis.origin.y
+    rig.low-platform = (pose-3d; rig.platform).origin.y
+    require; rig.spawn-height - rig.low-platform > 2.0, 'The held chassis did not start clear of the supports'
+    require; chassis.basis-x.y > -0.02 and chassis.basis-x.y < 0.02, 'The held chassis did not start level'
+
+private function measure-fall; plan mutable ref playtest-timeline, rig shared ref rig-observations
+    first = function;
+        rig.first-fall-height = (pose-3d; rig.chassis).origin.y
+        drop = rig.spawn-height - rig.first-fall-height
+        require; drop > 0.06 and drop < 0.20, "The released chassis did not begin falling freely (drop: {drop})"
+    second = function;
+        pose = pose-3d; rig.chassis
+        first-drop = rig.spawn-height - rig.first-fall-height
+        second-drop = rig.first-fall-height - pose.origin.y
+        require; second-drop > first-drop * 2.0 and second-drop < 0.46, "The airborne chassis did not accelerate under gravity (drops: {first-drop}, {second-drop})"
+        require; pose.origin.y - rig.low-platform > 1.65, 'The second free-fall sample was too close to the supports'
+        require; pose.basis-x.y > -0.02 and pose.basis-x.y < 0.02, 'The chassis rolled before reaching either support'
+    # 60 fixed ticks/s. The tap accounts for the first four ticks.
+    plan.tap; (key-space;)
+    plan.physics; 5
+    plan.action; first
+    plan.physics; 9
+    plan.action; second
+
+private function measure-motion; plan mutable ref playtest-timeline, rig shared ref rig-observations, window shared ref motion-window
+    duration int64 = 72
+    sample = function bool;
+        return window.sample; (pose-3d; rig.chassis), duration
+    plan.until; (physics-frame;), duration, sample, 'Could not complete the chassis motion window'
+
+private function test-platform; plan mutable ref playtest-timeline, rig shared ref rig-observations, capture-dir string
+    rising = function;
+        lift = (pose-3d; rig.platform).origin.y - rig.low-platform
+        require; lift > 0.14 and lift < 0.53, "Right did not move the platform smoothly upward (travel: {lift})"
+    high = function;
+        rig.high-platform = (pose-3d; rig.platform).origin.y
+        require; rig.high-platform - rig.low-platform > 0.62, 'The platform did not reach its raised position'
+    high-settled = function;
+        drift = (pose-3d; rig.platform).origin.y - rig.high-platform
+        require; drift > -0.004 and drift < 0.004, 'The platform did not stop at the top'
+        chassis = pose-3d; rig.chassis
+        require; chassis.origin.y > rig.low-chassis + 0.16 and chassis.basis-x.y > 0.10, 'The raised platform did not lift and roll the live chassis toward the fixed pad'
+    lowering = function;
+        travel = rig.high-platform - (pose-3d; rig.platform).origin.y
+        require; travel > 0.14 and travel < 0.53, "Right did not move the raised platform smoothly downward (travel: {travel})"
+    low-settled = function;
+        drift = (pose-3d; rig.platform).origin.y - rig.low-platform
+        require; drift > -0.004 and drift < 0.004, 'The platform did not return to its lower endpoint'
+        chassis = pose-3d; rig.chassis
+        offset = chassis.origin.y - rig.low-chassis
+        require; offset > -0.08 and offset < 0.08 and chassis.basis-x.y < -0.07, 'The chassis did not follow the lowering platform back to its original stance'
+    plan.tap; (key-right;)
+    plan.physics; 24
+    plan.action; rising
+    plan.physics; 54
+    plan.action; high
+    plan.physics; 60
+    plan.action; high-settled
+    plan.screenshot; capture-dir, 'platform-raised'
+    plan.tap; (key-right;)
+    plan.physics; 24
+    plan.action; lowering
+    plan.physics; 114
+    plan.action; low-settled
+    plan.physics; 20
+    plan.action; low-settled
+
+private function plan-playground playtest-timeline; capture-dir string
+    plan = instance playtest-timeline;
+    rig = shared ref (instance rig-observations;)
+    damped = shared ref (instance motion-window;)
+    undamped = shared ref (instance motion-window;)
+    observe = function;
+        observe-rig; rig
+    landing = shared ref (instance motion-window;)
+    landing-sample = function bool;
+        return landing.sample; (pose-3d; rig.chassis), 45
+    landing-roll = function;
+        require; landing.min-roll < -0.08, "Expected a negative roll at the higher fixed pad; observed roll range {landing.min-roll} to {landing.max-roll}, height {landing.min-height} to {landing.max-height}"
+    settled = function;
+        rig.low-chassis = (pose-3d; rig.chassis).origin.y
+        height-travel = damped.max-height - damped.min-height
+        roll-travel = damped.max-roll - damped.min-roll
+        require; height-travel < 0.045 and roll-travel < 0.065, "The damped suspension kept oscillating (vertical travel: {height-travel}; roll travel: {roll-travel})"
+    held = function;
+        pose = pose-3d; rig.chassis
+        offset = pose.origin.y - rig.spawn-height
+        require; offset > -0.02 and offset < 0.02, 'Space did not reset and hold the chassis at its release height'
+        require; pose.basis-x.y > -0.02 and pose.basis-x.y < 0.02, 'Space did not reset the chassis roll'
+    compare = function;
+        damped-travel = damped.max-height - damped.min-height
+        undamped-travel = undamped.max-height - undamped.min-height
+        require; undamped-travel > damped-travel + 0.045, "Disabling damping did not produce a larger sustained bounce (damped travel: {damped-travel}; undamped: {undamped-travel})"
+    finish = function;
+        print; 'Suspension playground playtest passed.'
+        quit; 0
+
+    plan.scene; 'res://playground.tscn'
+    plan.physics; 12
+    plan.action; observe
+    plan.screenshot; capture-dir, 'ready-to-drop'
+    measure-fall; plan, rig
+    plan.until; (physics-frame;), 45, landing-sample, 'The landing observation did not complete'
+    plan.action; landing-roll
+    # Reset before the comparison so both measured drops start from the same
+    # pose and use the same fixed-tick window, independent of landing time.
+    plan.tap; (key-space;)
+    plan.physics; 8
+    plan.action; held
+    plan.tap; (key-space;)
+    plan.physics; 76
+    measure-motion; plan, rig, damped
+    plan.action; settled
+    plan.screenshot; capture-dir, 'damped-on-low-pad'
+    test-platform; plan, rig, capture-dir
+    plan.tap; (key-space;)
+    plan.physics; 8
+    plan.action; held
+    plan.tap; (key-left;)
+    plan.action; held
+    plan.tap; (key-space;)
+    plan.physics; 76
+    measure-motion; plan, rig, undamped
+    plan.action; compare
+    plan.action; finish
+    return move plan
+
+private function run-playground; timeline shared ref playtest-timeline
+    tick = function; frame int64
+        try
+            timeline.advance; frame
+        catch throwable as error
+            fail; (error.render;)
+    on-frame; tick
+
+function main;
+    args = user-args;
+    if args.length != 2
+        fail; 'Suspension playtest requires a descriptor and an output directory (empty for headless)'
+        return
+    run-playground; (shared ref (plan-playground; args[1]))
