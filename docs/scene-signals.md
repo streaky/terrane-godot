@@ -16,9 +16,9 @@ A `signal-subscription` is a non-owning connection identifier. Copying or droppi
 From the package root, set `GODOT_LIBRARY` to the built shared library and run:
 
 ```sh
-./examples/room/build.sh
-probe=$(terrane build examples/room/tests/signals)
-"$probe" "$GODOT_LIBRARY" examples/room/.trn/game
+./tests/room/build.sh
+probe=$(terrane build tests/room/tests/signals)
+"$probe" "$GODOT_LIBRARY" tests/room/.trn/game
 ```
 
 The probe checks native Godot emission, nested delivery, disconnection inside a callback, and cleanup when a receiver is destroyed.

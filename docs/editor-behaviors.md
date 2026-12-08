@@ -21,14 +21,14 @@ function main;
 
 Choose a key unique to your game. Check the return value when composing registrations: `false` means the key was empty, contained a NUL character, was already registered, or the call was not on the active scene thread. A duplicate keeps the first callback. Register before the scene runs. An [embedded host](embedded-host.md) can register from its setup callback instead.
 
-To try this with the [Signal Panel example](../examples/panel/), run from the package root:
+To try this with the [Signal Panel editor fixture](../tests/panel/), run from the package root:
 
 ```sh
-project=$(examples/panel/build.sh)
+project=$(tests/panel/build.sh)
 godot --editor --path "$project"
 ```
 
-The script builds the Terrane dynamic library and installs it in the example's editable project. In your own project, use a [`.gdextension` descriptor](../examples/panel/game/panel.gdextension) with the entry symbol `terrane_godot_init` and the path to your library. Close the editor before replacing the extension, then reopen the project. The editor shows the class and its properties without running your Terrane `main` or calling the game callback.
+The script builds the Terrane dynamic library and installs it in the example's editable project. In your own project, use a [`.gdextension` descriptor](../tests/panel/game/panel.gdextension) with the entry symbol `terrane_godot_init` and the path to your library. Close the editor before replacing the extension, then reopen the project. The editor shows the class and its properties without running your Terrane `main` or calling the game callback.
 
 ## Place and connect two instances
 

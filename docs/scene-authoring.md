@@ -1,13 +1,15 @@
 # Author scenes, project settings, extensions and resources in Terrane
 
-Motion builds its `.tscn`, `project.godot`, and (for stock Godot) `.gdextension` from [ordinary Terrane code](../examples/motion/generator/src/main.trn). No running Godot session is needed. Its [motion rule](../examples/motion/rules/src/motion.trn) is an ordinary public function: it takes a `physics-position-2d` and a delta in seconds (`float64`), and returns the new local `physics-position-2d`.
+The public games generate their Godot text artifacts from ordinary Terrane code. See [Signal Run's generator](../examples/round/generator/src/) for a 2D game with controls, shader materials, animations and sound buses; see [Survey Station's generator](../examples/station/configure/src/) for a 3D world, camera feed and navigation geometry. Their builds read no static versions of those files. The [comparison fixtures](../tests/game-authoring/) load the generated and independently authored files with Godot.
 
-## Build and inspect the example
+Use the higher-level scene, Theme, project and descriptor builders when they express what you need. For other scene and resource types, `godot-text-writer` emits sections, nodes, instance and signal connections, and structured property values. This keeps scene construction in Terrane functions without embedding a `.tscn` or `.tres` document in a string. Godot still validates engine class and property semantics when it loads the file.
+
+## Inspect the focused Motion fixture
 
 From the package root:
 
 ```sh
-project=$(examples/motion/build.sh)
+project=$(tests/motion/build.sh)
 cat "$project/motion.tscn"
 godot --headless --path "$project" --script res://tests/motion.gd
 ```
@@ -16,11 +18,11 @@ The [embedded host build](embedded-host.md#build-and-run-the-motion-host) uses t
 
 Each artifact is independently optional. Pass `--authored` for the editor-authored Motion scene, `--authored-project` for `game/project.godot`, or `--authored-extension` for `game/motion.gdextension` (stock build only). Combine flags as needed. The build writes to the staging directory, not the source assets. It refuses to replace edited or unfamiliar staged files with different bytes; use a fresh stage or move the edited files aside. Matching files need no write and do not become generator-owned simply by matching.
 
-For scene bytes alone, run `terrane run examples/motion/generator`. Pass `-- project` or `-- extension` to emit the corresponding file instead. Stdout is the artifact; compiling the declaration consumer separately writes registration source under `.trn/generated/physics/registration.trn`.
+For scene bytes alone, run `terrane run tests/motion/generator`. Pass `-- project` or `-- extension` to emit the corresponding file instead. Stdout is the artifact; compiling the declaration consumer separately writes registration source under `.trn/generated/physics/registration.trn`.
 
 ## Share references across files
 
-A `project-file-ref` names a file by its logical `res://` path, regardless of whether it came from the editor or a generator. Motion gives the same reference to the [project settings](../examples/motion/generator/src/settings.trn) and to the build script that stages the main scene. Likewise, the [extension descriptor](../examples/motion/generator/src/extension.trn) and the binary installer use one library reference. A different main-scene filename or library location therefore does not require synchronized edits to the generated files. Static files retain their own references.
+A `project-file-ref` names a file by its logical `res://` path, regardless of whether it came from the editor or a generator. Motion gives the same reference to the [project settings](../tests/motion/generator/src/settings.trn) and to the build script that stages the main scene. Likewise, the [extension descriptor](../tests/motion/generator/src/extension.trn) and the binary installer use one library reference. A different main-scene filename or library location therefore does not require synchronized edits to the generated files. Static files retain their own references.
 
 Use `write-project-settings` for the title, main scene, feature tags, window, physics and rendering settings. Use `write-extension-descriptor` for the entry symbol, minimum version and ordered feature-tag-to-library mappings. Both accept a caller-provided text sink; neither opens files nor requires ownership of the rest of the project. For settings outside these models, continue using an authored file. See [resource authoring](resource-authoring.md) for `.tres` and shared theme references.
 
@@ -44,4 +46,4 @@ List the root first with no parent. Use `.` for root children and `/`-separated 
 
 The writer preserves small nonzero components with exponent notation. The loaded positions, colors, and vertices are still subject to Godot's component precision and range.
 
-The two steps solve different problems: declaration metadata supplies the function identity while the ordinary Terrane type checker validates the callback; the typed writer expresses scene geometry as executable Terrane rather than encoding positions and vertices into annotations. Run `python3 examples/motion/tests/generation.py` to check reproducible output, rejection of incompatible callbacks, and recovery after interrupted staging. This test also starts Godot headlessly to check that position, color, and polygon components survive loading at Godot's component precision, including values outside the signed 64-bit integer range and tiny nonzero values of both signs.
+The two steps solve different problems: declaration metadata supplies the function identity while the ordinary Terrane type checker validates the callback; the typed writer expresses scene geometry as executable Terrane rather than encoding positions and vertices into annotations. Run `python3 tests/motion/tests/generation.py` to check reproducible output, rejection of incompatible callbacks, and recovery after interrupted staging. This test also starts Godot headlessly to check that position, color, and polygon components survive loading at Godot's component precision, including values outside the signed 64-bit integer range and tiny nonzero values of both signs.
