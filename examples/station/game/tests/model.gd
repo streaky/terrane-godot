@@ -14,7 +14,9 @@ func _run() -> void:
 		return
 	var station := scene.instantiate() as Node3D
 	station.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
-	root.add_child(station)
+	var station_parent := Node3D.new()
+	root.add_child(station_parent)
+	station_parent.add_child(station)
 	if station.process_thread_group != Node.PROCESS_THREAD_GROUP_MAIN_THREAD:
 		station.free()
 		_fail("The spatial controller did not select the main thread")
@@ -44,6 +46,12 @@ func _run() -> void:
 	var phase := 0
 	var followed_carrier := false
 	var returned_world := Transform3D.IDENTITY
+	station.process_thread_group = Node.PROCESS_THREAD_GROUP_INHERIT
+	await physics_frame
+	station_parent.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
+	if station.process_thread_group != Node.PROCESS_THREAD_GROUP_MAIN_THREAD:
+		_fail("The spatial controller followed a later ancestor change onto a worker")
+		return
 	# Observe before each fixed callback: the preceding and current samples
 	# straddle exactly one Terrane tick, even if render frames are skipped.
 	for _tick in range(Engine.physics_ticks_per_second * 5):
@@ -64,6 +72,10 @@ func _run() -> void:
 		elif phase == 0 and parent == dock:
 			if not followed_carrier:
 				_fail("The drone moved to the dock before visibly following the carrier")
+				return
+			station_parent.process_thread_group = Node.PROCESS_THREAD_GROUP_INHERIT
+			if station.process_thread_group != Node.PROCESS_THREAD_GROUP_INHERIT:
+				_fail("The spatial controller did not rejoin its main-thread ancestor")
 				return
 			if not drone.global_transform.is_equal_approx(previous_world) or drone.basis.is_equal_approx(previous_local.basis):
 				_fail("Keep-world did not preserve the full world pose and change the local basis")

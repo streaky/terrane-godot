@@ -6,10 +6,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+use godot::classes::node::ProcessThreadGroup;
 use godot::classes::{Engine, Node, Node2D, PackedScene, SceneTree};
 use godot::prelude::*;
 
 use crate::GodotSceneOutcome;
+use crate::scene_signals::link_scene_lifecycle;
 
 #[derive(Default)]
 struct SceneState {
@@ -18,6 +20,7 @@ struct SceneState {
     detached: HashSet<i64>,
     packed: HashMap<i64, Gd<PackedScene>>,
     next_packed: i64,
+    controllers: HashMap<i64, ControllerGroup>,
 }
 
 thread_local! {
@@ -53,6 +56,132 @@ pub(crate) fn require_scene_thread() -> Result<(), String> {
 
 pub(crate) fn find<T: GodotClass>(id: i64) -> Option<Gd<T>> {
     Gd::<T>::try_from_instance_id(InstanceId::try_from_i64(id)?).ok()
+}
+
+const PROPERTY_LIST_CHANGED: &str = "property_list_changed";
+const TREE_EXITED: &str = "tree_exited";
+
+struct ControllerGroup {
+    class_name: &'static str,
+    // Only record settings that Terrane itself replaced.
+    overridden: Option<ProcessThreadGroup>,
+    watcher: Callable,
+    on_exit: Callable,
+    leaving: bool,
+    ancestors: Vec<i64>,
+}
+
+// Godot emits property_list_changed synchronously after moving a group. Listen
+// before the parent's ready callback, and repair later edits before the engine
+// can dispatch to a worker. A check inside the physics virtual would be too
+// late: godot-rust's notification/virtual trampolines already use Godot.
+pub(crate) fn keep_controller_on_scene_thread(id: i64, class_name: &'static str) {
+    let Some(mut node) = find::<Node>(id) else {
+        return;
+    };
+    // An earlier tree_exited listener can already have reattached this node.
+    let overridden = unwatch_controller_group(&mut node, id);
+    let watcher = link_scene_lifecycle(id, update_controller_group);
+    let on_exit = link_scene_lifecycle(id, restore_controller_group);
+    let mut ancestors = Vec::new();
+    let mut parent = node.get_parent();
+    while let Some(mut ancestor) = parent {
+        parent = ancestor.get_parent();
+        ancestor.connect(PROPERTY_LIST_CHANGED, &watcher);
+        ancestors.push(ancestor.instance_id().to_i64());
+    }
+    node.connect(PROPERTY_LIST_CHANGED, &watcher);
+    node.connect(TREE_EXITED, &on_exit);
+    STATE.with_borrow_mut(|state| {
+        state.as_mut().unwrap().controllers.insert(
+            id,
+            ControllerGroup { class_name, overridden, watcher, on_exit, leaving: false, ancestors },
+        );
+    });
+    update_controller_group(id);
+}
+
+pub(crate) fn controller_leaving_tree(id: i64) {
+    STATE.with_borrow_mut(|state| {
+        if let Some(controller) = state.as_mut().and_then(|state| state.controllers.get_mut(&id)) {
+            // node_removed observers can mutate ancestors after Godot has
+            // already taken the controller out of its current process group.
+            controller.leaving = true;
+        }
+    });
+}
+
+fn unwatch_controller_group(node: &mut Node, id: i64) -> Option<ProcessThreadGroup> {
+    let controller = STATE.with_borrow_mut(|state| state.as_mut().unwrap().controllers.remove(&id))?;
+    node.disconnect(PROPERTY_LIST_CHANGED, &controller.watcher);
+    node.disconnect(TREE_EXITED, &controller.on_exit);
+    for id in controller.ancestors {
+        if let Some(mut ancestor) = find::<Node>(id) {
+            ancestor.disconnect(PROPERTY_LIST_CHANGED, &controller.watcher);
+        }
+    }
+    controller.overridden
+}
+
+fn restore_controller_group(id: i64) {
+    // Godot has finished removing the old group, so cleanup can restore the
+    // authored setting without migrating a node that is halfway out of the tree.
+    if let Some(mut node) = find::<Node>(id)
+        && !node.is_inside_tree()
+        && let Some(original) = unwatch_controller_group(&mut node, id)
+        && node.get_process_thread_group() == ProcessThreadGroup::MAIN_THREAD
+    {
+        node.set_process_thread_group(original);
+    }
+}
+
+fn update_controller_group(id: i64) {
+    use ProcessThreadGroup as Group;
+
+    let Some(mut node) = find::<Node>(id).filter(|node| node.is_inside_tree()) else {
+        return;
+    };
+
+    let current = node.get_process_thread_group();
+    let Some((original, class_name)) = STATE.with_borrow(|state| {
+        let controller = state.as_ref()?.controllers.get(&id)?;
+        if controller.leaving {
+            return None;
+        }
+        let original = if current == Group::MAIN_THREAD {
+            controller.overridden.unwrap_or(current)
+        } else {
+            current
+        };
+        Some((original, controller.class_name))
+    }) else {
+        return;
+    };
+    let mut inherited = Group::INHERIT;
+    if original == Group::INHERIT {
+        let mut parent = node.get_parent();
+        while let Some(ancestor) = parent {
+            inherited = ancestor.get_process_thread_group();
+            if inherited != Group::INHERIT {
+                break;
+            }
+            parent = ancestor.get_parent();
+        }
+    }
+    let needs_override = original == Group::SUB_THREAD || inherited == Group::SUB_THREAD;
+    let target = if needs_override { Group::MAIN_THREAD } else { original };
+    // The setter will synchronously signal again (also to child controllers).
+    // Publish the override first and never hold the runtime borrow across it.
+    STATE.with_borrow_mut(|state| {
+        state.as_mut().unwrap().controllers.get_mut(&id).unwrap().overridden =
+            needs_override.then_some(original);
+    });
+    if current != target {
+        node.set_process_thread_group(target);
+        if needs_override {
+            godot_warn!("{class_name}: Sub Thread process group is unsupported; using Main Thread");
+        }
+    }
 }
 
 pub(crate) fn is_dying(node: &Node) -> bool {

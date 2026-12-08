@@ -59,7 +59,7 @@ project=$(examples/motion/build.sh)
 godot --headless --path "$project" --fixed-fps 30 --script res://tests/motion.gd
 ```
 
-The first command builds the consumer and stages the extension and scene under `examples/motion/.trn/game`. The second checks two moving nodes, removes one, and checks that the other continues moving. Neither command needs a display. To see the two markers move, run `godot --path "$project"` on a display.
+The first command builds the consumer and stages the extension and scene under `examples/motion/.trn/game`. The second checks two moving nodes, removes one, and checks that the other continues moving. It also checks physics priority and tree order against sibling nodes in main-thread groups. Neither command needs a display. To see the two markers move, run `godot --path "$project"` on a display.
 
 [Writing a physics behavior](docs/physics-behaviors.md) explains registration, scene binding, and what the callback receives.
 

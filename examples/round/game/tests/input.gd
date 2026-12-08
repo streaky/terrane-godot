@@ -52,11 +52,66 @@ func _modifier_sources() -> bool:
 	_dispatch(_key(KEY_SHIFT, true, KEY_LOCATION_RIGHT))
 	if not await _expect_motion(Vector2.RIGHT, "Both Shift keys should start movement"):
 		return false
+	_dispatch(_key(KEY_SHIFT, false))
+	if not await _expect_motion(Vector2.RIGHT, "An ambiguous Shift release should not stop movement"):
+		return false
 	_dispatch(_key(KEY_SHIFT, false, KEY_LOCATION_LEFT))
 	if not await _expect_motion(Vector2.RIGHT, "Releasing left Shift should keep right Shift held"):
 		return false
 	_dispatch(_key(KEY_SHIFT, false, KEY_LOCATION_RIGHT))
 	return await _expect_motion(Vector2.ZERO, "Releasing right Shift should stop movement")
+
+func _modifier_release_identity() -> bool:
+	_dispatch(_key(KEY_SHIFT, true, KEY_LOCATION_LEFT))
+	_dispatch(_key(KEY_SHIFT, false, KEY_LOCATION_RIGHT))
+	if not await _expect_motion(Vector2.RIGHT, "A different known location should leave Shift held"):
+		return false
+	var release := _key(KEY_SHIFT, false)
+	release.device = 7
+	_dispatch(release)
+	if not await _expect_motion(Vector2.RIGHT, "A release from another device should leave Shift held"):
+		return false
+	release = _key(KEY_SHIFT, false)
+	release.physical_keycode = KEY_CTRL
+	_dispatch(release)
+	if not await _expect_motion(Vector2.RIGHT, "A different physical key should leave Shift held"):
+		return false
+	release = _key(KEY_CTRL, false)
+	release.physical_keycode = KEY_SHIFT
+	_dispatch(release)
+	if not await _expect_motion(Vector2.ZERO, "A unique physical release without location should stop movement"):
+		return false
+	_dispatch(_key(KEY_SHIFT, true))
+	if not await _expect_motion(Vector2.RIGHT, "A Shift press without location should start movement"):
+		return false
+	release = _key(KEY_SHIFT, false, KEY_LOCATION_RIGHT)
+	release.physical_keycode = KEY_NONE
+	_dispatch(release)
+	return await _expect_motion(Vector2.ZERO, "A unique logical release should stop an unlocated hold")
+
+func _modifiers_across_actions() -> bool:
+	InputMap.action_erase_event("move_right", _key(KEY_SHIFT, false))
+	var left_binding := _key(KEY_SHIFT, false, KEY_LOCATION_LEFT)
+	var right_binding := _key(KEY_SHIFT, false, KEY_LOCATION_RIGHT)
+	left_binding.keycode = KEY_NONE
+	right_binding.keycode = KEY_NONE
+	InputMap.action_add_event("move_right", left_binding)
+	InputMap.action_add_event("move_up", right_binding)
+	_dispatch(_key(KEY_SHIFT, true, KEY_LOCATION_LEFT))
+	_dispatch(_key(KEY_SHIFT, true, KEY_LOCATION_RIGHT))
+	_dispatch(_key(KEY_SHIFT, false))
+	if not await _expect_motion(Vector2(1, -1), "An ambiguous release should preserve both actions"):
+		return false
+	_dispatch(_key(KEY_SHIFT, false, KEY_LOCATION_LEFT))
+	_dispatch(_key(KEY_SHIFT, false))
+	if not await _expect_motion(Vector2.ZERO, "The remaining Shift should release without location"):
+		return false
+	InputMap.action_add_event("move_right", right_binding)
+	_dispatch(_key(KEY_SHIFT, true, KEY_LOCATION_RIGHT))
+	if not await _expect_motion(Vector2(1, -1), "One Shift should hold both actions"):
+		return false
+	_dispatch(_key(KEY_SHIFT, false))
+	return await _expect_motion(Vector2.ZERO, "A unique Shift release should clear both actions")
 
 func _joypad_sources() -> bool:
 	# Simulate the engine's disconnect signal so no USB controller is required.
@@ -120,7 +175,32 @@ func _run() -> void:
 	music.stop()
 	player = current_scene.get_node("Player")
 	resume = current_scene.get_node("HUD/Pause/Resume")
-	if not await _modifier_sources() or not await _joypad_sources():
+	var controller := player.get_node("Physics")
+	# Camera2D updates the viewport on the main thread. Only the player's
+	# physics controller should rely on Terrane's automatic group correction.
+	var camera := player.get_node("Camera2D") as Camera2D
+	var camera_group := camera.process_thread_group
+	camera.process_thread_group = Node.PROCESS_THREAD_GROUP_MAIN_THREAD
+	player.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
+	if controller.process_thread_group != Node.PROCESS_THREAD_GROUP_MAIN_THREAD:
+		_fail("The input controller followed its body onto a worker")
+		return
+	if not await _modifier_sources() or not await _modifier_release_identity():
+		return
+	var new_parent := Node2D.new()
+	current_scene.add_child(new_parent)
+	player.process_thread_group = Node.PROCESS_THREAD_GROUP_INHERIT
+	new_parent.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
+	player.reparent(new_parent)
+	if controller.process_thread_group != Node.PROCESS_THREAD_GROUP_MAIN_THREAD:
+		_fail("The input controller did not protect movement after reparenting")
+		return
+	new_parent.process_thread_group = Node.PROCESS_THREAD_GROUP_INHERIT
+	if controller.process_thread_group != Node.PROCESS_THREAD_GROUP_INHERIT:
+		_fail("The input controller did not rejoin its new main-thread ancestor")
+		return
+	camera.process_thread_group = camera_group
+	if not await _modifiers_across_actions() or not await _joypad_sources():
 		return
 	if not await _focused_confirm(_key(KEY_SPACE, true), _key(KEY_SPACE, false), "keyboard confirm"):
 		return

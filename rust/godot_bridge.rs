@@ -9,14 +9,15 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use godot::classes::node::ProcessThreadGroup;
 use godot::classes::notify::CanvasItemNotification;
-use godot::classes::{INode2D, Node, Node2D};
+use godot::classes::{INode2D, Node2D};
 use godot::init::is_editor_hint;
 use godot::prelude::*;
 
 use crate::PhysicsPosition2d;
-use crate::scene_runtime::{require_scene_thread, scene_active};
+use crate::scene_runtime::{
+    controller_leaving_tree, keep_controller_on_scene_thread, require_scene_thread, scene_active,
+};
 
 pub(crate) fn nonempty_name(name: &str) -> Option<StringName> {
     if name.is_empty() || name.contains('\0') {
@@ -55,19 +56,6 @@ pub(crate) fn register_physics_2d(name: String, tick: PhysicsTick) {
     PHYSICS_BEHAVIORS.with_borrow_mut(|behaviors| {
         behaviors.insert(StringName::from(name.as_str()), tick);
     });
-}
-
-// Call from POST_ENTER_TREE: children have entered, so Godot can safely move
-// the whole inherited group, and this notification runs even on re-entry.
-pub(crate) fn use_main_process_group(node: &mut Node, class_name: &str) {
-    let group = node.get_process_thread_group();
-    if group == ProcessThreadGroup::MAIN_THREAD {
-        return;
-    }
-    if group == ProcessThreadGroup::SUB_THREAD {
-        godot_warn!("{class_name}: Sub Thread process group is unsupported; using Main Thread");
-    }
-    node.set_process_thread_group(ProcessThreadGroup::MAIN_THREAD);
 }
 
 struct TerraneGodotExtension;
@@ -138,8 +126,15 @@ impl INode2D for TerranePhysicsNode2D {
     }
 
     fn on_notification(&mut self, what: CanvasItemNotification) {
-        if what == CanvasItemNotification::POST_ENTER_TREE && scene_active() {
-            use_main_process_group(&mut self.base_mut(), "TerranePhysicsNode2D");
+        if !scene_active() {
+            return;
+        }
+        if what == CanvasItemNotification::POST_ENTER_TREE {
+            let id = self.base().instance_id().to_i64();
+            let _guard = self.base_mut();
+            keep_controller_on_scene_thread(id, "TerranePhysicsNode2D");
+        } else if what == CanvasItemNotification::EXIT_TREE {
+            controller_leaving_tree(self.base().instance_id().to_i64());
         }
     }
 

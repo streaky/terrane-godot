@@ -24,7 +24,7 @@ function main;
 
 Pass a function of type `function from scene-node-2d, float64, physics-position-2d to none` to `register-player-physics-2d`. A single behavior can serve multiple scene instances. Each callback receives the body for that particular instance, not a global player.
 
-Register on the active Godot scene thread. The controller always uses Godot's main-thread process group, even if an ancestor runs on a sub-thread. Setting the controller itself to **Sub Thread** produces a warning and the controller runs on the main thread instead.
+Register on the active Godot scene thread. See [process thread groups](physics-behaviors.md#process-thread-groups) for how the controller preserves main-thread physics ordering and responds to ancestor changes.
 
 ## Author the body and input map
 
@@ -33,6 +33,8 @@ Register on the active Godot scene thread. The controller always uses Godot's ma
 3. For a following camera, add and enable a stock `Camera2D` as another child of the body. Camera limits, smoothing, and zoom remain scene settings; no camera callback is required.
 
 The vector's X component is right minus left, and Y is down minus up. Its length is limited to one, so moving diagonally cannot raise the speed. Analog action strengths are retained; keys and buttons count as held until released. The controller tracks held sources independently, including left and right modifiers when events report their location. Releasing one of two sources bound to the same action does not drop the other. Disconnecting a joypad clears only that joypad's held axes and buttons.
+
+A key release with a matching left or right location clears that source. If either side of the match has no location, the release only clears a single identifiable key, even if that key holds several actions. An ambiguous unlocated Shift release, for example, leaves both held Shift keys alone. Matches require the same device and use the physical keycode when both events supply it; otherwise Godot's non-exact key matching applies.
 
 Only an event reaching Godot's unhandled-input stage can start movement or raise an action strength. Confirmation that is [consumed by a focused control](game-ui.md#keyboard-input-and-gui-focus) does not also start player movement. A release can clear previously held input in `_input`, even if a later GUI handler consumes it. Do not consume mapped movement releases or axis neutral events in an `_input` listener that runs before the controller; the controller cannot see them. Echoes do not start actions. The controller clears held input on pause, disable, window/application focus loss, and scene exit. Use the default inherited or pausable process mode for gameplay that stops when the scene tree is paused. For injected test input, send events through Godot's input dispatch; changing a global action state without dispatching an event is not enough.
 

@@ -13,9 +13,9 @@ use godot::classes::{INode3D, Node, Node3D};
 use godot::prelude::*;
 
 use crate::SceneNode3d;
-use crate::godot_bridge::use_main_process_group;
 use crate::scene_runtime::{
-    find, find_descendant, instantiate_under, is_dying, require_scene_thread, scene_active,
+    controller_leaving_tree, find, find_descendant, instantiate_under, is_dying,
+    keep_controller_on_scene_thread, require_scene_thread, scene_active,
 };
 
 type ReadyHook = Arc<dyn Fn(SceneNode3d) + Send + Sync>;
@@ -77,8 +77,15 @@ struct TerraneSpatialController {
 #[godot_api]
 impl INode3D for TerraneSpatialController {
     fn on_notification(&mut self, what: Node3DNotification) {
-        if what == Node3DNotification::POST_ENTER_TREE && scene_active() {
-            use_main_process_group(&mut self.base_mut(), "TerraneSpatialController");
+        if !scene_active() {
+            return;
+        }
+        if what == Node3DNotification::POST_ENTER_TREE {
+            let id = self.base().instance_id().to_i64();
+            let _guard = self.base_mut();
+            keep_controller_on_scene_thread(id, "TerraneSpatialController");
+        } else if what == Node3DNotification::EXIT_TREE {
+            controller_leaving_tree(self.base().instance_id().to_i64());
         }
     }
 

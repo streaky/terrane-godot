@@ -1,6 +1,7 @@
 //! Fixed-tick dispatch and event routing require GDExtension virtual hooks.
-//! The minimal bindings also omit PhysicsBody2D, Area2D and KinematicCollision2D;
-//! check the engine classes and call those methods without full code generation.
+//! The build-cost profile omits body, collision and overlap calls. Typed access
+//! can replace those independently of the virtual hooks; see `playable_physics` in
+//! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,7 +13,6 @@ use godot::global::Error;
 use godot::prelude::*;
 
 use crate::{PhysicsPosition2d, SceneNode2d, scene_runtime};
-use crate::godot_bridge::use_main_process_group;
 
 type PlayerTick = Arc<dyn Fn(SceneNode2d, f64, PhysicsPosition2d) + Send + Sync>;
 
@@ -121,6 +121,9 @@ struct KeySource {
 }
 
 impl KeySource {
+    // Godot's KEY_LOCATION_UNSPECIFIED, exposed by the dynamic getter as an integer.
+    const UNSPECIFIED_LOCATION: i64 = 0;
+
     fn from_event(event: &mut Gd<InputEvent>) -> Option<Self> {
         if !event.is_class("InputEventKey") {
             return None;
@@ -132,15 +135,67 @@ impl KeySource {
     }
 }
 
+impl ActivePlayer {
+    fn release_key(&mut self, event: &Gd<InputEvent>, key: &KeySource) {
+        if key.location != KeySource::UNSPECIFIED_LOCATION {
+            let mut matched = false;
+            for action in &mut self.actions {
+                action.sources.retain(|held| {
+                    let exact = held.matches(event, Some(key));
+                    matched |= exact;
+                    !exact
+                });
+            }
+            if matched {
+                return;
+            }
+        }
+
+        // One key may hold several actions. Check all of them before releasing
+        // anything, counting the same source only once.
+        let mut candidate: Option<&HeldSource> = None;
+        for held in self.actions.iter().flat_map(|action| &action.sources) {
+            if !held.matches_key_release(event, key) {
+                continue;
+            }
+            if let Some(previous) = candidate
+                && !held.matches(&previous.event, previous.key.as_ref())
+            {
+                return;
+            }
+            // Keep the physical identity if any report supplied it so a
+            // logical-only report cannot equate two distinct physical keys.
+            if candidate.is_none_or(|previous| previous.key.is_some_and(|key| key.physical == 0)) {
+                candidate = Some(held);
+            }
+        }
+        if candidate.is_some() {
+            for action in &mut self.actions {
+                action.sources.retain(|held| !held.matches_key_release(event, key));
+            }
+        }
+    }
+}
+
 impl HeldSource {
     fn matches(&self, event: &Gd<InputEvent>, key: Option<&KeySource>) -> bool {
+        self.key.map(|key| key.location) == key.map(|key| key.location)
+            && self.matches_identity(event, key)
+    }
+
+    fn matches_key_release(&self, event: &Gd<InputEvent>, key: &KeySource) -> bool {
+        self.key.is_some_and(|held| {
+            (held.location == KeySource::UNSPECIFIED_LOCATION
+                || key.location == KeySource::UNSPECIFIED_LOCATION)
+                && self.matches_identity(event, Some(key))
+        })
+    }
+
+    fn matches_identity(&self, event: &Gd<InputEvent>, key: Option<&KeySource>) -> bool {
         if self.event.get_device() != event.get_device() {
             return false;
         }
         if let (Some(held), Some(incoming)) = (&self.key, key) {
-            if held.location != incoming.location {
-                return false;
-            }
             // Prefer the physical identity over a layout-dependent keycode.
             if held.physical != 0 && incoming.physical != 0 {
                 return held.physical == incoming.physical;
@@ -313,8 +368,12 @@ impl INode2D for TerranePlayerPhysics2D {
         if !scene_runtime::scene_active() {
             return;
         }
-        if what == Notice::POST_ENTER_TREE && !godot::init::is_editor_hint() {
-            use_main_process_group(&mut self.base_mut(), "TerranePlayerPhysics2D");
+        if what == Notice::POST_ENTER_TREE {
+            let id = self.base().instance_id().to_i64();
+            let _guard = self.base_mut();
+            scene_runtime::keep_controller_on_scene_thread(id, "TerranePlayerPhysics2D");
+        } else if what == Notice::EXIT_TREE {
+            scene_runtime::controller_leaving_tree(self.base().instance_id().to_i64());
         }
         if matches!(
             what,
@@ -343,6 +402,12 @@ impl INode2D for TerranePlayerPhysics2D {
         }
         let key = KeySource::from_event(&mut event);
         let canceled = event.is_canceled();
+        if let Some(key) = &key
+            && (canceled || !event.is_pressed())
+        {
+            active.release_key(&event, key);
+            return;
+        }
         for action in &mut active.actions {
             action.release(&event, key.as_ref(), canceled);
         }

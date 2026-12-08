@@ -59,6 +59,10 @@ pub(crate) fn link_void(receiver: i64, callback: Arc<dyn Fn() + Send + Sync>) ->
     make_slot(receiver, Callback::Void(callback)).1
 }
 
+pub(crate) fn link_scene_lifecycle(receiver: i64, callback: fn(i64)) -> Callable {
+    make_slot(receiver, Callback::SceneLifecycle(callback)).1
+}
+
 pub(crate) fn link_gui_input(
     receiver: i64,
     callback: Arc<dyn Fn(Gd<InputEvent>) + Send + Sync>,
@@ -171,6 +175,7 @@ struct Slot {
 enum Callback {
     Text(Arc<dyn Fn(String) + Send + Sync>),
     Void(Arc<dyn Fn() + Send + Sync>),
+    SceneLifecycle(fn(i64)),
     GuiInput(Arc<dyn Fn(Gd<InputEvent>) + Send + Sync>),
     Variant(VariantHook),
 }
@@ -244,6 +249,12 @@ unsafe extern "C" fn deliver(
         // slot is shared, including across reentrant calls and disconnects.
         let slot = unsafe { &*userdata.cast::<Slot>() };
         if !slot.active.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Callback::SceneLifecycle(callback) = slot.callback {
+            if count == 0 {
+                callback(slot.receiver);
+            }
             return;
         }
         let Ok(receiver) = resolve(slot.receiver) else {
