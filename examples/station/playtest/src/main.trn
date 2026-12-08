@@ -1,7 +1,7 @@
 namespace station-playtest
 
 from /core/errors import throwable
-from /example/station-layout import replay-button, station-console, waypoint-node, island-node
+from /example/station-layout import replay-node, station-console, waypoint-node, island-node
 from /streaky/godot-playtest import playtest-error, playtest-timeline, on-frame, current-scene, node, is-live, focus-owner, text
 from /streaky/godot-playtest import key-right, key-space, quit, user-args, has-feature, fail, physics-frame, process-frame
 
@@ -38,9 +38,11 @@ private function plan-dispatch playtest-timeline; capture-dir string
     console = station-console;
     waypoint = waypoint-node;
     island = island-node;
+    replay = replay-node;
     console-path = console.scene-path;
     waypoint-path = waypoint.relative-to; console
     island-path = island.relative-to; console
+    replay-path = replay.relative-to; console
     settle = function;
         observe-console; seen, console-path, waypoint-path
     fresh = function bool;
@@ -54,8 +56,7 @@ private function plan-dispatch playtest-timeline; capture-dir string
     delivered = function bool;
         return (text; seen.status) == 'DELIVERED  /  Cargo reached its destination'
     replay-focused = function;
-        button = replay-button;
-        expect-focus; seen.console, button.name
+        expect-focus; seen.console, replay-path
     island-focused = function;
         expect-focus; seen.console, island-path
     red-loading = function;

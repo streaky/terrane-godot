@@ -1,7 +1,7 @@
 namespace station-configure
 
 from /core/collections import list
-from /example/station-layout import console-button, island-node, orders-node, replay-button, station-console, station-overlay, waypoint-node
+from /example/station-layout import island-node, orders-node, replay-node, station-console, station-overlay, waypoint-node
 from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-int, gd-name, gd-string, scene-node-ref
 
 private function offsets; writer ref godot-text-writer, left float64, top float64, right float64, bottom float64
@@ -47,11 +47,11 @@ private function connect-dispatch; writer ref godot-text-writer, button ref scen
     writer.connection; 'pressed', (button.scene-path;), behavior-path, 'activate'
     writer.connection; 'activated', behavior-path, (order.scene-path;), 'set_text'
 
-private function place-replay; writer ref godot-text-writer, parent string, button console-button
-    writer.node; button.name, 'Button', parent
+private function place-replay; writer ref godot-text-writer, node ref scene-node-ref
+    writer.node; (node.node-name;), 'Button', (node.parent-path;)
     writer.property; 'visible', (gd-bool; false)
     offsets; writer, 586.0, 86.0, 770.0, 119.0
-    writer.property; 'text', (gd-string; button.caption)
+    writer.property; 'text', (gd-string; 'Replay dispatch')
 
 function write-overlay; writer ref godot-text-writer
     overlay = station-overlay;
@@ -62,6 +62,7 @@ function write-overlay; writer ref godot-text-writer
     orders = orders-node;
     waypoint = waypoint-node;
     island = island-node;
+    replay = replay-node;
     dispatch-waypoint = console.child; 'DispatchWaypoint'
     dispatch-island = console.child; 'DispatchIsland'
     order = console.child; 'Order'
@@ -88,7 +89,7 @@ function write-overlay; writer ref godot-text-writer
     writer.property; 'theme_override_constants/separation', (gd-int; 10)
     order-button; writer, waypoint, '01   Dispatch to green waypoint', (color; 0.61, 1.0, 0.77), 'right', island
     order-button; writer, island, '02   Dispatch to red island', (color; 1.0, 0.68, 0.63), 'left', waypoint
-    place-replay; writer, console-path, (replay-button;)
+    place-replay; writer, replay
 
     connect-dispatch; writer, waypoint, dispatch-waypoint, order
     connect-dispatch; writer, island, dispatch-island, order

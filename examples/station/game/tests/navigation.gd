@@ -101,6 +101,41 @@ func _check_no_route() -> String:
 			return ""
 	return "The rover never retried after the map published a usable route"
 
+func _check_unavailable(missing_node: String, break_replay: bool) -> String:
+	var station := (load(STATION) as PackedScene).instantiate()
+	var console := station.get_node("Overlay/Console")
+	var waypoint := console.find_child("Waypoint") as Button
+	var orders := waypoint.get_parent() as Control
+	var state := console.get_node("State") as Label
+	var order := console.get_node("Order") as Label
+	var replay := console.find_child("Replay") as Control
+	station.get_node(missing_node).free()
+	if break_replay:
+		# Keep a Control at the authored path, but give it no pressed signal.
+		var parent := replay.get_parent()
+		replay.free()
+		var placeholder := Control.new()
+		placeholder.hide()
+		parent.add_child(placeholder)
+		placeholder.name = "Replay"
+		replay = placeholder
+	root.add_child(station)
+
+	var failure := ""
+	if state.text != "DISPATCH UNAVAILABLE" or order.text != "STATION EQUIPMENT OFFLINE" or orders.visible:
+		failure = "Missing %s did not leave the dispatch console visibly unavailable" % missing_node
+	elif break_replay and replay.visible:
+		failure = "The failed connection exposed an inert Replay control"
+	elif not break_replay and (not replay.visible or root.gui_get_focus_owner() != replay):
+		failure = "The unavailable console did not offer a keyboard retry"
+	else:
+		# Even a signal emitted on a hidden order must not clear the error.
+		waypoint.pressed.emit()
+		if order.text != "STATION EQUIPMENT OFFLINE":
+			failure = "An order submitted after initialization failed cleared the unavailable message"
+	station.free()
+	return failure
+
 func _run() -> void:
 	create_timer(18.0).timeout.connect(func(): _fail("Timed out waiting for station navigation"))
 	if change_scene_to_file(STATION) != OK:
@@ -112,7 +147,7 @@ func _run() -> void:
 	if not failure.is_empty():
 		_fail(failure)
 		return
-	(station.get_node("Overlay/Console/Replay") as Button).pressed.emit()
+	(station.get_node("Overlay/Console").find_child("Replay") as Button).pressed.emit()
 	await scene_changed
 	station = current_scene
 	failure = await _check_route(station, true)
@@ -125,5 +160,12 @@ func _run() -> void:
 	if not failure.is_empty():
 		_fail(failure)
 		return
+	failure = _check_unavailable("Navigation/Navigator", false)
+	if failure.is_empty():
+		failure = _check_unavailable("MountA", true)
+	if not failure.is_empty():
+		_fail(failure)
+		return
+	print("Station initialization failures left the console unavailable without exposing a disconnected Replay.")
 	print("Terrane followed exact and partial paths without false arrival, waited on a synchronized empty query, and resumed after a map update.")
 	quit()
