@@ -8,8 +8,8 @@ func _initialize() -> void:
 		capture_dir = args[1]
 	_run.call_deferred()
 
-# Sample the actual lights in the same viewport frame. World -> viewport
-# conversion matters here: the camera follows the collector during the flash.
+# Sample the actual lights in the same frame, accounting for both the camera
+# following the collector and the viewport stretch into the captured pixels.
 func _samples(label: String, active: Sprite2D, reference: Sprite2D) -> PackedColorArray:
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
@@ -17,8 +17,9 @@ func _samples(label: String, active: Sprite2D, reference: Sprite2D) -> PackedCol
 		_fail("Could not save the " + label + " frame")
 		return []
 	var colors := PackedColorArray()
+	var to_pixels := root.get_final_transform()
 	for light: Sprite2D in [active, reference]:
-		var center := Vector2i(light.get_global_transform_with_canvas().origin.round())
+		var center := Vector2i((to_pixels * light.get_global_transform_with_canvas().origin).round())
 		if not Rect2i(Vector2i.ZERO, image.get_size()).has_point(center):
 			_fail("Light outside the captured viewport")
 			return []
@@ -97,7 +98,16 @@ func _run() -> void:
 func _leave_audio_room() -> bool:
 	# Fixed-fps rendering can outpace the mixer; observe the voice, not a frame count.
 	var music := current_scene.get_node("Music") as AudioStreamPlayer
-	var voice: WeakRef = weakref(music.get_stream_playback())
+	if not music.playing:
+		return _fail("Room music was not playing before leaving")
+	var playback := music.get_stream_playback()
+	if playback == null:
+		return _fail("Room music had no playback before leaving")
+	var voice: WeakRef = weakref(playback)
+	# The probe must not keep the playback alive itself.
+	playback = null
+	if voice.get_ref() == null:
+		return _fail("Room music playback was already released before leaving")
 	if change_scene_to_file("res://title.tscn") != OK or not await _scene("res://title.tscn"):
 		return _fail("Could not leave the room for shutdown")
 	var deadline := Time.get_ticks_msec() + 2000
