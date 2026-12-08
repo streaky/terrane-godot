@@ -2,13 +2,13 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
-# Serialize the shared generator build. Gameplay and Godot use fresh stages.
+# Keep Terrane's build caches warm; hold the lock through the negative checks
+# because they temporarily replace inputs in the same staged gameplay package.
 exec {lock}<"$PWD"
 flock "$lock"
-mkdir -p .trn
-work=$(mktemp -d -- "$PWD/.trn/proof.XXXXXX")
+proof=$PWD/.trn/proof
+work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-proof=$work
 mkdir -p "$proof/src"
 stage=$work/game
 mkdir -p "$stage/.godot" "$stage/bin"
@@ -18,7 +18,6 @@ configure=$(terrane build generator)
 "$configure" scene > "$stage/generated.tscn"
 "$configure" view > "$work/view.trn"
 "$configure" view-without-play > "$work/view-without-play.trn"
-flock -u "$lock"
 cp package.toml "$proof/"
 cp src/main.trn "$work/view.trn" "$proof/src/"
 artifact=$(terrane build "$proof")
@@ -45,6 +44,11 @@ reject_member() {
 }
 
 # Delete a declaration through the generator, keeping its binder valid.
+restore_proof() {
+    cp src/main.trn "$work/view.trn" "$proof/src/"
+    rm -rf -- "$work"
+}
+trap restore_proof EXIT
 cp "$work/view-without-play.trn" "$proof/src/view.trn"
 reject_member play
 # Keep the declaration intact but misspell a use in gameplay.
