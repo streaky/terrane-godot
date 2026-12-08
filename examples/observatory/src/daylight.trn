@@ -34,7 +34,7 @@ private function aim-sun throws scene-error; sun scene-node-3d, origin scene-vec
     back = instance scene-vector-3d; x, y, z
     sun.set-world-pose; (instance scene-pose-3d; right, up, back, origin)
 
-function show-sun throws scene-error; sun scene-node-3d, origin scene-vector-3d, environment scene-world-environment, direction SolarDirection
+function show-sky throws scene-error; sun scene-node-3d, moon scene-node-3d, origin scene-vector-3d, environment scene-world-environment, direction SolarDirection
     aim-sun; sun, origin, direction
     # Below the horizon the sky and bounce light fade through twilight;
     # only a sun above the horizon can cast a direct shadow.
@@ -46,6 +46,9 @@ function show-sun throws scene-error; sun scene-node-3d, origin scene-vector-3d,
     ambient = instance render-color; 0.32 + 0.66 * twilight - 0.24 * day, 0.45 + 0.14 * twilight + 0.28 * day, 0.82 - 0.34 * twilight + 0.52 * day
     set-directional-light-color; sun, sun-color
     set-directional-light-energy; sun, 2.25 * direct
+    moon-up = -direction.up
+    moon.set-visible; moon-up > 0.0
+    set-directional-light-energy; moon, 0.11 * (smooth; moon-up / 0.22)
     set-environment-background-color; environment, sky
     set-environment-background-energy; environment, 0.65 + 0.20 * twilight + 0.15 * day
     set-environment-ambient-color; environment, ambient

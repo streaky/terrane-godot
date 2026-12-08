@@ -11,6 +11,8 @@ godot --path "$project"
 
 Watch the post and its shadow as a mean solar day passes in 60 seconds of running simulation. Pause to compare instants. Enter the fictional year, day of year, hour and minute at the prime meridian, and observer latitude and longitude, then apply the change. The time is **not** the observer's local clock: change just longitude to see a different part of the world at the same instant. Try day 1 at 12:00 at the equator, then keep the time fixed and move halfway around the planet. Try the same high northern latitude a half-year apart to compare the seasons.
 
+The moon stays exactly opposite the sun, so it rises at sunset and has no independent month or phases. Its light is cool blue-white, with a peak energy just under 5% of the sun's. The terrace can catch its light even when the disk is outside the camera's view. To see the disk above the northern ridge, pause and apply **year 1, day 1, 00:00, latitude −75°, longitude 0°**.
+
 ## What runs where
 
 The calendar starts at year 1, day 1, 00:00 at the northern vernal equinox. There are 360 days in a circular orbit and the planet's axis tilts 23.44°. Latitude is positive northward; longitude is positive eastward. At the equator at the equinox, a positive quarter-turn of longitude advances local solar time by six hours without changing the displayed reference time.

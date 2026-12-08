@@ -56,6 +56,13 @@ private function mesh-resources; writer ref godot-text-writer
     cylinder; writer, 'Rock', 'TrailStone', 0.45, 1.0, 1.0, 5
 
 private function lighting-resources; writer ref godot-text-writer
+    writer.subresource; 'StandardMaterial3D', 'MoonFace'
+    writer.property; 'shading_mode', (gd-int; 0)
+    writer.property; 'albedo_color', (color; 0.82, 0.87, 0.96)
+    writer.subresource; 'SphereMesh', 'LunarDisc'
+    writer.property; 'material', (gd-sub; 'MoonFace')
+    writer.property; 'radius', (gd-float; 2.8)
+    writer.property; 'height', (gd-float; 5.6)
     writer.subresource; 'Environment', 'Outlook'
     writer.property; 'background_mode', (gd-int; 1)
     writer.property; 'background_color', (color; 0.40, 0.57, 0.78)
@@ -125,11 +132,23 @@ private function write-view; writer ref godot-text-writer
     writer.node; 'WorldEnvironment', 'WorldEnvironment', '.'
     writer.property; 'environment', (gd-sub; 'Outlook')
     writer.node; 'Sun', 'DirectionalLight3D', '.'
+    # Center the celestial directions at the fixed observer's camera position.
+    writer.property; 'position', (vector3; 0.0, 4.1, 10.7)
     writer.property; 'rotation', (vector3; -0.62, -1.03, 0.0)
     writer.property; 'light_energy', (gd-float; 0.9)
     writer.property; 'shadow_enabled', (gd-bool; true)
     writer.property; 'directional_shadow_mode', (gd-int; 0)
     writer.property; 'directional_shadow_max_distance', (gd-float; 30.0)
+    # A half turn in the Sun's frame keeps Moon +Z exactly opposite Sun +Z.
+    writer.node; 'Moon', 'DirectionalLight3D', 'Sun'
+    writer.property; 'rotation', (vector3; 0.0, 3.141592653589793, 0.0)
+    writer.property; 'light_color', (color; 0.63, 0.76, 1.0)
+    writer.property; 'light_energy', (gd-float; 0.0)
+    writer.property; 'shadow_enabled', (gd-bool; true)
+    writer.property; 'directional_shadow_mode', (gd-int; 0)
+    writer.property; 'directional_shadow_max_distance', (gd-float; 30.0)
+    mesh; writer, 'Disc', 'Sun/Moon', 'LunarDisc', 0.0, 0.0, 190.0
+    writer.property; 'cast_shadow', (gd-int; 0)
     writer.node; 'Camera3D', 'Camera3D', '.'
     writer.property; 'position', (vector3; 0.0, 4.1, 10.7)
     writer.property; 'rotation', (vector3; -0.18, 0.0, 0.0)

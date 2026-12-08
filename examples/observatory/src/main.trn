@@ -8,6 +8,7 @@ from /streaky/godot import bind-view-button, bind-view-label, bind-view-spatial,
 private class observatory-state
     root-id int64
     sun scene-node-3d
+    moon scene-node-3d
     sun-origin scene-vector-3d
     environment scene-world-environment
     controls observation-controls
@@ -23,6 +24,7 @@ private class observatory-state
     function construct throws scene-error; root-id int64, controls-path string, clock Clock, site Site
         this.root-id = root-id
         this.sun = bind-view-spatial; root-id, 'Sun'
+        this.moon = bind-view-spatial; root-id, 'Sun/Moon'
         this.sun-origin = this.sun.world-position;
         this.environment = bind-view-world-environment; root-id, 'WorldEnvironment'
         this.controls = instance observation-controls; root-id, controls-path
@@ -38,7 +40,7 @@ private function update-sky throws scene-error; state shared ref observatory-sta
     clock Clock = state.clock
     site Site = state.site
     direction = solar-direction; clock, site
-    show-sun; state.sun, state.sun-origin, state.environment, direction
+    show-sky; state.sun, state.moon, state.sun-origin, state.environment, direction
 
 private function update-status; state shared ref observatory-state, refresh bool
     minute = minute-of-day; state.clock
@@ -92,7 +94,8 @@ private function toggle-pause; state shared ref observatory-state
 
 private function ready; run shared ref observatory-run, root scene-node-3d
     clock = make-clock; 1, 1, 8.0 / 24.0
-    site = make-site; 35.0, 0.0
+    # At this site the full moon crosses the north-facing camera each night.
+    site = make-site; -75.0, 0.0
     if clock != none
         if site != none
             bind-observatory; run, root, clock, site

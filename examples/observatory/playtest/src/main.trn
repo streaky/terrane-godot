@@ -9,6 +9,7 @@ from /streaky/godot-playtest import
 private class observation
     controls int64 = 0
     sun int64 = 0
+    moon int64 = 0
     ticks int64 = 0
     before-cycle playtest-vector-3d = instance playtest-vector-3d;
 
@@ -53,7 +54,11 @@ private function expect-readout throws playtest-error; seen shared ref observati
 
 private function aim playtest-vector-3d throws playtest-error; seen shared ref observation
     # DirectionalLight3D emits along -Z, so its +Z basis points toward the sun.
-    return (pose-3d; seen.sun).basis-z
+    sun = (pose-3d; seen.sun).basis-z
+    moon = (pose-3d; seen.moon).basis-z
+    alignment = sun.x * moon.x + sun.y * moon.y + sun.z * moon.z
+    require; alignment < -0.99999, 'The Moon did not stay opposite the Sun'
+    return sun
 
 private function set-clock throws playtest-error; seen shared ref observation, hour string, minute string
     enter-value; seen, 'Hour', hour
@@ -92,9 +97,12 @@ private function plan-observatory playtest-timeline; capture-dir string
         scene = current-scene;
         seen.controls = node; scene, 'HUD/Panel/Margin/Rows'
         seen.sun = node; scene, 'Sun'
+        seen.moon = node; scene, 'Sun/Moon'
+        require; seen.moon != 0, 'The staged Observatory lacks its Moon'
         require; seen.controls != 0 and seen.sun != 0, 'The staged Observatory lacks its console or sun'
         expect-readout; seen, 'RUNNING'
         activate; seen, 'Pause'
+        enter-value; seen, 'Latitude', '35'
         require; (text; (control; seen, 'Pause')) == 'Resume', 'Pause did not offer Resume'
         set-clock; seen, '12', '00'
     noon = function;
@@ -114,6 +122,14 @@ private function plan-observatory playtest-timeline; capture-dir string
         expect-readout; seen, 'YEAR 1  ·  DAY 1  ·  00:00  /  PAUSED'
         direction = aim; seen
         require; direction.y < -0.79 and direction.z < -0.55, 'The midnight Sun did not travel below the north horizon'
+    polar-moon = function;
+        enter-value; seen, 'Latitude', '-75'
+        activate; seen, 'Apply'
+        direction = aim; seen
+        require; direction.y < -0.25 and direction.y > -0.27 and direction.z > 0.96, 'Expected the Moon low over the northern ridge'
+    restore-site = function;
+        enter-value; seen, 'Latitude', '35'
+        activate; seen, 'Apply'
     set-arbitrary = function;
         enter-value; seen, 'Year', '27'
         enter-value; seen, 'Day', '361'
@@ -147,6 +163,10 @@ private function plan-observatory playtest-timeline; capture-dir string
     plan.physics; 4
     plan.action; midnight
     plan.screenshot; capture-dir, 'midnight'
+    plan.action; polar-moon
+    plan.physics; 4
+    plan.screenshot; capture-dir, 'polar-moon'
+    plan.action; restore-site
     plan.action; set-arbitrary
     if capture-dir == '' and not (has-feature; 'movie')
         plan-cycle; plan, seen
