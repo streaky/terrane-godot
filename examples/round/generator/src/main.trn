@@ -8,9 +8,9 @@ from /generated/godot-physics import relay-motion-binding
 from /round-generator import write-result as write-result-screen
 from /streaky/godot-authoring import
     authored-node-2d, authored-node-kind-2d, authored-theme, extension-descriptor, extension-library,
-    extension-version, godot-text-writer, project-file-ref, scene-authoring-error, scene-color,
-    scene-point-2d, theme-item, theme-resource-ref, theme-value, write-extension-descriptor, write-scene-2d,
-    write-theme-resource
+    extension-library-path, extension-version, godot-text-writer, project-file-ref, scene-authoring-error,
+    scene-color, scene-point-2d, theme-item, theme-resource-ref, theme-value, write-extension-descriptor,
+    write-scene-2d, write-theme-resource
 
 private function write-relay; write function from string to none throws scene-authoring-error
     motion = instance authored-node-kind-2d::physics; binding = (relay-motion-binding;)
@@ -72,7 +72,7 @@ private function artifact-path string; artifact string
 
 private function write-round-extension; write function from string to none throws scene-authoring-error
     library = instance project-file-ref; (artifact-path; 'library')
-    mapping = instance extension-library; 'linux.x86_64', library
+    mapping = instance extension-library; 'linux.x86_64', (instance extension-library-path::project; file = library)
     descriptor = instance extension-descriptor; 'terrane_godot_init', (instance extension-version; 4, 7), (list; mapping)
     write-extension-descriptor; write, descriptor
 

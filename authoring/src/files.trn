@@ -8,19 +8,28 @@ public class project-file-ref
     function construct; path string
         this.path = move path
 
+# A library is either rooted at the running project or named by a canonical
+# path below the descriptor directory. Descriptor-relative paths have no scheme.
+enum extension-library-path
+    project; file project-file-ref
+    descriptor-relative; path string
+
 public function require-project-file; file ref project-file-ref, suffix string
     path = ref file.path
     if not (path.contains.start; 'res://') or not (path.contains.end; suffix)
         throw scene-authoring-error; 'expected a res:// project file ending in ' + suffix + ': ' + path
+    require-file-path-components; path, 2, 'project file path'
+
+private function require-file-path-components; path ref string, start int, kind string
     parts = path.split; '/'
-    index int = 2
+    index = start
     while index < parts.length
         part = parts[index]
         if part == '' or part == '.' or part == '..' or (part.contains; ':') or (part.contains; '\\')
-            throw scene-authoring-error; 'invalid project file path: ' + path
+            throw scene-authoring-error; 'invalid ' + kind + ': ' + path
         for byte in part.bytes
             if byte < 32 or byte == 127
-                throw scene-authoring-error; 'control character in project file path'
+                throw scene-authoring-error; 'control character in ' + kind
         index = index + 1
 
 public function quoted-godot-string string; text ref string

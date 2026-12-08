@@ -14,13 +14,11 @@ public class extension-version
 
 public class extension-library
     tags string
-    file project-file-ref
-    relative-to-descriptor bool
+    file extension-library-path
 
-    function construct; tags string, file project-file-ref, relative-to-descriptor bool = false
+    function construct; tags string, file extension-library-path
         this.tags = tags
         this.file = move file
-        this.relative-to-descriptor = relative-to-descriptor
 
 public class extension-descriptor
     entry-symbol string
@@ -77,6 +75,20 @@ private function same-extension-tags bool; left set of string, right ref set of 
             return false
     return true
 
+private function require-extension-library-file; file ref extension-library-path
+    match ref file
+        case extension-library-path::project; project-file
+            require-project-file; project-file, ''
+        case extension-library-path::descriptor-relative; relative-path
+            require-file-path-components; relative-path, 0, 'descriptor-relative library path'
+
+private function extension-library-file-token string; file ref extension-library-path
+    match ref file
+        case extension-library-path::project; project-file
+            return quoted-godot-string; project-file.path
+        case extension-library-path::descriptor-relative; relative-path
+            return quoted-godot-string; relative-path
+
 # Validate before calling the sink and keep caller order for equally specific
 # mappings that happen to match the same engine.
 public function write-extension-descriptor; output function from string to none throws scene-authoring-error, descriptor ref extension-descriptor
@@ -91,14 +103,9 @@ public function write-extension-descriptor; output function from string to none 
             if same-extension-tags; previous, key
                 throw scene-authoring-error; 'duplicate GDExtension library tag set: ' + library.tags
         keys.append; (move key)
-        require-project-file; library.file, ''
+        require-extension-library-file; library.file
     entry = quoted-godot-string; descriptor.entry-symbol
     output; "[configuration]\nentry_symbol = {entry}\ncompatibility_minimum = \"{minimum}\"\n\n[libraries]\n"
     for library in descriptor.libraries
-        source = library.file.path
-        if library.relative-to-descriptor
-            # The mapping was validated as a canonical project path above;
-            # here its root is the descriptor directory, not the running game.
-            source = source.replace; 'res://', ''
-        path = quoted-godot-string; source
+        path = extension-library-file-token; library.file
         output; "{library.tags} = {path}\n"

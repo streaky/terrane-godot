@@ -3,11 +3,11 @@ namespace playtest-descriptor
 from /core/collections import list
 from /core/encodings import utf8
 from /core/streams import stdout
-from /streaky/godot-authoring import extension-descriptor, extension-library, extension-version, project-file-ref, scene-authoring-error, write-extension-descriptor
+from /streaky/godot-authoring import extension-descriptor, extension-library, extension-library-path, extension-version, scene-authoring-error, write-extension-descriptor
 
 function main;
-    file = instance project-file-ref; 'res://driver.so'
-    mapping = instance extension-library; 'linux.x86_64', file, relative-to-descriptor = true
+    file = instance extension-library-path::descriptor-relative; path = 'driver.so'
+    mapping = instance extension-library; 'linux.x86_64', file
     version = instance extension-version; 4, 7
     descriptor = instance extension-descriptor; 'terrane_godot_playtest_init', version, (list; mapping)
     output = (stdout;).text; utf8

@@ -4,7 +4,7 @@ from /core/collections import list
 from /core/process import arguments
 from /core/streams import stdout
 from /streaky/godot-authoring import project-file-ref, project-settings, project-window, project-stretch-mode, project-renderer, project-rendering, scene-color, write-project-settings
-from /streaky/godot-authoring import extension-descriptor, extension-library, extension-version, write-extension-descriptor, scene-authoring-error
+from /streaky/godot-authoring import extension-descriptor, extension-library, extension-library-path, extension-version, write-extension-descriptor, scene-authoring-error
 from /streaky/godot-authoring import godot-text-writer
 
 function main;
@@ -26,7 +26,8 @@ function main;
         project = instance project-settings; 'Terrane Survey Station', scene, features, window, rendering = rendering
         write-project-settings; emit, project
     else if selector == 'extension'
-        library = instance extension-library; 'linux.x86_64', (instance project-file-ref; 'res://bin/libstation.so')
+        file = instance project-file-ref; 'res://bin/libstation.so'
+        library = instance extension-library; 'linux.x86_64', (instance extension-library-path::project; file = file)
         version = instance extension-version; 4, 7
         descriptor = instance extension-descriptor; 'terrane_godot_init', version, (list; library)
         write-extension-descriptor; emit, descriptor
