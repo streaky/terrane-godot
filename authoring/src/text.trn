@@ -210,14 +210,16 @@ public class godot-text-writer
         sink; "\n[resource]\n"
 
     public function node; name string, type string, parent string = ''
-        name-token = required-godot-string; name, 'Godot node name'
+        require-node-name; name
+        name-token = quoted-godot-string; name
         node-type = required-godot-string; type, 'Godot node type'
         parent-attribute = godot-parent-attribute; parent
         sink = this.sink
         sink; "\n[node name={name-token} type={node-type}{parent-attribute}]\n"
 
     public function instance-node; name string, external-id string, parent string = ''
-        name-token = required-godot-string; name, 'Godot node name'
+        require-node-name; name
+        name-token = quoted-godot-string; name
         identifier = required-godot-string; external-id, 'Godot resource ID'
         parent-attribute = godot-parent-attribute; parent
         sink = this.sink
@@ -225,8 +227,8 @@ public class godot-text-writer
 
     public function connection; signal string, source string, target string, method string
         event-name = required-godot-string; signal, 'Godot connection signal'
-        source-path = required-godot-string; source, 'Godot connection source'
-        target-path = required-godot-string; target, 'Godot connection target'
+        source-path = required-godot-node-path; source, 'Godot connection source'
+        target-path = required-godot-node-path; target, 'Godot connection target'
         method-name = required-godot-string; method, 'Godot connection method'
         sink = this.sink
         sink; "\n[connection signal={event-name} from={source-path} to={target-path} method={method-name}]\n"
@@ -238,8 +240,11 @@ public class godot-text-writer
         write-godot-value; sink, value
         sink; "\n"
 
+private function required-godot-node-path string; path ref string, field string
+    require-scene-node-text; path, field, true
+    return quoted-godot-string; path
+
 private function godot-parent-attribute string; parent ref string
     if parent == ''
         return ''
-    require-godot-text; parent
-    return ' parent=' + (quoted-godot-string; parent)
+    return ' parent=' + (required-godot-node-path; parent, 'Godot node parent')

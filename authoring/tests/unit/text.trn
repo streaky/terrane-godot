@@ -18,16 +18,22 @@ function test-godot-scene-text-quotes-and-instances;
     writer.external; 'PackedScene', 'res://with"quote.tscn', 'ChildScene'
     writer.node; 'Root', 'Node2D'
     writer.property; 'metadata/value', (gd-string; "édition\t\"\\\r\n[node name=\"Fake\"]")
+    writer.node; 'Aile été\\Est', 'Node2D', '.'
     writer.instance-node; 'Child', 'ChildScene', '.'
     writer.property; 'focus_neighbor_left', (gd-call; 'NodePath', (list; (gd-string; '../Other:position')))
-    writer.connection; 'ready', 'Child', '.', 'on_ready'
+    writer.node; 'Nested', 'Node2D', 'Aile été\\Est'
+    writer.node; 'Leaf', 'Node2D', 'Aile été\\Est/Nested'
+    writer.connection; 'ready', 'Aile été\\Est/Nested/Leaf', '.', 'on_ready'
     expected = ''.concat;
         "[gd_scene format=3]\n\n[ext_resource type=\"PackedScene\" path=\"res://with\\\"quote.tscn\" id=\"ChildScene\"]\n",
         "\n[node name=\"Root\" type=\"Node2D\"]\n",
         "metadata/value = \"édition\\t\\\"\\\\\\r\\n[node name=\\\"Fake\\\"]\"\n",
+        "\n[node name=\"Aile été\\\\Est\" type=\"Node2D\" parent=\".\"]\n",
         "\n[node name=\"Child\" parent=\".\" instance=ExtResource(\"ChildScene\")]\n",
         "focus_neighbor_left = NodePath(\"../Other:position\")\n",
-        "\n[connection signal=\"ready\" from=\"Child\" to=\".\" method=\"on_ready\"]\n"
+        "\n[node name=\"Nested\" type=\"Node2D\" parent=\"Aile été\\\\Est\"]\n",
+        "\n[node name=\"Leaf\" type=\"Node2D\" parent=\"Aile été\\\\Est/Nested\"]\n",
+        "\n[connection signal=\"ready\" from=\"Aile été\\\\Est/Nested/Leaf\" to=\".\" method=\"on_ready\"]\n"
     assert-equal-string; expected, capture.text
 
 function test-godot-resource-text-compounds-and-nested-references;
@@ -48,6 +54,60 @@ function test-godot-resource-text-compounds-and-nested-references;
         "\n[sub_resource type=\"Resource\" id=\"Nested\"]\nmetadata/large = 1e16\n",
         "\n[resource]\n", 'metadata/data = {"args": [SubResource("Nested"), -3, 2.0, false], "links": {&"loaded": ExtResource("Image")}}', "\n"
     assert-equal-string; expected, capture.text
+
+function test-godot-text-writes-exponents-when-fixed-notation-is-too-long;
+    capture = shared ref (instance godot-text-capture;)
+    writer = capture-writer; capture
+    writer.property; 'metadata/positive', (gd-float; 0.0012345678901234567)
+    writer.property; 'metadata/negative', (gd-float; -0.012345678901234567)
+    assert-equal-string; "metadata/positive = 1.2345678901234567e-3\nmetadata/negative = -1.2345678901234567e-2\n", capture.text
+
+function test-godot-text-rejects-invalid-node-names-before-calling-sink;
+    capture = shared ref (instance godot-text-capture;)
+    writer = capture-writer; capture
+    invalid = list; '', '.', 'part.name', 'A/B', 'Node:property', 'Node@2', 'Node"Name', '%Unique',
+        "A\0B", "A\tB", "A\nB", "A\rB", "A\u{7f}B"
+    for name in invalid
+        try
+            writer.node; name, 'Node2D'
+            fail; 'accepted an invalid node name: ' + name
+        catch scene-authoring-error
+            assert-equal-string; '', capture.text
+        try
+            writer.instance-node; name, 'Packed', '.'
+            fail; 'accepted an invalid instance node name: ' + name
+        catch scene-authoring-error
+            assert-equal-string; '', capture.text
+
+function test-godot-text-rejects-invalid-scene-paths-before-calling-sink;
+    capture = shared ref (instance godot-text-capture;)
+    writer = capture-writer; capture
+    invalid = list; '/Root', 'Root/', 'Root//Leaf', './Leaf', 'Root/./Leaf', 'Root/../Leaf', 'Root/..', 'Root/part.name',
+        'Root/Node:property', 'Root/Node@2', 'Root/Node"Name', 'Root/%Unique',
+        "Root/A\0B", "Root/A\tB", "Root/A\nB", "Root/A\rB", "Root/A\u{7f}B"
+    for path in invalid
+        try
+            writer.node; 'Leaf', 'Node2D', path
+            fail; 'accepted an invalid node parent: ' + path
+        catch scene-authoring-error
+            assert-equal-string; '', capture.text
+        try
+            writer.instance-node; 'Leaf', 'Packed', path
+            fail; 'accepted an invalid instance node parent: ' + path
+        catch scene-authoring-error
+            assert-equal-string; '', capture.text
+    invalid.append; ''
+    for path in invalid
+        try
+            writer.connection; 'ready', path, '.', 'on_ready'
+            fail; 'accepted an invalid connection source: ' + path
+        catch scene-authoring-error
+            assert-equal-string; '', capture.text
+        try
+            writer.connection; 'ready', '.', path, 'on_ready'
+            fail; 'accepted an invalid connection target: ' + path
+        catch scene-authoring-error
+            assert-equal-string; '', capture.text
 
 function test-godot-text-rejects-invalid-property-before-calling-sink;
     capture = shared ref (instance godot-text-capture;)

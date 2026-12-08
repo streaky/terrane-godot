@@ -55,15 +55,30 @@ public function scene-root-ref scene-node-ref;
     return instance scene-node-ref; move names
 
 private function require-node-name; name ref string
-    if name == ''
-        throw scene-authoring-error; 'Godot node name must not be empty'
+    require-scene-node-text; name, 'Godot node name', false
+
+# Scene paths are either "." or root-relative node names separated by "/".
+private function require-scene-node-text; text ref string, field string, path bool
+    if path and text == '.'
+        return
+    if text == ''
+        throw scene-authoring-error; field + ' must not be empty'
     reserved = ".:@/\"%"
-    for scalar in name.scalars
-        if reserved.contains; scalar
-            throw scene-authoring-error; 'invalid Godot node name: ' + name
-    for byte in name.bytes
+    empty-component = true
+    for scalar in text.scalars
+        if path and scalar == '/'
+            if empty-component
+                throw scene-authoring-error; 'invalid ' + field + ': ' + text
+            empty-component = true
+        else
+            if reserved.contains; scalar
+                throw scene-authoring-error; 'invalid ' + field + ': ' + text
+            empty-component = false
+    if empty-component
+        throw scene-authoring-error; 'invalid ' + field + ': ' + text
+    for byte in text.bytes
         if byte < 32 or byte == 127
-            throw scene-authoring-error; 'control character in Godot node name'
+            throw scene-authoring-error; 'control character in ' + field
 
 private function render-node-path string; names ref list of string, start int, end int, ascents int
     if start == end and ascents == 0
@@ -189,6 +204,8 @@ private function validate-nodes map of string, int; nodes ref list of authored-n
         validate-kind; node.kind, name, themes
     return themes
 
+# Remove this inline Rust once Terrane float display can request shortest
+# exponent notation without re-rounding the value.
 private function scientific-float-token string; value float64
     scientific string = rust
         format!("{value:e}")
