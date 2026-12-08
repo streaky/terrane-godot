@@ -2,14 +2,15 @@
 # Exercise the real editor without changing the author's scene, cache or settings.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
-project=$(../build.sh)
+project=../game
+artifact=$(terrane build ..)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 stage=$work/project
 mkdir -p "$stage/.godot" "$stage/addons/panel_check" "$work/config" "$work/data" "$work/cache"
 cp "$project/project.godot" "$project"/*.gdextension "$project"/*.tscn "$stage/"
-cp -R "$project/bin" "$stage/"
-cp "$project/.godot/extension_list.cfg" "$stage/.godot/"
+install -D -m 755 "$artifact" "$stage/bin/libpanel.so"
+printf 'res://panel.gdextension\n' > "$stage/.godot/extension_list.cfg"
 cp editor/{plugin.cfg,roundtrip.gd} "$stage/addons/panel_check/"
 cp editor/play.gd "$stage/"
 printf '\n[editor_plugins]\nenabled=PackedStringArray("res://addons/panel_check/plugin.cfg")\n' >> "$stage/project.godot"

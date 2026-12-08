@@ -7,12 +7,14 @@ Use `streaky/godot-playtest` (namespace `/streaky/godot-playtest`) from a test-o
 3. Run Godot with the game as the project and pass the bootstrap and descriptor as absolute paths:
 
    ```sh
-   godot --path "$game" --script "$playtest/bootstrap.gd" -- "$test/driver.gdextension" "$output"
+   timeout 60 godot --path "$game" --script "$playtest/bootstrap.gd" -- "$test/driver.gdextension" "$output"
    ```
 
    The bootstrap consumes the first user argument as the descriptor path, attaches the frame driver beside the current scene, and loads the configured project main scene if present. `user-args` exposes all arguments after `--`, including the descriptor, to the Terrane test. Running the game without the bootstrap does not load the test.
 
 Use `action` for input and assertions, `physics` for simulated ticks (including while paused), `until` for bounded condition polling, and `scene` to wait for a scene path. `tap` presses and releases an ordinary Godot key event with physics waits between the edges. Call `quit; 0` after the last assertion. Test code runs on the scene thread; Godot frees the callback with its root driver at shutdown. Drivers that need finer control can use the primitive API directly and compare the callback's `int64` with `process-frame`, `physics-frame`, and `draw-frame`.
+
+Tick limits count only the requested frame kind. Keep a wall-clock watchdog on the engine process too: a renderer that never sends a draw notification cannot advance a draw-frame deadline.
 
 Scene, node, focus, and active 2D camera identities do not keep engine objects alive. `0` means none; use `is-live` to check whether a previous object still exists. `audio-playback` similarly returns an identity so a test can wait for a mixer voice to be released after leaving a scene. Use `monotonic-ms` for mixer deadlines independent of simulated time.
 
@@ -20,4 +22,4 @@ Scene, node, focus, and active 2D camera identities do not keep engine objects a
 
 See [the round playtest](../examples/round/playtest/) for a driver that uses gameplay input and observes the shipped scenes, without adding hooks to the game.
 
-The native bridge owns GDExtension registration, frame subscriptions, and the gdext calls that the minimal bindings do not project. The bootstrap has no test logic. Replace those integration pieces if Terrane can declare the entrypoint and connect to the same Godot frame signals directly.
+The native bridge owns GDExtension registration, frame subscriptions, and the engine calls outside the selected bindings. The bootstrap has no test logic. See [the measured binding tradeoff and bridge removal criteria](../docs/coverage.md#why-the-package-uses-minimal-bindings).

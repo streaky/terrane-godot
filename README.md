@@ -4,6 +4,10 @@
 
 > **Early implementation · Linux x86-64.** Use stock Godot to run a Terrane behavior as an extension, or run the engine inside a Terrane executable using a matching Godot shared library. The broader API below is still a design goal.
 
+## Run the headless checks
+
+From this checkout, run `tools/test-all.sh`. It runs the Terrane rule tests and the headless engine contracts, including the editor save/reopen test. Have stock Godot on `PATH` and the [pinned embedded runtime](docs/embedded-host.md) built first (`tools/build-libgodot.sh`); use `GODOT_LIBRARY` to select its location. The runner reports the display-only checks separately. `terrane test .` alone does not run these example consumers.
+
 ## Play a round
 
 The [playable example](examples/round/) uses stock Godot and a Terrane game extension. From the package root:
@@ -17,11 +21,11 @@ Press **Space** to start. Use **WASD** or the **arrow keys** to collect the sign
 
 To play through the same scenes without opening a window, run `examples/round/playtest/test.sh "$project"`. The playtest is a separate Terrane consumer, not code linked into the game.
 
-Watch the [recorded playthrough](examples/round/videos/signal-run.mp4), or run `examples/round/record.sh` to regenerate it from the same test with game audio. Recording opens a rendered Godot window and requires FFmpeg; the ordinary headless test writes no video.
+Watch the [recorded playthrough](examples/round/videos/signal-run.mp4), or run `examples/round/record.sh` to regenerate it from the same test with game audio. Recording opens a rendered Godot window and requires FFmpeg (including `ffprobe`); the ordinary headless test writes no video.
 
 At pickup, watch the two relay lights: one flashes and returns to its original color while its neighbor stays unchanged. The scanner interrupts its sweep to confirm receipt, and a positional chime plays over the room music. The example owns these cues; the library provides [material controls](docs/materials.md), [animation playback](docs/animation.md), and [audio playback and routing](docs/audio.md).
 
-For the focused checks, run `godot --headless --path "$project" --fixed-fps 60 --script res://tests/feedback.gd` and `godot --headless --path "$project" --script res://tests/audio.gd`. The audio test inspects actual mix samples on separate buses; run it without `--fixed-fps` so the audio mixer and simulation advance together.
+For the focused checks, run `timeout 60 godot --headless --path "$project" --fixed-fps 60 --script res://tests/feedback.gd` and `timeout 60 godot --headless --path "$project" --script res://tests/audio.gd`. The audio test inspects actual mix samples on separate buses; run it without `--fixed-fps` so the audio mixer and simulation advance together.
 
 ## Ship Signal Run on Linux
 
