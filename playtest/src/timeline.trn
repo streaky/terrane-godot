@@ -1,0 +1,86 @@
+namespace streaky/godot-playtest
+
+from /core/collections import list
+from /core/errors import throwable
+
+private class timeline-step
+    frame int64
+    ticks int64
+    condition function to bool throws throwable
+    expired string|none
+
+    function construct; frame int64, ticks int64, condition function to bool throws throwable, expired string|none
+        this.frame = frame
+        this.ticks = ticks
+        this.condition = condition
+        this.expired = expired
+
+private function ready bool;
+    return true
+
+private function throw-timeout throws playtest-error; expired string|none
+    if expired != none
+        throw instance playtest-error; expired
+
+public class playtest-timeline
+    private steps list of timeline-step = list;
+    private index int = 0
+    private elapsed int64 = 0
+
+    public mutable function action; run function to none throws throwable
+        invoke = function bool;
+            run;
+            return true
+        this.steps.append; (instance timeline-step; -1, 0, invoke, none)
+
+    public mutable function physics; ticks int64
+        this.steps.append; (instance timeline-step; (physics-frame;), ticks, ready, none)
+
+    public mutable function until; frame int64, max-ticks int64, condition function to bool throws throwable, expired string
+        this.steps.append; (instance timeline-step; frame, max-ticks, condition, expired)
+
+    public mutable function scene; path string, max-ticks int64 = 60
+        active = function bool;
+            return (scene-path;) == path
+        this.until; (process-frame;), max-ticks, active, 'Scene did not become active: ' + path
+
+    public mutable function tap; code int64, ticks int64 = 2
+        press = function;
+            key; code, true
+        release = function;
+            key; code, false
+        this.action; press
+        this.physics; ticks
+        this.action; release
+        this.physics; ticks
+
+    public mutable function screenshot; directory string, label string
+        if directory != ''
+            save = function bool;
+                capture; directory + '/' + label + '.png'
+                return true
+            this.steps.append; (instance timeline-step; (draw-frame;), 1, save, none)
+
+    public mutable function advance throws throwable; frame int64
+        # Immediate actions can run after a wait, but the same event never
+        # satisfies the first tick of the next wait.
+        available = true
+        while this.index < this.steps.length
+            step = ref this.steps[this.index]
+            step-frame = step.frame
+            ticks = step.ticks
+            polling = step.expired != none
+            if step-frame != -1
+                if not available or step-frame != frame
+                    return
+                available = false
+                this.elapsed = this.elapsed + 1
+                if not polling and this.elapsed < ticks
+                    return
+            check = this.steps[this.index].condition
+            if not (check;)
+                if this.elapsed >= ticks
+                    throw-timeout; this.steps[this.index].expired
+                return
+            this.elapsed = 0
+            this.index = this.index + 1
