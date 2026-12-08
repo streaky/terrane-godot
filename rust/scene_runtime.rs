@@ -50,7 +50,7 @@ pub(crate) fn require_scene_thread() -> Result<(), String> {
     }
 }
 
-fn find<T: GodotClass>(id: i64) -> Option<Gd<T>> {
+pub(crate) fn find<T: GodotClass>(id: i64) -> Option<Gd<T>> {
     Gd::<T>::try_from_instance_id(InstanceId::try_from_i64(id)?).ok()
 }
 
@@ -88,15 +88,20 @@ pub(crate) fn resolve(id: i64) -> Result<Gd<Node2D>, String> {
 }
 
 pub(crate) fn resolve_descendant(owner: i64, path: &str) -> Result<Gd<Node>, String> {
+    let owner = resolve(owner)?;
+    find_descendant(&owner, path)?
+        .ok_or_else(|| format!("descendant '{path}' is missing or queued for deletion"))
+}
+
+pub(crate) fn find_descendant(owner: &Node, path: &str) -> Result<Option<Gd<Node>>, String> {
     if path.split('/').any(|part| {
         matches!(part, "" | "." | "..") || part.starts_with('%') || part.contains([':', '\0'])
     }) {
         return Err(format!("'{path}' is not a relative descendant path"));
     }
-    resolve(owner)?
+    Ok(owner
         .get_node_or_null(&NodePath::from(path))
-        .filter(|node| !is_dying(node))
-        .ok_or_else(|| format!("descendant '{path}' is missing or queued for deletion"))
+        .filter(|node| !is_dying(node)))
 }
 
 pub(crate) fn outcome<T>(result: Result<T, String>) -> GodotSceneOutcome<T> {
@@ -162,7 +167,13 @@ pub(crate) fn release(id: i64) -> Result<(), String> {
 }
 
 pub(crate) fn instantiate(packed_id: i64, parent_id: i64) -> Result<i64, String> {
-    let parent = resolve(parent_id)?;
+    instantiate_under::<Node2D>(packed_id, resolve(parent_id)?.upcast())
+}
+
+pub(crate) fn instantiate_under<T: GodotClass>(
+    packed_id: i64,
+    parent: Gd<Node>,
+) -> Result<i64, String> {
     let packed = STATE
         .with_borrow(|state| {
             state
@@ -178,9 +189,9 @@ pub(crate) fn instantiate(packed_id: i64, parent_id: i64) -> Result<i64, String>
         .ok_or("could not instantiate the PackedScene")?;
     let root_id = root.instance_id().to_i64();
     let orphan = NewRoot(root_id);
-    let root = root
-        .try_cast::<Node2D>()
-        .map_err(|_| "the PackedScene root is not a Node2D")?;
+    if !root.is_dynamic_class_of::<T>() {
+        return Err(format!("the PackedScene root is not a {}", T::class_id()));
+    }
     add(parent, &root)?;
     // Once attached, Godot owns the subtree. `NewRoot` is only needed to
     // release the instance if casting or attaching fails.
@@ -197,7 +208,7 @@ pub(crate) fn construct(parent_id: i64, name: &str) -> Result<i64, String> {
     let id = node.instance_id().to_i64();
     let orphan = NewRoot(id);
     node.set_name(&StringName::from(name));
-    add(parent, &node)?;
+    add(parent.upcast(), &node.upcast())?;
     std::mem::forget(orphan);
     Ok(id)
 }
@@ -220,13 +231,13 @@ impl Drop for NewRoot {
     }
 }
 
-fn add(mut parent: Gd<Node2D>, node: &Gd<Node2D>) -> Result<(), String> {
+fn add(mut parent: Gd<Node>, node: &Gd<Node>) -> Result<(), String> {
     if !parent.is_instance_valid() {
         return Err("the parent was freed before attaching".into());
     }
     let parent_id = parent.instance_id();
     if is_dying(&parent) {
-        return Err(stale(parent_id.to_i64()));
+        return Err(format!("parent {parent_id} is queued for deletion"));
     }
     let id = node.instance_id().to_i64();
     parent.add_child_ex(node).force_readable_name(true).done();
@@ -234,7 +245,7 @@ fn add(mut parent: Gd<Node2D>, node: &Gd<Node2D>) -> Result<(), String> {
         || node.get_parent().map(|parent| parent.instance_id()) != Some(parent_id)
     {
         return Err(format!(
-            "Godot could not attach Node2D {id} to parent {parent_id}"
+            "Godot could not attach node {id} to parent {parent_id}"
         ));
     }
     Ok(())
@@ -267,7 +278,7 @@ pub(crate) fn attach(id: i64, parent_id: i64) -> Result<(), String> {
     if id == parent_id || node.is_ancestor_of(&parent) {
         return Err("a node cannot be attached to itself or one of its descendants".into());
     }
-    add(parent, &node)?;
+    add(parent.upcast(), &node.upcast())?;
     release_detached(id);
     Ok(())
 }

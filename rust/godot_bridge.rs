@@ -50,6 +50,7 @@ unsafe impl ExtensionLibrary for TerraneGodotExtension {
         if stage == InitStage::Scene && !is_editor_hint() {
             crate::playable_physics::end();
             crate::playable_ui::end();
+            crate::spatial::end();
             crate::scene_runtime::end();
             PHYSICS_BEHAVIORS.with_borrow_mut(HashMap::clear);
         }

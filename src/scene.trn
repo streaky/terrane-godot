@@ -74,7 +74,7 @@ public class scene-node-2d
             crate::scene_runtime::queue_free(self.id).err()
         check-scene-failure; failure
 
-# A loaded Godot PackedScene that can instantiate independent Node2D roots.
+# A loaded Godot PackedScene that can instantiate independent scene roots.
 # Copies name the same resource lease. Release it explicitly when done, or
 # leave it for scene shutdown. Releasing it does not affect spawned instances.
 public class scene-packed-resource

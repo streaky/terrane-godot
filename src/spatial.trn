@@ -1,0 +1,168 @@
+namespace streaky/godot
+
+from /deps/godot/builtin import Transform3D as native-transform-3d, Vector3 as native-vector-3d
+from /deps/godot/classes import Node3D as native-node-3d
+
+public class scene-vector-3d
+    x float64
+    y float64
+    z float64
+
+    function construct; x float64, y float64, z float64
+        this.x = x
+        this.y = y
+        this.z = z
+
+# The three basis columns and translation, without losing scale or shear.
+public class scene-pose-3d
+    basis-x scene-vector-3d
+    basis-y scene-vector-3d
+    basis-z scene-vector-3d
+    position scene-vector-3d
+
+    function construct; basis-x scene-vector-3d, basis-y scene-vector-3d, basis-z scene-vector-3d, position scene-vector-3d
+        this.basis-x = basis-x
+        this.basis-y = basis-y
+        this.basis-z = basis-z
+        this.position = position
+
+enum scene-reparent-mode
+    keep-world
+    keep-local
+
+# A non-owning, scene-thread-checked Godot Node3D identity.
+public class scene-node-3d
+    private id int64
+
+    private function construct; id int64
+        this.id = id
+
+    public function identity int64;
+        return this.id
+
+    public function is-live bool;
+        return rust
+            crate::spatial::is_live(self.id)
+
+    public function child scene-node-3d|none throws scene-error; path string
+        result godot-scene-outcome of (int64|none) = rust
+            use crate::scene_runtime::outcome;
+            outcome(crate::spatial::child(self.id, &path))
+        id = scene-value; move result
+        if id != none
+            return instance scene-node-3d; id
+        return none
+
+    public function local-pose scene-pose-3d throws scene-error;
+        result godot-scene-outcome of scene-pose-3d = rust
+            use crate::scene_runtime::outcome;
+            outcome(crate::spatial::resolve(self.id).map(|node| crate::read_local_pose_3d(&node)))
+        return scene-value; move result
+
+    public function set-local-pose throws scene-error; pose scene-pose-3d
+        failure string|none = rust
+            crate::spatial::resolve(self.id).map(|mut node| crate::write_local_pose_3d(&mut node, pose)).err()
+        check-scene-failure; failure
+
+    public function world-pose scene-pose-3d throws scene-error;
+        result godot-scene-outcome of scene-pose-3d = rust
+            use crate::scene_runtime::outcome;
+            outcome(crate::spatial::resolve_in_tree(self.id).map(|node| crate::read_world_pose_3d(&node)))
+        return scene-value; move result
+
+    public function set-world-pose throws scene-error; pose scene-pose-3d
+        failure string|none = rust
+            crate::spatial::resolve_in_tree(self.id).map(|mut node| crate::write_world_pose_3d(&mut node, pose)).err()
+        check-scene-failure; failure
+
+    public function world-position scene-vector-3d throws scene-error;
+        result godot-scene-outcome of scene-vector-3d = rust
+            use crate::scene_runtime::outcome;
+            outcome(crate::spatial::resolve_in_tree(self.id).map(|node| crate::read_world_position_3d(&node)))
+        return scene-value; move result
+
+    public function set-world-position throws scene-error; position scene-vector-3d
+        failure string|none = rust
+            crate::spatial::resolve_in_tree(self.id).map(|mut node| crate::write_world_position_3d(&mut node, position)).err()
+        check-scene-failure; failure
+
+    public function set-visible throws scene-error; visible bool
+        failure string|none = rust
+            crate::spatial::resolve(self.id).map(|mut node| crate::write_visibility_3d(&mut node, visible)).err()
+        check-scene-failure; failure
+
+    public function reparent throws scene-error; parent scene-node-3d, mode scene-reparent-mode
+        keep-world = preserves-world-pose; mode
+        failure string|none = rust
+            crate::spatial::reparent(self.id, parent.id, keep_world).err()
+        check-scene-failure; failure
+
+public function instantiate-scene-3d scene-node-3d throws scene-error; packed scene-packed-resource, parent scene-node-3d
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::outcome;
+        outcome(crate::spatial::instantiate(packed.id, parent.id))
+    return instance scene-node-3d; (scene-value; move result)
+
+public function register-spatial-ready bool; key string, callback function from scene-node-3d to none
+    return rust
+        crate::spatial::register_ready(&key, callback)
+
+public function register-spatial-physics bool; key string, callback function from scene-node-3d, float64 to none
+    return rust
+        crate::spatial::register_physics(&key, callback)
+
+private function preserves-world-pose bool; mode scene-reparent-mode
+    match mode
+        case scene-reparent-mode::keep-world
+            return true
+        case scene-reparent-mode::keep-local
+            return false
+
+private function from-native-vector-3d scene-vector-3d; value native-vector-3d
+    return instance scene-vector-3d; value.x, value.y, value.z
+
+private function to-native-vector-3d native-vector-3d; value scene-vector-3d
+    x float32 = value.x.coerce.lossy; float32
+    y float32 = value.y.coerce.lossy; float32
+    z float32 = value.z.coerce.lossy; float32
+    return native-vector-3d::new; x, y, z
+
+private function from-native-pose-3d scene-pose-3d; value native-transform-3d
+    # Get the native basis columns rather than decomposing to Euler angles and scale.
+    x native-vector-3d = rust
+        value.basis.col_a()
+    y native-vector-3d = rust
+        value.basis.col_b()
+    z native-vector-3d = rust
+        value.basis.col_c()
+    origin native-vector-3d = rust
+        value.origin
+    return instance scene-pose-3d; (from-native-vector-3d; x), (from-native-vector-3d; y), (from-native-vector-3d; z), (from-native-vector-3d; origin)
+
+private function to-native-pose-3d native-transform-3d; pose scene-pose-3d
+    x = to-native-vector-3d; pose.basis-x
+    y = to-native-vector-3d; pose.basis-y
+    z = to-native-vector-3d; pose.basis-z
+    origin = to-native-vector-3d; pose.position
+    return native-transform-3d::from_cols; x, y, z, origin
+
+private function read-local-pose-3d scene-pose-3d; node ref native-node-3d
+    return from-native-pose-3d; (node.get_transform;)
+
+private function write-local-pose-3d; node mutable ref native-node-3d, pose scene-pose-3d
+    node.set_transform; (to-native-pose-3d; pose)
+
+private function read-world-pose-3d scene-pose-3d; node ref native-node-3d
+    return from-native-pose-3d; (node.get_global_transform;)
+
+private function write-world-pose-3d; node mutable ref native-node-3d, pose scene-pose-3d
+    node.set_global_transform; (to-native-pose-3d; pose)
+
+private function read-world-position-3d scene-vector-3d; node ref native-node-3d
+    return from-native-vector-3d; (node.get_global_position;)
+
+private function write-world-position-3d; node mutable ref native-node-3d, position scene-vector-3d
+    node.set_global_position; (to-native-vector-3d; position)
+
+private function write-visibility-3d; node mutable ref native-node-3d, visible bool
+    node.set_visible; visible
