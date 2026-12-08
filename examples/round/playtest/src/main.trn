@@ -1,0 +1,213 @@
+namespace round-playtest
+
+from /core/errors import throwable
+from /streaky/godot-playtest import playtest-error, playtest-timeline, on-frame, current-scene, node, is-live, focus-owner, active-camera, paused, key, key-left, key-right, key-space, key-escape
+from /streaky/godot-playtest import text, position, camera-center, change-scene, quit, user-args, has-feature, audio-playback, monotonic-ms, delay-ms, fail, physics-frame, process-frame
+
+private class observations
+    room int64 = 0
+    player int64 = 0
+    camera int64 = 0
+    score int64 = 0
+    prompt int64 = 0
+    clock int64 = 0
+    timer int64 = 0
+    start-x float64 = 0.0
+    camera-x float64 = 0.0
+    wall-x float64 = 0.0
+    paused-x float64 = 0.0
+    paused-y float64 = 0.0
+    paused-clock string = ''
+    earned string = ''
+    replay-clock int64 = 0
+    voice int64 = 0
+    mixer-deadline int64 = 0
+
+private function require throws playtest-error; ok bool, detail string
+    if not ok
+        throw instance playtest-error; detail
+
+private function child int64 throws playtest-error; root int64, path string
+    id = node; root, path
+    require; id != 0, 'Missing scene node: ' + path
+    return id
+
+private function expect-focus throws playtest-error; root int64, path string, detail string
+    id = child; root, path
+    require; (focus-owner;) == id, detail
+
+private function near bool; a float64, b float64
+    if a == b
+        return true
+    scale = a
+    if scale < 0.0
+        scale = -scale
+    if scale < 1.0
+        scale = 1.0
+    delta = a - b
+    return delta > -0.00001 * scale and delta < 0.00001 * scale
+
+private function at-paused-position bool throws playtest-error; seen shared ref observations
+    point = position; seen.player
+    return (near; seen.paused-x, point.x) and (near; seen.paused-y, point.y)
+
+private function round-plan playtest-timeline; capture-dir string
+    plan = instance playtest-timeline;
+    seen = shared ref (instance observations;)
+    title = 'res://title.tscn'
+    room = 'res://room.tscn'
+    result = 'res://result.tscn'
+    left = key-left;
+    right = key-right;
+    space = key-space;
+    escape = key-escape;
+    transmit = 'SPACE  •  TRANSMIT'
+
+    title-ready = function;
+        expect-focus; (current-scene;), 'Menu/Start', 'Title did not give Start keyboard focus'
+    plan.scene; title
+    plan.physics; 2
+    plan.action; title-ready
+    plan.screenshot; capture-dir, 'title'
+    if has-feature; 'movie'
+        plan.physics; 90
+    plan.tap; space
+    plan.scene; room
+
+    room-ready = function;
+        seen.room = current-scene;
+        seen.player = child; seen.room, 'Player'
+        seen.camera = child; seen.room, 'Player/Camera2D'
+        seen.score = child; seen.room, 'HUD/Score'
+        seen.prompt = child; seen.room, 'HUD/Prompt'
+        seen.clock = child; seen.room, 'HUD/Clock'
+        seen.timer = child; seen.room, 'ClockTimer'
+        require; (text; seen.score) == 'SIGNAL  0 / 1', 'A fresh room did not start with an empty inventory'
+        start = position; seen.player
+        seen.start-x = start.x
+        center = camera-center; seen.camera
+        seen.camera-x = center.x
+        require; (active-camera;) == seen.camera, 'Player camera did not become active'
+        key; left, true
+    observe-wall = function;
+        point = position; seen.player
+        seen.wall-x = point.x
+    turn-around = function;
+        key; left, false
+        point = position; seen.player
+        require; seen.wall-x >= 59.0 and seen.wall-x <= 62.0 and (near; seen.wall-x, point.x), "Player did not stop at the solid west wall: {point.x}"
+        key; right, true
+    reached-uplink = function bool;
+        return (text; seen.prompt) == transmit
+    release-right = function;
+        key; right, false
+    check-uplink = function;
+        point = position; seen.player
+        score = text; seen.score
+        prompt = text; seen.prompt
+        require; (current-scene;) == seen.room and point.x > seen.start-x and score == 'SIGNAL  1 / 1' and prompt == transmit, "Did not collect and reach the exit: x={point.x}, score={score}, prompt={prompt}"
+        center = camera-center; seen.camera
+        require; center.x > seen.camera-x, 'Camera did not follow the player'
+        seen.earned = score
+    plan.action; room-ready
+    plan.physics; 90
+    plan.action; observe-wall
+    plan.physics; 12
+    plan.action; turn-around
+    plan.until; (physics-frame;), 600, reached-uplink, 'Did not reach the uplink within 600 physics ticks'
+    plan.action; release-right
+    plan.physics; 2
+    plan.action; check-uplink
+    plan.screenshot; capture-dir, 'room'
+
+    hold-right = function;
+        key; right, true
+    pause-ready = function;
+        require; (paused;), 'Pause did not stop the scene'
+        expect-focus; seen.room, 'HUD/Pause/Resume', 'Pause did not focus Resume'
+        point = position; seen.player
+        seen.paused-x = point.x
+        seen.paused-y = point.y
+        seen.paused-clock = text; seen.clock
+    move-in-pause = function;
+        key; right, false
+        key; left, true
+    check-frozen = function;
+        key; left, false
+        require; (text; seen.clock) == seen.paused-clock and (at-paused-position; seen), 'Simulation or room timer advanced while paused'
+    check-resumed = function;
+        require; not (paused;), 'The focused Resume button did not unpause the scene'
+        require; (current-scene;) == seen.room, 'Confirming Resume also activated the exit underneath'
+        require; (text; seen.clock) != seen.paused-clock and (at-paused-position; seen), 'Timer did not resume or gameplay inherited a consumed input'
+    # Right is held on entry and released in the pause UI; it must not stick.
+    plan.action; hold-right
+    plan.physics; 2
+    plan.tap; escape
+    plan.action; pause-ready
+    plan.screenshot; capture-dir, 'pause'
+    plan.action; move-in-pause
+    plan.physics; 95
+    plan.action; check-frozen
+    plan.tap; space
+    plan.physics; 95
+    plan.action; check-resumed
+    plan.tap; space
+    plan.scene; result
+
+    check-result = function;
+        require; not ((is-live; seen.timer) or (is-live; seen.clock) or (is-live; seen.room)), 'Old room outlived its transition'
+        root = current-scene;
+        received = text; (child; root, 'Menu/Score')
+        earned = seen.earned
+        require; received == 'SIGNAL DELIVERED  •  1 / 1', "Score did not survive the transition: {earned} -> {received}"
+        expect-focus; root, 'Menu/Replay', 'Result did not focus Replay'
+    plan.physics; 95
+    plan.action; check-result
+    plan.screenshot; capture-dir, 'result'
+    plan.tap; space
+    plan.scene; room
+
+    check-replay = function;
+        root = current-scene;
+        require; (text; (child; root, 'HUD/Score')) == 'SIGNAL  0 / 1' and (node; root, 'Pickup') != 0, 'Replay did not start a fresh round'
+        seen.replay-clock = child; root, 'HUD/Clock'
+        require; (text; seen.replay-clock) == 'TIME  0 s', 'Replay inherited the old room clock'
+    leave-audio-room = function;
+        clock = text; seen.replay-clock
+        require; clock == 'TIME  1 s', 'Replay clock did not advance once: ' + clock
+        seen.voice = audio-playback; (child; (current-scene;), 'Music')
+        require; (is-live; seen.voice), 'Replay room music did not start a playback'
+        change-scene; title
+    await-mixer = function;
+        seen.mixer-deadline = (monotonic-ms;) + 2000
+    voice-released = function bool;
+        if not (is-live; seen.voice)
+            return true
+        require; (monotonic-ms;) < seen.mixer-deadline, 'Mixer retained the music after leaving its scene'
+        # Fixed-fps runs can transition in less than one real mixer cycle.
+        delay-ms; 1
+        return false
+    finish = function;
+        print; 'Signal Run playtest passed.'
+        quit; 0
+    plan.action; check-replay
+    plan.physics; 62
+    plan.action; leave-audio-room
+    plan.scene; title
+    plan.action; await-mixer
+    plan.until; (process-frame;), 2001, voice-released, 'Mixer retained the music after leaving its scene'
+    plan.action; finish
+    return move plan
+
+function main;
+    args = user-args;
+    capture-dir = ''
+    if args.length == 2
+        capture-dir = args[1]
+    plan = shared ref (round-plan; capture-dir)
+    tick = function; frame int64
+        try
+            plan.advance; frame
+        catch throwable as error
+            fail; (error.render;)
+    on-frame; tick

@@ -1,4 +1,7 @@
-extends "res://tests/round.gd"
+extends "media_probe.gd"
+
+func _initialize() -> void:
+	_run.call_deferred()
 
 # Run in real time: Godot's mixer has its own clock. The Dummy driver needs
 # no audio hardware, but still produces PCM on the ordinary mix buses.

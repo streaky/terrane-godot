@@ -1,4 +1,12 @@
-extends "res://tests/round.gd"
+extends "media_probe.gd"
+
+var capture_dir := ""
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() == 2 and args[0] == "--capture":
+		capture_dir = args[1]
+	_run.call_deferred()
 
 # Sample the actual lights in the same viewport frame. World -> viewport
 # conversion matters here: the camera follows the collector during the flash.
@@ -85,3 +93,17 @@ func _run() -> void:
 		return
 	print("Shared texture and shader, private flash and reset, interrupted scan and natural completions passed.")
 	quit()
+
+func _leave_audio_room() -> bool:
+	# Fixed-fps rendering can outpace the mixer; observe the voice, not a frame count.
+	var music := current_scene.get_node("Music") as AudioStreamPlayer
+	var voice: WeakRef = weakref(music.get_stream_playback())
+	if change_scene_to_file("res://title.tscn") != OK or not await _scene("res://title.tscn"):
+		return _fail("Could not leave the room for shutdown")
+	var deadline := Time.get_ticks_msec() + 2000
+	while voice.get_ref() != null and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+		await process_frame
+	if voice.get_ref() != null:
+		return _fail("Mixer retained the music after leaving its scene")
+	return true
