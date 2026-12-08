@@ -1,0 +1,37 @@
+namespace streaky/godot
+
+from /core/errors import throwable
+
+# A request from the scene callback. A scene change is complete only when the
+# callback observes the replacement root, not when the request is accepted.
+enum embedded-action
+    keep-running
+    change-scene; path string
+    quit
+
+public class embedded-error implements throwable
+    message string = ''
+
+    function construct; detail string
+        this.message = detail
+
+    function render string;
+        return this.message
+
+# Run a trusted Godot 4.7.2 Linux shared library and project on the executable's
+# main thread. Godot cannot be restarted in the same process. The project path
+# is a directory containing project.godot; do not also load this package as a
+# dynamic extension in the embedded project. Godot uses that directory as the
+# process working directory until shutdown.
+#
+# Setup runs before the initial scene loads and can register game behaviors.
+# Scene callbacks receive the active root's scene path (normally res://...),
+# once per observed instance, including the initial root. Godot drives its own
+# event handling; closing the window or requesting quit returns to the caller.
+public function run-embedded none throws embedded-error; engine-library string, project-directory string, headless bool, setup function to none, scene-changed function from string to embedded-action
+    # The pinned engine's in-process ABI and lifecycle are not projected.
+    failure string|none = rust
+        crate::embedded_host::run(&engine_library, &project_directory, headless, move || { setup(); }, move |path| scene_changed(path)).err()
+    if failure != none
+        throw instance embedded-error; failure
+    return none

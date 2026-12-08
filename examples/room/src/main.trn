@@ -1,0 +1,110 @@
+namespace room-demo
+
+from /core/errors import throwable
+from /core/process import arguments
+from /streaky/godot import embedded-action, embedded-error, run-embedded, scene-node-2d, scene-error, current-room, load-packed-scene, instantiate-scene, construct-node-2d, physics-position-2d, define-string-signal, connect-string-signal, emit-string-signal, disconnect-signal
+
+# Game-owned state survives the room transition; handles do not keep nodes alive.
+class trip
+    collected scene-node-2d|none = none
+    carried scene-node-2d|none = none
+    failure string = ''
+
+function require throws embedded-error; condition bool, detail string
+    if not condition
+        throw embedded-error; detail
+
+function required-node scene-node-2d throws embedded-error; node scene-node-2d|none, detail string
+    if node != none
+        return node
+    throw embedded-error; detail
+
+function score; payload string
+    print; 'score: ' + payload
+
+function inventory; payload string
+    print; 'inventory: ' + payload
+
+function collect bool throws throwable; gem scene-node-2d, payload string
+    if not (gem.is-live;)
+        return false
+    if not (emit-string-signal; gem, 'collected', payload)
+        throw embedded-error; 'collection could not be delivered'
+    gem.queue-free;
+    return true
+
+function enter-room throws throwable; room scene-node-2d, state shared ref trip
+    items = required-node; (room.child; 'Items'), 'room is missing Items'
+    packed = load-packed-scene; 'res://gem.tscn'
+    first = instantiate-scene; packed, items
+    second = instantiate-scene; packed, items
+    packed.release;
+    require; (first.identity;) != (second.identity;), 'instancing returned the same gem twice'
+    second.set-local-position; (instance physics-position-2d; 32.0, 48.0)
+    badge = construct-node-2d; second, 'InventoryTag'
+    found = required-node; (second.child; 'InventoryTag'), 'constructed child was not attached'
+    require; (found.identity;) == (badge.identity;), 'child lookup returned a different instance'
+    missing = second.child; 'NotHere'
+    require; missing == none, 'missing child unexpectedly resolved'
+
+    require; (define-string-signal; first, 'collected'), 'first signal unavailable'
+    require; (define-string-signal; second, 'collected'), 'second signal unavailable'
+    first-score = connect-string-signal; first, 'collected', room, score
+    second-score = connect-string-signal; second, 'collected', room, score
+    tracking = connect-string-signal; second, 'collected', badge, inventory
+    if first-score == none or second-score == none or tracking == none
+        throw embedded-error; 'could not subscribe to collection'
+    require; (collect; first, 'emerald'), 'first pickup failed'
+    require; not (collect; first, 'duplicate'), 'queued pickup was collected twice'
+
+    id = second.identity;
+    second.detach;
+    second.attach; items
+    require; (second.identity;) == id, 'reattachment changed identity'
+    at = second.local-position;
+    require; at.x == 32.0 and at.y == 48.0, 'local position changed'
+    require; (emit-string-signal; second, 'collected', 'stored'), 'delivery after reattachment failed'
+    if tracking != none
+        require; (disconnect-signal; tracking), 'inventory did not disconnect'
+        require; not (disconnect-signal; tracking), 'subscription disconnected twice'
+    state.collected = first
+    state.carried = second
+    # Carry this node into the next scene. Its old score receiver stays here.
+    second.detach;
+
+function enter-exit throws throwable; room scene-node-2d, state shared ref trip
+    first = required-node; state.collected, 'missing pickup identity'
+    gem = required-node; state.carried, 'missing carried gem'
+    require; not (first.is-live;), 'a freed pickup still resolves'
+    stale = false
+    try
+        first.name;
+    catch scene-error
+        stale = true
+    require; stale, 'property access did not reject a stale handle'
+    gem.attach; room
+    # No old-room score or disconnected inventory observer may receive this.
+    require; (emit-string-signal; gem, 'collected', 'departed'), 'carried signal was lost'
+    print; 'exit: carrying ' + (gem.name;)
+
+function setup;
+    return
+
+function main throws throwable;
+    args = arguments;
+    if args.length != 2
+        throw embedded-error; 'usage: room-demo ENGINE-LIBRARY PROJECT'
+    state = shared ref (instance trip;)
+    visit = function embedded-action; path string
+        try
+            room = required-node; (current-room;), 'active scene is not a Node2D'
+            if path == 'res://room.tscn'
+                enter-room; room, state
+                return instance embedded-action::change-scene; path = 'res://exit.tscn'
+            enter-exit; room, state
+        catch throwable as error
+            state.failure = error.message
+        return embedded-action::quit
+    run-embedded; args[0].text, args[1].text, true, setup, visit
+    if state.failure != ''
+        throw embedded-error; state.failure

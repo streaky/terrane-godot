@@ -1,0 +1,10 @@
+namespace panel
+
+from /streaky/godot import register-editor-behavior
+
+function arm-channel string; value string
+    return 'Armed: ' + value
+
+function main;
+    if not (register-editor-behavior; 'panel.arm', arm-channel)
+        print; 'Signal Panel: could not register panel.arm'

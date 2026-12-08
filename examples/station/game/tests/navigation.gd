@@ -1,0 +1,118 @@
+extends SceneTree
+
+const STATION := "res://station.tscn"
+const ARRIVAL_DISTANCE := 0.004
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _fail(message: String) -> void:
+	push_error(message)
+	quit(1)
+
+func _check_route(station: Node) -> String:
+	var rover := station.get_node("Navigation/Navigator") as Node3D
+	var waypoint := station.get_node("Navigation/Waypoint") as Node3D
+	var island := station.get_node("Navigation/IslandTarget") as Node3D
+	var arrived := station.get_node("Navigation/Status/Arrived") as Label3D
+	var following := station.get_node("Navigation/Status/Following") as Label3D
+	var following_partial := station.get_node("Navigation/Status/FollowingPartial") as Label3D
+	var blocked := station.get_node("Navigation/Status/Blocked") as Label3D
+	var map := rover.get_world_3d().navigation_map
+	var start := rover.global_position
+	var saw_motion := false
+	var saw_arrival := false
+	var partial := PackedVector3Array()
+
+	for tick in 300:
+		await physics_frame
+		var position := rover.global_position
+		if position.x > -0.49 and position.z > 1.23:
+			return "The rover cut across the missing corner instead of following the mesh path"
+		if following.visible and position.distance_to(start) > 0.1:
+			saw_motion = true
+		if arrived.visible:
+			if not partial.is_empty():
+				return "The partial leg incorrectly reported arrival"
+			if not saw_motion or position.distance_to(waypoint.global_position) > ARRIVAL_DISTANCE:
+				return "The reachable leg reported arrival before the rover reached the green waypoint"
+			saw_arrival = true
+		if following_partial.visible and partial.is_empty():
+			if not saw_arrival:
+				return "The rover requested the island before reaching the waypoint"
+			partial = NavigationServer3D.map_get_path(map, waypoint.global_position, island.global_position, true, 1)
+			if partial.size() < 2 or partial[-1].distance_to(island.global_position) < 0.5:
+				return "The disconnected station fixture did not yield a nontrivial partial path"
+		if blocked.visible:
+			if partial.is_empty() or position.distance_to(partial[-1]) > ARRIVAL_DISTANCE:
+				return "The rover reported blocked before physically reaching the partial endpoint"
+			for later_tick in 20:
+				await physics_frame
+				if arrived.visible or not blocked.visible or rover.global_position.distance_to(position) > ARRIVAL_DISTANCE:
+					return "The rover moved or reported arrival after reaching the partial endpoint"
+			return ""
+	return "The rover never reached the end of the partial path"
+
+func _check_no_route() -> String:
+	# The first station has already left. Use a new world so its map cannot
+	# contain any regions from that run. Both regions here are on layer 2,
+	# while the Terrane rover intentionally queries layer 1.
+	var station := (load(STATION) as PackedScene).instantiate() as Node3D
+	var walkable := station.get_node("Navigation/Walkable") as NavigationRegion3D
+	var island := station.get_node("Navigation/Island") as NavigationRegion3D
+	walkable.navigation_layers = 2
+	island.navigation_layers = 2
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	root.add_child(viewport)
+	viewport.add_child(station)
+	var rover := station.get_node("Navigation/Navigator") as Node3D
+	var waypoint := station.get_node("Navigation/Waypoint") as Node3D
+	var no_route := station.get_node("Navigation/Status/NoRoute") as Label3D
+	var start := rover.global_position
+	var map := rover.get_world_3d().navigation_map
+	var map_has_geometry := false
+	for tick in 120:
+		await physics_frame
+		if rover.global_position.distance_to(start) > ARRIVAL_DISTANCE:
+			return "The rover moved without a route"
+		if no_route.visible:
+			if NavigationServer3D.map_get_iteration_id(map) == 0:
+				return "An unsynchronized map was reported as no route"
+			if NavigationServer3D.map_get_path(map, start, waypoint.global_position, true, 2).is_empty():
+				continue
+			map_has_geometry = true
+			break
+	if not map_has_geometry:
+		return "A synchronized map with walkable geometry did not report no route on the requested layer"
+
+	# A valid empty snapshot must not permanently latch the rover in place:
+	# publish new layer data and let the same Terrane controller recover.
+	walkable.navigation_layers = 1
+	for tick in 120:
+		await physics_frame
+		if rover.global_position.distance_to(start) > 0.05:
+			if no_route.visible:
+				return "The rover moved but still reported no route after synchronization"
+			return ""
+	return "The rover never retried after the map published a usable route"
+
+func _run() -> void:
+	create_timer(12.0).timeout.connect(func(): _fail("Timed out waiting for station navigation"))
+	if change_scene_to_file(STATION) != OK:
+		_fail("Could not open the station scene")
+		return
+	await scene_changed
+	var station := current_scene
+	var failure := await _check_route(station)
+	if not failure.is_empty():
+		_fail(failure)
+		return
+	station.queue_free()
+	await process_frame
+	failure = await _check_no_route()
+	if not failure.is_empty():
+		_fail(failure)
+		return
+	print("Terrane followed exact and partial paths without false arrival, waited on a synchronized empty query, and resumed after a map update.")
+	quit()

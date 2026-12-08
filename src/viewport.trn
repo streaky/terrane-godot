@@ -1,0 +1,7 @@
+namespace streaky/godot
+
+# Shallow-copy this mesh surface's material and use the SubViewport's live albedo texture.
+public function bind-private-viewport-surface throws scene-error; mesh scene-node-3d, surface int64, owner scene-node-3d, viewport-path string
+    failure string|none = rust
+        crate::viewport::bind_private_surface(mesh.id, surface, owner.id, &viewport_path).err()
+    check-scene-failure; failure

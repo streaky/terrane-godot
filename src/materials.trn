@@ -1,0 +1,47 @@
+namespace streaky/godot
+
+from /core/errors import throwable
+
+enum resource-error-kind
+    scene-unavailable
+    invalid-path
+    missing
+    load-failed
+    wrong-type
+    invalid-target
+
+public class resource-error implements throwable
+    kind resource-error-kind = resource-error-kind::load-failed
+    path string = ''
+    expected-class string = ''
+    actual-class string|none = none
+    message string = ''
+
+    function render string;
+        return this.message
+
+# Resolve a Texture2D project asset and assign it to a Sprite2D on success.
+public function try-load-sprite-texture resource-error|none; sprite scene-node-2d, path string
+    failure resource-error|none = rust
+        crate::materials::assign_resource(sprite.id, &path, "Texture2D", "Sprite2D", "set_texture")
+            .err().map(Into::into)
+    return move failure
+
+# Resolve a ShaderMaterial project asset and assign it to this canvas item on success.
+public function try-load-canvas-shader-material resource-error|none; item scene-node-2d, path string
+    failure resource-error|none = rust
+        crate::materials::assign_resource(item.id, &path, "ShaderMaterial", "CanvasItem", "set_material")
+            .err().map(Into::into)
+    return move failure
+
+# Change the float uniform in the assigned material, including other users of that material.
+public function set-shader-float throws scene-error; item scene-node-2d, parameter string, value float64
+    failure string|none = rust
+        crate::materials::set_float(item.id, &parameter, value, false).err()
+    check-scene-failure; failure
+
+# Shallow-copy this item's material, set a float uniform, and install the copy on this item only.
+public function set-private-shader-float throws scene-error; item scene-node-2d, parameter string, value float64
+    failure string|none = rust
+        crate::materials::set_float(item.id, &parameter, value, true).err()
+    check-scene-failure; failure

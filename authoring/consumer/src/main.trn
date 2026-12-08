@@ -1,0 +1,60 @@
+namespace godot-physics-consumer
+
+from /core/build/consumer import
+    at, consumer-error, emit-error, emit-source, error-origin, get, quote-terrane-string, read-request, text, truth
+from /core/collections import set
+from /core/documents import document-value
+
+private function validate; declaration document-value
+    signature = get; declaration, 'signature'
+    parameters = get; signature, 'parameters'
+    if (text; (get; declaration, 'kind')) != 'callable' or (text; (get; declaration, 'visibility')) != 'public' or (get; signature, 'receiver').kind != 'none'
+        throw consumer-error; declaration, 'a physics behavior must be a public standalone function'
+    if (truth; (get; signature, 'async')) or (truth; (get; signature, 'throws')) or (truth; (get; signature, 'unsafe'))
+        throw consumer-error; declaration, 'a physics behavior must be synchronous, non-throwing and safe'
+    if (parameters.length;) != 2
+        throw consumer-error; declaration, 'a physics behavior takes a position and a delta in seconds'
+    index int = 0
+    while index < 2
+        parameter = at; parameters, index
+        if (truth; (get; parameter, 'mutable')) or (truth; (get; parameter, 'variadic'))
+            throw consumer-error; declaration, 'a physics behavior cannot have mutable or variadic parameters'
+        index = index + 1
+
+private function generate string; request document-value
+    declarations = get; request, 'declarations'
+    names set of string = set;
+    imports = "namespace generated/godot-physics\n\nfrom /streaky/godot import register-physics-2d as register\nfrom /streaky/godot-authoring import physics-binding-2d\n"
+    bindings = ''
+    registration = "\npublic function register-physics-behaviors;\n"
+    index int = 0
+    while index < (declarations.length;)
+        declaration = at; declarations, index
+        validate; declaration
+        identity = text; (get; declaration, 'identity')
+        pieces = identity.split; '::'
+        if pieces.length != 2
+            throw consumer-error; declaration, 'a physics behavior must be a public standalone function'
+        module-path = pieces[0]
+        name = pieces[1]
+        if names.contains; name
+            throw consumer-error; declaration, 'duplicate physics behavior key: ' + name
+        names.add; name
+        callback = name + '-callback'
+        binding = name + '-binding'
+        key = quote-terrane-string; name
+        imports = imports + "from {module-path} import {name} as {callback}\n"
+        bindings = bindings + "\npublic function {binding} physics-binding-2d;\n    return instance physics-binding-2d; {key}\n"
+        # The compiler checks the actual nominal callable type at this call,
+        # including aliases, borrowing and the return type. Metadata spellings
+        # are not enough to perform that part of validation.
+        registration = registration + "    register; ({binding};).key, {callback}\n"
+        index = index + 1
+    return imports + bindings + registration
+
+function main;
+    try
+        request = read-request;
+        emit-source; 'registration', (generate; request)
+    catch consumer-error as error
+        emit-error; (error-origin;), error.message

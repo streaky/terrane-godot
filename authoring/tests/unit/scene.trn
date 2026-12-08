@@ -1,0 +1,58 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+from /core/testing import assert-equal-string, fail
+
+private class scene-test-capture
+    text string = ''
+
+function test-arbitrary-node-composition;
+    plain = instance authored-node-kind-2d::plain;
+    root = instance authored-node-2d; 'Stage', plain
+    wing = instance authored-node-2d; 'Wing', plain, '.', (instance scene-point-2d; 12.0, -4.0)
+    group = instance authored-node-2d; 'Group', plain, 'Wing'
+    behavior = instance authored-node-kind-2d::physics; binding = (instance physics-binding-2d; 'step')
+    actor = instance authored-node-2d; 'Actor', behavior, 'Wing'
+    triangle = list; (instance scene-point-2d; 0.0, 0.0), (instance scene-point-2d; 1.0, 0.0), (instance scene-point-2d; 0.0, 1.0)
+    geometry = instance authored-node-kind-2d::polygon; color = (instance scene-color; 1.0, 0.5, 0.0), vertices = triangle
+    patch = instance authored-node-2d; 'Patch', geometry, 'Wing/Group', (instance scene-point-2d; 1.0, 2.0)
+    nodes = list; root, wing, actor, group, patch
+    capture = shared ref (instance scene-test-capture;)
+    sink = function; fragment string
+        capture.text = capture.text + fragment
+    write-scene-2d; sink, nodes
+    expected = ''.concat;
+        "[gd_scene format=3]\n\n[node name=\"Stage\" type=\"Node2D\"]\n",
+        "\n[node name=\"Wing\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(12.0, -4.0)\n",
+        "\n[node name=\"Actor\" type=\"TerranePhysicsNode2D\" parent=\"Wing\"]\nbehavior = &\"step\"\n",
+        "\n[node name=\"Group\" type=\"Node2D\" parent=\"Wing\"]\n",
+        "\n[node name=\"Patch\" type=\"Polygon2D\" parent=\"Wing/Group\"]\nposition = Vector2(1.0, 2.0)\n",
+        "color = Color(1.0, 0.5, 0.0, 1.0)\npolygon = PackedVector2Array(0.0, 0.0, 1.0, 0.0, 0.0, 1.0)\n"
+    assert-equal-string; expected, capture.text
+
+private function expect-tree-error; nodes ref list of authored-node-2d, expected string
+    capture = shared ref (instance scene-test-capture;)
+    sink = function; fragment string
+        capture.text = fragment
+    try
+        write-scene-2d; sink, nodes
+        fail; 'accepted an invalid scene tree'
+    catch scene-authoring-error as error
+        assert-equal-string; expected, error.message
+        assert-equal-string; '', capture.text
+
+function test-invalid-tree-does-not-reach-sink;
+    plain = instance authored-node-kind-2d::plain;
+    root = instance authored-node-2d; 'Stage', plain
+    wing = instance authored-node-2d; 'Wing', plain, '.'
+    group = instance authored-node-2d; 'Group', plain, 'Wing'
+    empty list of authored-node-2d = list;
+    expect-tree-error; empty, 'a scene needs a root node'
+    rootless = list; wing
+    expect-tree-error; rootless, 'parent of Wing must precede it: .'
+    extra-root = list; root, root
+    expect-tree-error; extra-root, 'a scene can have only one root node'
+    forward-parent = list; root, group, wing
+    expect-tree-error; forward-parent, 'parent of Group must precede it: Wing'
+    duplicate = list; root, wing, group, group
+    expect-tree-error; duplicate, 'duplicate node path: Wing/Group'

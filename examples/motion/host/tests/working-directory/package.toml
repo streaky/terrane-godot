@@ -1,0 +1,12 @@
+package = "embedded-cwd-test"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+embedded-cwd-test = "src"
+
+[terrane-dependencies.streaky.godot]
+path = "../../../../.."
+
+[profile]
+capabilities = ["build", "process", "filesystem"]

@@ -1,0 +1,22 @@
+package = "motion-host"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+motion-host = "src"
+
+[terrane-dependencies.streaky.godot]
+path = "../../.."
+
+[terrane-dependencies.example.motion-rules]
+path = "../rules"
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../authoring"
+
+[consumers.physics]
+tool = "streaky/godot-authoring::physics"
+declarations = ["/example/motion-rules::slide-right"]
+
+[profile]
+capabilities = ["build", "process", "filesystem"]

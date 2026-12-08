@@ -1,0 +1,6 @@
+namespace godot-motion
+
+from /generated/godot-physics import register-physics-behaviors
+
+function main;
+    register-physics-behaviors;

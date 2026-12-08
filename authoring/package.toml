@@ -1,0 +1,9 @@
+package = "streaky/godot-authoring"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"streaky/godot-authoring" = "src"
+
+[consumer-tools]
+physics = "consumer/package.toml"

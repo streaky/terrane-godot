@@ -1,0 +1,38 @@
+namespace example/round-rules
+
+public class round-state
+    score int = 0
+    seconds int = 0
+    paused bool = false
+    finished bool = false
+
+public function start-round; state shared ref round-state
+    state.score = 0
+    state.seconds = 0
+    state.paused = false
+    state.finished = false
+
+public function set-round-paused; state shared ref round-state, paused bool
+    if not state.finished
+        state.paused = paused
+
+public function collect-signal bool; state shared ref round-state
+    if state.paused or state.finished or state.score != 0
+        return false
+    state.score = 1
+    return true
+
+public function advance-clock bool; state shared ref round-state
+    if state.paused or state.finished
+        return false
+    state.seconds = state.seconds + 1
+    return true
+
+public function can-transmit bool; state shared ref round-state, in-range bool
+    return in-range and state.score == 1 and not state.paused and not state.finished
+
+public function transmit bool; state shared ref round-state, in-range bool
+    if not (can-transmit; state, in-range)
+        return false
+    state.finished = true
+    return true

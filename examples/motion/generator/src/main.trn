@@ -1,0 +1,36 @@
+namespace motion-generator
+
+from /core/collections import list
+from /core/encodings import utf8
+from /core/streams import stdout
+from /generated/godot-physics import slide-right-binding
+from /streaky/godot-authoring import
+    authored-node-2d, authored-node-kind-2d, scene-authoring-error, scene-color, scene-point-2d, write-scene-2d
+
+function main;
+    root = instance authored-node-2d; 'Motion', (instance authored-node-kind-2d::plain;)
+    movement = instance authored-node-kind-2d::physics; binding = (slide-right-binding;)
+    first = instance authored-node-2d; 'First', movement, '.', (instance scene-point-2d; 112.0, 128.0)
+    first-geometry = instance authored-node-kind-2d::polygon;
+        color = (instance scene-color; 0.28, 0.86, 0.97),
+        vertices = list;
+            (instance scene-point-2d; -18.0, -16.0),
+            (instance scene-point-2d; 19.0, 0.0),
+            (instance scene-point-2d; -18.0, 16.0)
+    first-marker = instance authored-node-2d; 'Marker', first-geometry, first.name
+    second = instance authored-node-2d; 'Second', movement, '.', (instance scene-point-2d; 208.0, 232.0)
+    second-geometry = instance authored-node-kind-2d::polygon;
+        color = (instance scene-color; 1.0, 0.67, 0.25),
+        vertices = list;
+            (instance scene-point-2d; 0.0, -19.0),
+            (instance scene-point-2d; 19.0, 0.0),
+            (instance scene-point-2d; 0.0, 19.0),
+            (instance scene-point-2d; -19.0, 0.0)
+    second-marker = instance authored-node-2d; 'Marker', second-geometry, second.name
+    output = (stdout;).text; utf8
+    write = function; text string
+        result = output.write-all; text
+        if result.failed
+            throw scene-authoring-error; 'could not write scene: ' + result.message
+    nodes = list; root, first, first-marker, second, second-marker
+    write-scene-2d; write, nodes

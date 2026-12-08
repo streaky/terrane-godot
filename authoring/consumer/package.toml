@@ -1,0 +1,9 @@
+package = "godot-physics-consumer"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+"godot-physics-consumer" = "src"
+
+[profile]
+capabilities = ["build", "process"]

@@ -1,0 +1,148 @@
+namespace streaky/godot
+
+from /core/errors import throwable
+from /deps/godot/builtin import StringName as native-node-name
+from /deps/godot/classes import Node as native-scene-node
+
+public class scene-error implements throwable
+    message string = ''
+
+    function construct; detail string
+        this.message = detail
+
+    function render string;
+        return this.message
+
+# A stable, non-owning identity for one live Godot Node2D. Copying the handle
+# does not copy the node. Only identity is meaningful on every thread.
+public class scene-node-2d
+    private id int64
+
+    private function construct; id int64
+        this.id = id
+
+    public function identity int64;
+        return this.id
+
+    public function is-live bool;
+        # Godot instance lookup and the scene-thread guard are not projected.
+        return rust
+            crate::scene_runtime::is_live(self.id)
+
+    public function name string throws scene-error;
+        # Lend the engine base to the projected Node API for this call only.
+        result godot-scene-outcome of string = rust
+            use crate::scene_runtime::{outcome, resolve};
+            outcome(resolve(self.id).map(|node| crate::read_scene_node_name(&node)))
+        return scene-value; move result
+
+    public function local-position physics-position-2d throws scene-error;
+        # Borrow the checked native handle only while calling the projected getter.
+        result godot-scene-outcome of physics-position-2d = rust
+            use crate::scene_runtime::{outcome, resolve};
+            outcome(resolve(self.id).map(|node| crate::read_physics_position(&node)))
+        return scene-value; move result
+
+    public function set-local-position throws scene-error; position physics-position-2d
+        # Borrow the checked native handle only while calling the projected setter.
+        failure string|none = rust
+            crate::scene_runtime::resolve(self.id).map(|mut node| crate::write_physics_position(&mut node, position)).err()
+        check-scene-failure; failure
+
+    public function child scene-node-2d|none throws scene-error; path string
+        # The boundary combines scene-thread lookup with the checked Gd downcast.
+        result godot-scene-outcome of (int64|none) = rust
+            use crate::scene_runtime::{child, outcome};
+            outcome(child(self.id, &path))
+        return optional-scene-node; move result
+
+    public function detach throws scene-error;
+        # Node ownership transitions must be coordinated with the native tree.
+        failure string|none = rust
+            crate::scene_runtime::detach(self.id).err()
+        check-scene-failure; failure
+
+    public function attach throws scene-error; parent scene-node-2d
+        # Node ownership transitions must be coordinated with the native tree.
+        failure string|none = rust
+            crate::scene_runtime::attach(self.id, parent.id).err()
+        check-scene-failure; failure
+
+    public function queue-free throws scene-error;
+        # Queue through the same scene-thread guard as other ownership changes.
+        failure string|none = rust
+            crate::scene_runtime::queue_free(self.id).err()
+        check-scene-failure; failure
+
+# A loaded Godot PackedScene that can instantiate independent scene roots.
+# Copies name the same resource lease. Release it explicitly when done, or
+# leave it for scene shutdown. Releasing it does not affect spawned instances.
+public class scene-packed-resource
+    private id int64
+
+    private function construct; id int64
+        this.id = id
+
+    public function release throws scene-error;
+        # Native PackedScene references must be dropped on the scene thread.
+        failure string|none = rust
+            crate::scene_runtime::release(self.id).err()
+        check-scene-failure; failure
+
+public function current-room scene-node-2d|none throws scene-error;
+    # Thread-guarded engine singleton lookup and checked root downcast.
+    result godot-scene-outcome of (int64|none) = rust
+        use crate::scene_runtime::{current_room, outcome};
+        outcome(current_room())
+    return optional-scene-node; move result
+
+public function load-packed-scene scene-packed-resource throws scene-error; path string
+    # The generic typed resource loader and thread-local ownership are not projected.
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::{load, outcome};
+        outcome(load(&path))
+    return instance scene-packed-resource; (scene-value; move result)
+
+public function instantiate-scene scene-node-2d throws scene-error; packed scene-packed-resource, parent scene-node-2d
+    # Keep native instantiate/cast/attach and rollback together.
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::{instantiate, outcome};
+        outcome(instantiate(packed.id, parent.id))
+    return instance scene-node-2d; (scene-value; move result)
+
+public function construct-node-2d scene-node-2d throws scene-error; parent scene-node-2d, name string
+    # Keep native allocation/attach and rollback together.
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::{construct, outcome};
+        outcome(construct(parent.id, &name))
+    return instance scene-node-2d; (scene-value; move result)
+
+# Move the native result into source values so Terrane can infer the
+# throwable ABI. Remove this carrier when inline Rust can return a typed
+# source-visible throwable result directly.
+enum godot-scene-outcome of (T)
+    success; value T
+    failure; detail string
+
+private function check-scene-failure throws scene-error; failure string|none
+    if failure != none
+        throw instance scene-error; failure
+
+private function scene-value of (T) T throws scene-error; result (godot-scene-outcome of T)
+    match move result
+        case godot-scene-outcome::success; value
+            return move value
+        case godot-scene-outcome::failure; detail
+            throw instance scene-error; detail
+
+private function optional-scene-node scene-node-2d|none throws scene-error; result (godot-scene-outcome of (int64|none))
+    id = scene-value; move result
+    if id != none
+        return instance scene-node-2d; id
+    return none
+
+private function read-scene-node-name string; node ref native-scene-node
+    name native-node-name = node.get_name;
+    # StringName's display-to-source-string conversion is not projected.
+    return rust
+        name.to_string()

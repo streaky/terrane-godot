@@ -1,0 +1,46 @@
+namespace streaky/godot
+
+from /core/collections import list
+
+# Paths are ordered world-space points from Godot, including the projected
+# start and the reachable end. A result does not imply the actor has arrived.
+enum navigation-path-status-3d
+    waiting-for-map
+    no-route
+    reaches-target
+    partial
+
+public class navigation-path-3d
+    status navigation-path-status-3d
+    points list of scene-vector-3d
+
+    private function construct; status navigation-path-status-3d, points list of scene-vector-3d
+        this.status = status
+        this.points = move points
+
+public function query-navigation-path-3d navigation-path-3d throws scene-error; world-owner scene-node-3d, start scene-vector-3d, target scene-vector-3d, layers uint32, target-tolerance float64
+    if not target-tolerance.finite or target-tolerance < 0.0
+        throw instance scene-error; 'Navigation target tolerance must be finite and nonnegative'
+    owner = world-owner.identity;
+    # World3D and NavigationServer3D are omitted from the minimal projection.
+    # Convert the native packed points once into an owned Terrane list.
+    result godot-scene-outcome of ((list of scene-vector-3d)|none) = rust
+        use crate::navigation::{path, point};
+        use crate::scene_runtime::outcome;
+        outcome(path(owner, &start, &target, layers).map(|array| {
+            array.map(|points| terrane_collection_support::List::new(points.as_slice().iter().map(point).collect()))
+        }))
+    points = scene-value; move result
+    if points != none
+        return classify-navigation-path; move points, target, target-tolerance
+    return instance navigation-path-3d; navigation-path-status-3d::waiting-for-map, (list;)
+
+private function classify-navigation-path navigation-path-3d; points list of scene-vector-3d, target ref scene-vector-3d, target-tolerance float64
+    if points.length == 0
+        return instance navigation-path-3d; navigation-path-status-3d::no-route, move points
+    end = points[points.length - 1]
+    horizontal = (end.x - target.x).hypotenuse; (end.z - target.z)
+    distance = horizontal.hypotenuse; (end.y - target.y)
+    if distance <= target-tolerance
+        return instance navigation-path-3d; navigation-path-status-3d::reaches-target, move points
+    return instance navigation-path-3d; navigation-path-status-3d::partial, move points

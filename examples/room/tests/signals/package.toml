@@ -1,0 +1,12 @@
+package = "room-signal-test"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+room-signal-test = "src"
+
+[terrane-dependencies.streaky.godot]
+path = "../../../.."
+
+[profile]
+capabilities = ["build", "process", "filesystem"]

@@ -1,0 +1,12 @@
+package = "room-demo"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+room-demo = "src"
+
+[terrane-dependencies.streaky.godot]
+path = "../.."
+
+[profile]
+capabilities = ["build", "process", "filesystem"]

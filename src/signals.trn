@@ -1,0 +1,52 @@
+namespace streaky/godot
+
+# A connection identifier, not an owner of either node or the callback.
+public class signal-subscription
+    private emitter-id int64
+    private signal-name string
+    private serial int64
+
+    private function construct; emitter-id int64, signal-name string, serial int64
+        this.emitter-id = emitter-id
+        this.signal-name = signal-name
+        this.serial = serial
+
+# Declare an engine signal with one String argument on this node.
+public function define-string-signal bool; emitter scene-node-2d, name string
+    # Signal declarations need a checked live emitter and Godot signature
+    # metadata. Remove this adapter when Terrane can resolve the emitter and
+    # define the one-String signature through projected calls: an identical
+    # declaration succeeds again, but a conflicting one fails.
+    defined bool = rust
+        crate::scene_signals::define(emitter.id, &name)
+    return defined
+
+# Connect to a previously declared one-String signal on the scene thread.
+public function connect-string-signal signal-subscription|none; emitter scene-node-2d, name string, receiver scene-node-2d, callback function from string to none
+    # Terrane cannot yet turn this closure into a receiver-linked Godot Callable.
+    # Remove the adapter when projected connections can deliver reentrantly,
+    # skip receivers queued for deletion and release the closure on disconnect
+    # or engine teardown.
+    serial int64|none = rust
+        crate::scene_signals::connect(emitter.id, &name, receiver.id, callback)
+    if serial != none
+        return instance signal-subscription; emitter.id, name, serial
+    return none
+
+# Emit synchronously using Godot's signal dispatch.
+public function emit-string-signal bool; emitter scene-node-2d, name string, payload string
+    # Keep this adapter until projected calls can validate the signature, marshal
+    # a String into the Variant argument list and emit synchronously. An
+    # incompatible signature must fail; a signal with no subscribers succeeds.
+    emitted bool = rust
+        crate::scene_signals::emit(emitter.id, &name, &payload)
+    return emitted
+
+# Disconnect this exact connection. It is safe to call again after teardown.
+public function disconnect-signal bool; subscription signal-subscription
+    # Terrane cannot project the exact engine connection's Callable from this
+    # non-owning token. Remove the adapter when Terrane can disconnect that one
+    # connection, including during delivery and after the engine tears it down.
+    disconnected bool = rust
+        crate::scene_signals::disconnect(subscription.emitter_id, &subscription.signal_name, subscription.serial)
+    return disconnected

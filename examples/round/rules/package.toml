@@ -1,0 +1,6 @@
+package = "example/round-rules"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/round-rules" = "src"

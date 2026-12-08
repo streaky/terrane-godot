@@ -1,0 +1,298 @@
+//! The build-cost profile omits typed control and timer calls. Native hooks also
+//! provide input delivery and receiver-linked callbacks; see `playable_ui` in
+//! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use godot::classes::node::ProcessMode;
+use godot::classes::{INode, INode2D, InputEvent, Node, Node2D};
+use godot::global::Error;
+use godot::init::is_editor_hint;
+use godot::prelude::*;
+
+use crate::SceneNode2d;
+use crate::scene_runtime::{require_scene_thread, resolve, resolve_descendant};
+use crate::scene_signals::{link_gui_input, link_void};
+
+type ReadyHook = Arc<dyn Fn(SceneNode2d) + Send + Sync>;
+type KeyHook = Arc<dyn Fn(i64, bool, bool) -> bool + Send + Sync>;
+type VoidHook = Arc<dyn Fn() + Send + Sync>;
+
+thread_local! {
+    static READY: RefCell<HashMap<StringName, ReadyHook>> = RefCell::default();
+}
+
+pub(crate) fn register_ready(name: &str, callback: ReadyHook) -> bool {
+    if require_scene_thread().is_err() || name.is_empty() || name.contains('\0') {
+        return false;
+    }
+    let name = StringName::from(name);
+    READY.with_borrow_mut(|hooks| {
+        if let std::collections::hash_map::Entry::Vacant(entry) = hooks.entry(name) {
+            entry.insert(callback);
+            true
+        } else {
+            false
+        }
+    })
+}
+
+pub(crate) fn end() {
+    READY.with(|hooks| drop(hooks.take()));
+}
+
+#[derive(GodotClass)]
+#[class(base = Node2D, init)]
+struct TerraneUiNode2D {
+    base: Base<Node2D>,
+    #[export]
+    behavior: StringName,
+}
+
+#[godot_api]
+impl INode2D for TerraneUiNode2D {
+    fn ready(&mut self) {
+        if is_editor_hint() {
+            return;
+        }
+        let Some(callback) = READY.with_borrow(|hooks| hooks.get(&self.behavior).cloned()) else {
+            godot_error!(
+                "TerraneUiNode2D: unregistered ready behavior `{}`",
+                self.behavior
+            );
+            return;
+        };
+        let id = self.base().instance_id().to_i64();
+        // Let synchronous engine operations reenter the native object while the
+        // user callback runs, without carrying the registry borrow into it.
+        let _guard = self.base_mut();
+        callback(SceneNode2d { id });
+    }
+}
+
+pub(crate) fn connect_key(owner: i64, unhandled: bool, callback: KeyHook) -> bool {
+    let Ok(mut parent) = resolve(owner) else {
+        return false;
+    };
+    let listener = Gd::<TerraneKeyboardListener>::from_init_fn(|base| TerraneKeyboardListener {
+        base,
+        owner,
+        unhandled,
+        callback,
+    });
+    // The listener inherits the owner's process mode and is freed with it.
+    parent.add_child(&listener);
+    let attached = listener.get_parent().is_some();
+    if !attached {
+        listener.free();
+    }
+    attached
+}
+
+#[derive(GodotClass)]
+#[class(base = Node, no_init)]
+struct TerraneKeyboardListener {
+    base: Base<Node>,
+    owner: i64,
+    unhandled: bool,
+    callback: KeyHook,
+}
+
+#[godot_api]
+impl INode for TerraneKeyboardListener {
+    fn ready(&mut self) {
+        let unhandled = self.unhandled;
+        self.base_mut().set_process_input(!unhandled);
+        self.base_mut().set_process_unhandled_input(unhandled);
+    }
+
+    fn input(&mut self, event: Gd<InputEvent>) {
+        self.deliver(event);
+    }
+
+    fn unhandled_input(&mut self, event: Gd<InputEvent>) {
+        self.deliver(event);
+    }
+}
+
+impl TerraneKeyboardListener {
+    fn deliver(&mut self, mut event: Gd<InputEvent>) {
+        if !event.is_class("InputEventKey") || resolve(self.owner).is_err() {
+            return;
+        }
+        let Some(mut viewport) = self.base().get_viewport() else {
+            return;
+        };
+        let Some(keycode) = event
+            .try_call("get_keycode", &[])
+            .ok()
+            .and_then(|value| value.try_to::<i64>().ok())
+        else {
+            return;
+        };
+        let callback = Arc::clone(&self.callback);
+        // Keep the current viewport even if the callback replaces its scene.
+        let _guard = self.base_mut();
+        if callback(keycode, event.is_pressed(), event.is_echo()) {
+            viewport.set_input_as_handled();
+        }
+    }
+}
+
+pub(crate) fn connect_button(owner: i64, path: &str, callback: VoidHook) -> bool {
+    let Some(mut button) = resolve_descendant(owner, path)
+        .ok()
+        .filter(|node| node.is_class("BaseButton"))
+    else {
+        return false;
+    };
+    let event_id = Arc::new(AtomicI64::new(0));
+    let button_id = button.instance_id();
+    let pending = Arc::clone(&event_id);
+    let observe = link_gui_input(
+        owner,
+        Arc::new(move |event| {
+            // BaseButton handles this built-in action in its native GUI
+            // handler, after gui_input is emitted. Don't intercept it here.
+            if !event.is_echo() && event.is_action_ex("ui_accept").exact_match(true).done() {
+                let Ok(mut button) = Gd::<Node>::try_from_instance_id(button_id) else {
+                    return;
+                };
+                if control_flag(&mut button, "has_focus") == Some(true)
+                    && control_flag(&mut button, "is_disabled") == Some(false)
+                {
+                    pending.store(event.instance_id().to_i64(), Ordering::Relaxed);
+                }
+            }
+        }),
+    );
+    let pressed = link_void(owner, callback);
+    if button.connect("gui_input", &observe) != Error::OK {
+        return false;
+    }
+    if button.connect("pressed", &pressed) != Error::OK {
+        button.disconnect("gui_input", &observe);
+        return false;
+    }
+    let mut guard =
+        Gd::<TerraneButtonInput>::from_init_fn(|base| TerraneButtonInput { base, event_id });
+    guard.set_process_mode(ProcessMode::ALWAYS);
+    button.add_child(&guard);
+    if guard.get_parent().is_none() {
+        guard.free();
+        button.disconnect("pressed", &pressed);
+        button.disconnect("gui_input", &observe);
+        return false;
+    }
+    true
+}
+
+fn control_flag(node: &mut Node, method: &str) -> Option<bool> {
+    node.try_call(method, &[]).ok()?.try_to::<bool>().ok()
+}
+
+// Only the exact event delivered to the focused button can be consumed. The
+// shortcut stage runs after native GUI processing, even if the callback hid
+// the button, but before gameplay's unhandled-input stage.
+#[derive(GodotClass)]
+#[class(base = Node, no_init)]
+struct TerraneButtonInput {
+    base: Base<Node>,
+    event_id: Arc<AtomicI64>,
+}
+
+#[godot_api]
+impl INode for TerraneButtonInput {
+    fn input(&mut self, _event: Gd<InputEvent>) {
+        self.event_id.store(0, Ordering::Relaxed);
+    }
+
+    fn shortcut_input(&mut self, event: Gd<InputEvent>) {
+        if self.event_id.swap(0, Ordering::Relaxed) == event.instance_id().to_i64()
+            && let Some(mut viewport) = self.base().get_viewport()
+        {
+            viewport.set_input_as_handled();
+        }
+    }
+}
+
+pub(crate) fn connect_timer(owner: i64, path: &str, callback: VoidHook) -> bool {
+    let Some(mut timer) = resolve_descendant(owner, path)
+        .ok()
+        .filter(|node| node.is_class("Timer"))
+    else {
+        return false;
+    };
+    timer.connect("timeout", &link_void(owner, callback)) == Error::OK
+}
+
+pub(crate) fn start_timer(owner: i64, path: &str) -> bool {
+    let Some(mut timer) = resolve_descendant(owner, path)
+        .ok()
+        .filter(|node| node.is_class("Timer") && node.is_inside_tree())
+    else {
+        return false;
+    };
+    timer.try_call("start", &[]).is_ok()
+}
+
+pub(crate) fn focus(owner: i64, path: &str, grab: bool) -> bool {
+    let Some(mut node) = control(owner, path) else {
+        return false;
+    };
+    let method = if grab { "grab_focus" } else { "release_focus" };
+    node.try_call(method, &[]).is_ok()
+}
+
+pub(crate) fn set_visible(owner: i64, path: &str, visible: bool) -> bool {
+    let Some(node) = control(owner, path) else {
+        return false;
+    };
+    let Ok(mut canvas_item) = node.try_cast::<godot::classes::CanvasItem>() else {
+        return false;
+    };
+    crate::write_ui_visibility(&mut canvas_item, visible);
+    true
+}
+
+pub(crate) fn set_text(owner: i64, path: &str, text: &str) -> bool {
+    if text.contains('\0') {
+        return false;
+    }
+    let Some(mut node) = control(owner, path) else {
+        return false;
+    };
+    node.try_call("set_text", &[GString::from(text).to_variant()]).is_ok()
+}
+
+fn control(owner: i64, path: &str) -> Option<Gd<Node>> {
+    resolve_descendant(owner, path)
+        .ok()
+        .filter(|node| node.is_class("Control"))
+}
+
+pub(crate) fn set_paused(owner: i64, paused: bool) -> bool {
+    let Some(mut tree) = owner_tree(owner) else {
+        return false;
+    };
+    crate::write_ui_paused(&mut tree, paused);
+    true
+}
+
+pub(crate) fn change_scene(owner: i64, path: &str) -> bool {
+    if path.is_empty() || path.contains('\0') {
+        return false;
+    }
+    let Some(mut tree) = owner_tree(owner) else {
+        return false;
+    };
+    tree.change_scene_to_file(&GString::from(path)) == Error::OK
+}
+
+fn owner_tree(owner: i64) -> Option<Gd<godot::classes::SceneTree>> {
+    let node = resolve(owner).ok()?;
+    node.is_inside_tree().then(|| node.get_tree())
+}

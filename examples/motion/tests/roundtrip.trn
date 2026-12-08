@@ -1,0 +1,26 @@
+namespace motion-roundtrip
+
+from /core/collections import list
+from /core/encodings import utf8
+from /core/streams import stdout
+from /streaky/godot-authoring import
+    authored-node-2d, authored-node-kind-2d, scene-authoring-error, scene-color, scene-point-2d, write-scene-2d
+
+function main;
+    large = 100000000000000000000.0
+    tiny = 0.00000000000000000001
+    negative-tiny = -0.000000000000000012345
+    root = instance authored-node-2d; 'Roundtrip', (instance authored-node-kind-2d::plain;), position = (instance scene-point-2d; tiny, negative-tiny)
+    vertices = list;
+        (instance scene-point-2d; large, 0.0),
+        (instance scene-point-2d; 0.0, -large),
+        (instance scene-point-2d; tiny, negative-tiny)
+    geometry = instance authored-node-kind-2d::polygon; color = (instance scene-color; large, -large, tiny, negative-tiny), vertices = vertices
+    polygon = instance authored-node-2d; 'Polygon', geometry, '.', (instance scene-point-2d; large, -large)
+    output = (stdout;).text; utf8
+    write = function; text string
+        result = output.write-all; text
+        if result.failed
+            throw scene-authoring-error; 'could not write scene: ' + result.message
+    nodes = list; root, polygon
+    write-scene-2d; write, nodes

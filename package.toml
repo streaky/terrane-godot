@@ -1,0 +1,30 @@
+package = "streaky/godot"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"streaky/godot" = "src"
+
+[profile]
+capabilities = ["build"]
+
+[rust-dependencies.godot]
+version = "=0.5.5"
+features = ["api-4-7"]
+default-features = false
+effects = ["build"]
+
+[rust-modules]
+godot_bridge = "rust/godot_bridge.rs"
+embedded_host = "rust/embedded_host.rs"
+scene_runtime = "rust/scene_runtime.rs"
+scene_signals = "rust/scene_signals.rs"
+playable_physics = "rust/playable_physics.rs"
+playable_ui = "rust/playable_ui.rs"
+materials = "rust/materials.rs"
+animation = "rust/animation.rs"
+audio = "rust/audio.rs"
+spatial = "rust/spatial.rs"
+viewport = "rust/viewport.rs"
+navigation = "rust/navigation.rs"
+editor_behaviors = "rust/editor_behaviors.rs"

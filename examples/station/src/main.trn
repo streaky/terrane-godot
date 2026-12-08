@@ -1,0 +1,12 @@
+namespace station
+
+from /streaky/godot import scene-node-3d, register-spatial-ready
+
+function main;
+    model = register-model;
+    register-route;
+    ready = function; root scene-node-3d
+        model-ready; root, model
+        monitor-ready; root
+    if not (register-spatial-ready; 'station', ready)
+        print; 'Survey Station: could not register the station ready callback'

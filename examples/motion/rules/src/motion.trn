@@ -1,0 +1,6 @@
+namespace example/motion-rules
+
+from /streaky/godot import physics-position-2d
+
+public function slide-right physics-position-2d; position physics-position-2d, delta float64
+    return instance physics-position-2d; (position.x + 30.0 * delta), position.y

@@ -1,0 +1,12 @@
+package = "example/motion-rules"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/motion-rules" = "src"
+
+[terrane-dependencies.streaky.godot]
+path = "../../.."
+
+[profile]
+capabilities = ["build"]

@@ -1,0 +1,164 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list, set
+from /core/errors import throwable
+
+public class scene-authoring-error implements throwable
+    message string
+
+    function construct; message string
+        this.message = message
+
+    function render string;
+        return this.message
+
+# The physics consumer derives this key and checks the corresponding callback.
+public class physics-binding-2d
+    key string
+
+    function construct; key string
+        this.key = key
+
+public class scene-point-2d
+    x float64
+    y float64
+
+    function construct; x float64, y float64
+        this.x = x
+        this.y = y
+
+public class scene-color
+    red float64
+    green float64
+    blue float64
+    alpha float64
+
+    function construct; red float64, green float64, blue float64, alpha float64 = 1.0
+        this.red = red
+        this.green = green
+        this.blue = blue
+        this.alpha = alpha
+
+enum authored-node-kind-2d
+    plain
+    physics; binding physics-binding-2d
+    polygon; color scene-color, vertices list of scene-point-2d
+
+public class authored-node-2d
+    name string
+    kind authored-node-kind-2d
+    parent string|none
+    position scene-point-2d|none
+
+    function construct; name string, kind authored-node-kind-2d, parent string|none = none, position scene-point-2d|none = none
+        this.name = name
+        this.kind = kind
+        this.parent = parent
+        this.position = position
+
+private function require-name; name string
+    if name == ''
+        throw scene-authoring-error; 'scene names and behavior keys must not be empty'
+    allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'
+    for scalar in name.scalars
+        if not (allowed.contains; scalar)
+            throw scene-authoring-error; 'invalid scene name or behavior key: ' + name
+
+private function require-point; point ref scene-point-2d, name string
+    if not point.x.finite or not point.y.finite
+        throw scene-authoring-error; 'non-finite scene coordinate for ' + name
+
+private function validate-kind; kind ref authored-node-kind-2d, name string
+    match ref kind
+        case authored-node-kind-2d::plain
+            return
+        case authored-node-kind-2d::physics; binding
+            require-name; binding.key
+        case authored-node-kind-2d::polygon; color, vertices
+            if not color.red.finite or not color.green.finite or not color.blue.finite or not color.alpha.finite
+                throw scene-authoring-error; 'non-finite scene color for ' + name
+            if vertices.length < 3
+                throw scene-authoring-error; 'a polygon needs at least three points: ' + name
+            for vertex in vertices
+                require-point; vertex, name
+
+private function validate-nodes; nodes ref list of authored-node-2d
+    if nodes.length == 0
+        throw scene-authoring-error; 'a scene needs a root node'
+    paths set of string = set;
+    for node in nodes
+        name = node.name
+        require-name; name
+        parent = node.parent
+        if parent != none
+            if not (paths.contains; parent)
+                throw scene-authoring-error; "parent of {name} must precede it: {parent}"
+            path = name
+            if parent != '.'
+                path = "{parent}/{name}"
+            if paths.contains; path
+                throw scene-authoring-error; 'duplicate node path: ' + path
+            paths.add; path
+        else
+            if paths.contains; '.'
+                throw scene-authoring-error; 'a scene can have only one root node'
+            paths.add; '.'
+        position = node.position
+        if position != none
+            require-point; position, name
+        validate-kind; node.kind, name
+
+# Undotted numbers without an exponent are parsed as int64 by Godot, even
+# inside Vector2, Color and PackedVector2Array constructors.
+private function float-token string; value float64
+    # Godot's decimal parser counts leading zeros against its digit budget.
+    # Use Rust's shortest scientific formatter here until Terrane's float
+    # display can request exponent notation without re-rounding the value.
+    if value != 0.0 and value > -0.0001 and value < 0.0001
+        scientific string = rust
+            format!("{value:e}")
+        return scientific
+    token = "{value}"
+    if (token.contains; '.') or (token.contains; 'e') or (token.contains; 'E')
+        return token
+    return token + '.0'
+
+private function write-node; output function from string to none throws scene-authoring-error, node ref authored-node-2d
+    header = "\n[node name=\"{node.name}\" type=\""
+    parent = node.parent
+    suffix = "\"]\n"
+    if parent != none
+        suffix = "\" parent=\"{parent}\"]\n"
+    position = node.position
+    position-line = ''
+    if position != none
+        x = float-token; position.x
+        y = float-token; position.y
+        position-line = "position = Vector2({x}, {y})\n"
+    kind = ref node.kind
+    match ref kind
+        case authored-node-kind-2d::plain
+            output; "{header}Node2D{suffix}{position-line}"
+        case authored-node-kind-2d::physics; binding
+            output; "{header}TerranePhysicsNode2D{suffix}behavior = &\"{binding.key}\"\n{position-line}"
+        case authored-node-kind-2d::polygon; color, vertices
+            red = float-token; color.red
+            green = float-token; color.green
+            blue = float-token; color.blue
+            alpha = float-token; color.alpha
+            output; "{header}Polygon2D{suffix}{position-line}color = Color({red}, {green}, {blue}, {alpha})\npolygon = PackedVector2Array("
+            separator = ''
+            for vertex in vertices
+                x = float-token; vertex.x
+                y = float-token; vertex.y
+                output; "{separator}{x}, {y}"
+                separator = ', '
+            output; ")\n"
+
+# Write the nodes in caller order, after validating the whole tree. The caller
+# chooses a sink and owns publication if it is writing to a file.
+public function write-scene-2d; output function from string to none throws scene-authoring-error, nodes ref list of authored-node-2d
+    validate-nodes; nodes
+    output; "[gd_scene format=3]\n"
+    for node in nodes
+        write-node; output, node

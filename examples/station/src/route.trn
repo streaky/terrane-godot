@@ -1,0 +1,139 @@
+namespace station
+
+from /core/collections import list
+from /streaky/godot import scene-error, scene-node-3d, scene-vector-3d, register-spatial-physics, navigation-path-status-3d, query-navigation-path-3d
+
+private class route-view
+    navigator scene-node-3d
+    waypoint scene-node-3d
+    island scene-node-3d
+    status scene-node-3d
+    shown string = 'Synchronizing'
+    to-island bool = false
+    stopped bool = false
+    dwell float64 = 0.0
+    points list of scene-vector-3d = list;
+    cursor int = 0
+    reaches-target bool = false
+
+    function construct; navigator scene-node-3d, waypoint scene-node-3d, island scene-node-3d, status scene-node-3d
+        this.navigator = navigator
+        this.waypoint = waypoint
+        this.island = island
+        this.status = status
+
+private class route-driver
+    owner int64 = 0
+    view (shared ref route-view)|none = none
+
+private function route-child scene-node-3d throws scene-error; root scene-node-3d, path string
+    child = root.child; path
+    if child != none
+        return child
+    throw instance scene-error; 'Missing station route node ' + path
+
+private function station-route shared ref route-view throws scene-error; root scene-node-3d
+    route = route-child; root, 'Navigation'
+    navigator = route-child; route, 'Navigator'
+    waypoint = route-child; route, 'Waypoint'
+    island = route-child; route, 'IslandTarget'
+    status = route-child; route, 'Status'
+    return shared ref (instance route-view; navigator, waypoint, island, status)
+
+private function show-route-status throws scene-error; view shared ref route-view, name string
+    if view.shown == name
+        return
+    previous = route-child; view.status, view.shown
+    next = route-child; view.status, name
+    previous.set-visible; false
+    next.set-visible; true
+    view.shown = name
+
+private function route-distance float64; a scene-vector-3d, b scene-vector-3d
+    x = a.x - b.x
+    y = a.y - b.y
+    z = a.z - b.z
+    squared = x * x + y * y + z * z
+    return squared.square-root;
+
+private function plan-station-leg throws scene-error; root scene-node-3d, view shared ref route-view, position scene-vector-3d, target scene-vector-3d
+    result = query-navigation-path-3d; root, position, target, 1, 0.001
+    match ref result.status
+        case navigation-path-status-3d::waiting-for-map
+            return
+        case navigation-path-status-3d::no-route
+            show-route-status; view, 'NoRoute'
+            # Godot can publish an empty first iteration before the regions.
+            # Recheck at a modest cadence rather than latching that snapshot.
+            view.dwell = 0.25
+        case navigation-path-status-3d::reaches-target
+            view.points = move result.points
+            view.reaches-target = true
+            show-route-status; view, 'Following'
+        case navigation-path-status-3d::partial
+            view.points = move result.points
+            view.reaches-target = false
+            show-route-status; view, 'FollowingPartial'
+
+private function tick-station-route throws scene-error; root scene-node-3d, view shared ref route-view, seconds float64
+    if view.stopped
+        return
+    if view.dwell > 0.0
+        view.dwell = view.dwell - seconds
+        return
+    position = view.navigator.world-position;
+    target-node = view.waypoint
+    if view.to-island
+        target-node = view.island
+    if view.points.length == 0
+        target = target-node.world-position;
+        plan-station-leg; root, view, position, target
+        return
+
+    next = view.points[view.cursor]
+    distance = route-distance; position, next
+    if distance > 0.002
+        step = 0.8 * seconds
+        if step >= distance
+            view.navigator.set-world-position; next
+        else
+            fraction = step / distance
+            view.navigator.set-world-position; (instance scene-vector-3d; position.x + (next.x - position.x) * fraction, position.y + (next.y - position.y) * fraction, position.z + (next.z - position.z) * fraction)
+        return
+
+    view.cursor = view.cursor + 1
+    if view.cursor < view.points.length
+        return
+
+    # The live navigator, not the endpoint returned by the query, determines
+    # arrival. A projected/partial end never counts as reaching the target.
+    target = target-node.world-position;
+    if not view.reaches-target or (route-distance; position, target) > 0.004
+        show-route-status; view, 'Blocked'
+        view.stopped = true
+        return
+    show-route-status; view, 'Arrived'
+    if view.to-island
+        view.stopped = true
+    else
+        view.to-island = true
+        view.dwell = 0.65
+        view.points = list;
+        view.cursor = 0
+
+function register-route;
+    driver = shared ref (instance route-driver;)
+    tick = function; root scene-node-3d, seconds float64
+        try
+            id = root.identity;
+            if driver.owner != id
+                driver.view = station-route; root
+                driver.owner = id
+            else
+                view = driver.view
+                if view != none
+                    tick-station-route; root, view, seconds
+        catch scene-error as error
+            print; 'Station route: ' + error.message
+    if not (register-spatial-physics; 'station', tick)
+        print; 'Station route: could not register the physics callback'

@@ -1,0 +1,7 @@
+namespace streaky/godot
+
+# Assign an AudioStream and request playback from the beginning on an existing
+# player. A successful request does not confirm playback or mixer output.
+public function try-play-audio-stream resource-error|none; owner scene-node-2d, player-path string, stream-path string
+    return rust
+        crate::audio::play(owner.id, &player_path, &stream_path).err().map(Into::into)

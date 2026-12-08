@@ -1,0 +1,155 @@
+namespace streaky/godot-playtest
+
+from /core/errors import throwable
+
+public class playtest-error implements throwable
+    message string = ''
+
+    function construct; detail string
+        this.message = detail
+
+    function render string;
+        return this.message
+
+public class playtest-position
+    x float64 = 0.0
+    y float64 = 0.0
+
+# The test's main registers one callback. Drive a state machine from the
+# named frame kinds. Process and physics still arrive while the tree is paused.
+public function on-frame; callback function from int64 to none
+    rust
+        crate::playtest_bridge::on_frame(callback);
+
+public function process-frame int64;
+    return rust
+        crate::playtest_bridge::PROCESS
+
+public function physics-frame int64;
+    return rust
+        crate::playtest_bridge::PHYSICS
+
+public function draw-frame int64;
+    return rust
+        crate::playtest_bridge::DRAW
+
+public function current-scene int64;
+    return rust
+        crate::playtest_bridge::current_scene()
+
+public function scene-path string;
+    return rust
+        crate::playtest_bridge::scene_path()
+
+public function node int64; parent int64, path string
+    return rust
+        crate::playtest_bridge::node(parent, &path)
+
+public function is-live bool; id int64
+    return rust
+        crate::playtest_bridge::is_live(id)
+
+public function focus-owner int64;
+    return rust
+        crate::playtest_bridge::focus_owner()
+
+public function active-camera int64;
+    return rust
+        crate::playtest_bridge::active_camera()
+
+public function paused bool;
+    return rust
+        crate::playtest_bridge::paused()
+
+public function key; code int64, pressed bool
+    # Send ordinary InputEventKey events through Godot's input pipeline.
+    rust
+        crate::playtest_bridge::key(code, pressed);
+
+public function key-left int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::LEFT)
+
+public function key-right int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::RIGHT)
+
+public function key-space int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::SPACE)
+
+public function key-escape int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::ESCAPE)
+
+public function text string throws playtest-error; id int64
+    result playtest-outcome of string = rust
+        crate::playtest_bridge::outcome(crate::playtest_bridge::text(id))
+    return value-of; move result
+
+public function position playtest-position throws playtest-error; id int64
+    result playtest-outcome of playtest-position = rust
+        crate::playtest_bridge::outcome(crate::playtest_bridge::position(id))
+    return value-of; move result
+
+public function camera-center playtest-position throws playtest-error; id int64
+    result playtest-outcome of playtest-position = rust
+        crate::playtest_bridge::outcome(crate::playtest_bridge::camera_center(id))
+    return value-of; move result
+
+public function change-scene throws playtest-error; path string
+    failure string|none = rust
+        crate::playtest_bridge::change_scene(&path).err()
+    check-failure; failure
+
+# Capture on a post-draw notification in a rendered run.
+public function capture throws playtest-error; path string
+    failure string|none = rust
+        crate::playtest_bridge::capture(&path).err()
+    check-failure; failure
+
+# A non-owning playback identity can be polled with is-live after leaving
+# the player's scene without extending the lifetime of its mixer voice.
+public function audio-playback int64 throws playtest-error; id int64
+    result playtest-outcome of int64 = rust
+        crate::playtest_bridge::outcome(crate::playtest_bridge::audio_playback(id))
+    return value-of; move result
+
+public function user-args list of string;
+    return rust
+        terrane_collection_support::List::new(crate::playtest_bridge::user_args())
+
+public function has-feature bool; feature string
+    return rust
+        crate::playtest_bridge::has_feature(&feature)
+
+public function monotonic-ms int64;
+    return rust
+        crate::playtest_bridge::monotonic_ms()
+
+public function delay-ms; duration int64
+    rust
+        crate::playtest_bridge::delay_ms(duration);
+
+public function quit; code int64
+    rust
+        crate::playtest_bridge::quit(code);
+
+public function fail; message string
+    rust
+        crate::playtest_bridge::fail(&message);
+
+enum playtest-outcome of (T)
+    success; value T
+    failure; detail string
+
+private function check-failure throws playtest-error; failure string|none
+    if failure != none
+        throw instance playtest-error; failure
+
+private function value-of of (T) T throws playtest-error; result playtest-outcome of T
+    match move result
+        case playtest-outcome::success; value
+            return move value
+        case playtest-outcome::failure; detail
+            throw instance playtest-error; detail
