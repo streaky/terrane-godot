@@ -17,6 +17,7 @@ use godot::global::Error;
 use godot::prelude::*;
 use godot::sys::{self, GodotFfi};
 
+use crate::godot_bridge::{godot_text, nonempty_name as signal_name};
 use crate::scene_runtime::resolve;
 
 pub(crate) fn define(emitter: i64, name: &str) -> bool {
@@ -136,27 +137,6 @@ pub(crate) fn disconnect(emitter: i64, name: &str, serial: i64) -> bool {
         }
     }
     false
-}
-
-fn signal_name(name: &str) -> Option<StringName> {
-    if name.is_empty() || name.contains('\0') {
-        return None;
-    }
-    Some(if name.starts_with('\u{feff}') {
-        StringName::from(&godot_text(name))
-    } else {
-        StringName::from(name)
-    })
-}
-
-fn godot_text(text: &str) -> GString {
-    // The engine's UTF-8 constructor treats a leading U+FEFF as a BOM.
-    // Use its code-point constructor when this is part of the source text.
-    if text.starts_with('\u{feff}') {
-        GString::from(text.chars().collect::<Vec<_>>().as_slice())
-    } else {
-        GString::from(text)
-    }
 }
 
 fn takes_string(object: &Object, signal: &StringName) -> bool {

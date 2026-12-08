@@ -1,0 +1,10 @@
+namespace streaky/godot
+
+# Register a string-to-string behavior from game startup on the scene thread.
+# Empty keys, keys containing NUL, and duplicate registrations return false.
+# A duplicate keeps the first callback. The runtime registry ends with the scene stage.
+public function register-editor-behavior bool; key string, callback function from string to string
+    # Terrane cannot yet generate the Godot class registration or callback bridge.
+    registered bool = rust
+        crate::editor_behaviors::register(&key, callback)
+    return registered

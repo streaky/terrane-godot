@@ -1,9 +1,9 @@
 #![allow(unsafe_code, reason = "Godot requires an unsafe ExtensionLibrary implementation")]
 
-//! Godot class/entrypoint registration and physics dispatch. Terrane cannot yet
-//! generate the `gdextension`, `GodotClass`, or `godot_api` registrations or
-//! declare their lifecycle hooks. Remove this module once a generated extension
-//! can load this class with its exported property and dispatch its physics hook.
+//! Godot extension entrypoint and physics dispatch. Terrane cannot yet generate
+//! the `gdextension`, `GodotClass`, or `godot_api` registrations or their
+//! lifecycle hooks. Remove this bridge once Terrane can declare those hooks
+//! and register the extension and its physics class.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,6 +14,27 @@ use godot::init::is_editor_hint;
 use godot::prelude::*;
 
 use crate::PhysicsPosition2d;
+
+pub(crate) fn nonempty_name(name: &str) -> Option<StringName> {
+    if name.is_empty() || name.contains('\0') {
+        return None;
+    }
+    Some(if name.starts_with('\u{feff}') {
+        StringName::from(&godot_text(name))
+    } else {
+        StringName::from(name)
+    })
+}
+
+pub(crate) fn godot_text(text: &str) -> GString {
+    // The engine's UTF-8 constructor treats a leading U+FEFF as a BOM.
+    // Use its code-point constructor when this is part of the source text.
+    if text.starts_with('\u{feff}') {
+        GString::from(text.chars().collect::<Vec<_>>().as_slice())
+    } else {
+        GString::from(text)
+    }
+}
 
 type PhysicsTick = Arc<dyn Fn(PhysicsPosition2d, f64) -> PhysicsPosition2d + Send + Sync>;
 
@@ -48,6 +69,7 @@ unsafe impl ExtensionLibrary for TerraneGodotExtension {
 
     fn on_stage_deinit(stage: InitStage) {
         if stage == InitStage::Scene && !is_editor_hint() {
+            crate::editor_behaviors::end();
             crate::playable_physics::end();
             crate::playable_ui::end();
             crate::spatial::end();
