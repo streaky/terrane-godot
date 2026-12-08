@@ -1,15 +1,15 @@
 namespace example/observatory-model
 
 from /core/testing import assert-equal-bool, assert-equal-int, assert-near, test-failure
-from /example/observatory-model import Clock, Site, advance, make-clock, make-site, solar-direction
+from /example/observatory-model import observatory-clock, observer-site, advance, make-clock, make-site, solar-direction
 
-private function date Clock; year int64, day int64, fraction float64
+private function date observatory-clock; year int64, day int64, fraction float64
     value = make-clock; year, day, fraction
     if value != none
         return value
     throw instance test-failure; 'Valid clock was rejected'
 
-private function location Site; latitude float64, longitude float64
+private function location observer-site; latitude float64, longitude float64
     value = make-site; latitude, longitude
     if value != none
         return value

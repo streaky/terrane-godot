@@ -6,7 +6,7 @@
 
 ## Playable examples
 
-Start with [Signal Run (2D)](#play-signal-run-in-2d) for a pickup-and-delivery round, [Survey Station (3D)](#dispatch-a-survey-in-3d) for navigation and model handoffs, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, or the [Observatory](docs/observatory.md) to watch a fictional planet's daylight and shadows change over a one-minute day. The [coverage guide](docs/coverage.md) maps their capabilities.
+Start with [Signal Run (2D)](#play-signal-run-in-2d) for a pickup-and-delivery round, [Survey Station (3D)](#dispatch-a-survey-in-3d) for navigation and model handoffs, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, or the [Observatory](#watch-a-day-at-the-observatory) to watch a fictional planet's daylight and shadows change over a one-minute day. The [coverage guide](docs/coverage.md) maps their capabilities.
 
 The examples build every `.tscn`, `.tres`, `project.godot`, and `.gdextension` they use from [Terrane source](docs/scene-authoring.md). The stages are disposable: edit the generators, not the generated files. Static versions live in regression fixtures, not in the example projects. This is an example policy, not a requirement for games using the library.
 
@@ -69,6 +69,15 @@ godot --path "$rig"
 ```
 
 Press **Space** to drop the chassis or reset it to the release position, **Right** to raise or lower the platform, and **Left** to switch damping on or off. Watch which side contacts first, then compare how long the chassis rocks after landing. The [suspension model](examples/suspension/model/src/suspension.trn) computes the four support forces; Godot integrates the resulting motion. See [how the playground works](docs/suspension.md) for the physics boundary and both kinds of Terrane tests.
+
+## Watch a day at the Observatory
+
+```sh
+project=$(examples/observatory/build.sh)
+godot --path "$project"
+```
+
+Watch the copper post cast a shadow in sunlight and moonlight. Pause the clock and change longitude to compare two sites at the same instant. The [Observatory guide](docs/observatory.md) describes the calendar, controls and rendered checks.
 
 ## Run the regression checks
 

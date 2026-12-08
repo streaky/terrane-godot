@@ -60,6 +60,23 @@ private function aim playtest-vector-3d throws playtest-error; seen shared ref o
     require; alignment < -0.99999, 'The Moon did not stay opposite the Sun'
     return sun
 
+private function direction-drift float64; before playtest-vector-3d, after playtest-vector-3d
+    x = after.x - before.x
+    y = after.y - before.y
+    z = after.z - before.z
+    return x * x + y * y + z * z
+
+private function check-longitude-change throws playtest-error; seen shared ref observation
+    before = aim; seen
+    paused = readout; seen
+    enter-value; seen, 'Longitude', '90'
+    activate; seen, 'Apply'
+    require; (readout; seen) == paused, 'Longitude-only Apply changed the paused clock readout'
+    require; (direction-drift; before, (aim; seen)) > 1.0, 'Changing longitude did not turn the Sun'
+    enter-value; seen, 'Longitude', '0'
+    activate; seen, 'Apply'
+    require; (direction-drift; before, (aim; seen)) < 0.000000000001, 'Longitude-only Apply changed the paused instant within the displayed minute'
+
 private function set-clock throws playtest-error; seen shared ref observation, hour string, minute string
     enter-value; seen, 'Hour', hour
     enter-value; seen, 'Minute', minute
@@ -82,10 +99,7 @@ private function plan-cycle; plan mutable ref playtest-timeline, seen shared ref
         status = readout; seen
         require; (status.contains; '00:29') or (status.contains; '00:30') or (status.contains; '00:31'), 'The clock did not return to the same minute after 3600 fixed frames: ' + status
         after = aim; seen
-        x-drift = after.x - seen.before-cycle.x
-        y-drift = after.y - seen.before-cycle.y
-        z-drift = after.z - seen.before-cycle.z
-        require; x-drift * x-drift + y-drift * y-drift + z-drift * z-drift < 0.0004, 'The Sun did not return to approximately the same direction after one mean solar day'
+        require; (direction-drift; seen.before-cycle, after) < 0.0004, 'The Sun did not return to approximately the same direction after one mean solar day'
     plan.action; resume
     plan.until; (physics-frame;), 3600, watch, 'Did not complete the 3600-frame solar day'
     plan.action; rollover
@@ -101,9 +115,21 @@ private function plan-observatory playtest-timeline; capture-dir string
         require; seen.moon != 0, 'The staged Observatory lacks its Moon'
         require; seen.controls != 0 and seen.sun != 0, 'The staged Observatory lacks its console or sun'
         expect-readout; seen, 'RUNNING'
+        enter-value; seen, 'Hour', '19'
+    pause-and-check = function;
         activate; seen, 'Pause'
-        enter-value; seen, 'Latitude', '35'
         require; (text; (control; seen, 'Pause')) == 'Resume', 'Pause did not offer Resume'
+        require; (text; (control; seen, 'Hour')) == '19', 'Running or pausing the clock erased the hour draft'
+        require; (text; (control; seen, 'Minute')) != '00', 'Pausing did not refresh the untouched minute after advancing'
+        enter-value; seen, 'Hour', '08'
+        check-longitude-change; seen
+        activate; seen, 'Pause'
+    set-noon = function;
+        activate; seen, 'Pause'
+        # One physics tick advances 0.4 solar minutes: at least one of the
+        # two longitude round trips must observe a fractional minute.
+        check-longitude-change; seen
+        enter-value; seen, 'Latitude', '35'
         set-clock; seen, '12', '00'
     noon = function;
         expect-readout; seen, 'YEAR 1  ·  DAY 1  ·  12:00  /  PAUSED'
@@ -151,6 +177,10 @@ private function plan-observatory playtest-timeline; capture-dir string
     plan.scene; 'res://observatory.tscn'
     plan.physics; 6
     plan.action; start
+    plan.physics; 73
+    plan.action; pause-and-check
+    plan.physics; 1
+    plan.action; set-noon
     plan.physics; 4
     plan.action; noon
     plan.screenshot; capture-dir, 'noon'

@@ -1,7 +1,7 @@
 namespace observatory
 
 from /core/errors import throwable, coercion-error
-from /example/observatory-model import Clock, Site, days-per-year, make-clock, make-site
+from /example/observatory-model import observatory-clock, observer-site, days-per-year, make-clock, make-site
 from /streaky/godot import scene-error, scene-text-control, bind-view-line-edit
 
 private function clock-minutes-per-day float64;
@@ -16,37 +16,65 @@ class input-error implements throwable
     function render string;
         return this.message
 
+# Each entry remembers its last display value so refreshes can leave drafts
+# alone and Apply can fill untouched parts from the live clock.
+private class clock-entry
+    control scene-text-control
+    shown string = ''
+
+    function construct; control scene-text-control
+        this.control = control
+
+    mutable function show; value string, keep-draft bool
+        if keep-draft and (value == this.shown or (this.control.text;) != this.shown)
+            return
+        this.control.set-text; value
+        this.shown = value
+
+    function read int64; current int64, name string
+        text = this.control.text;
+        if text == this.shown
+            return current
+        return read-whole; text, name
+
 class observation-controls
-    year scene-text-control
-    day scene-text-control
-    hour scene-text-control
-    minute scene-text-control
+    year clock-entry
+    day clock-entry
+    hour clock-entry
+    minute clock-entry
     latitude scene-text-control
     longitude scene-text-control
 
     function construct throws scene-error; root-id int64, path string
-        this.year = bind-view-line-edit; root-id, path + 'Year'
-        this.day = bind-view-line-edit; root-id, path + 'Day'
-        this.hour = bind-view-line-edit; root-id, path + 'Hour'
-        this.minute = bind-view-line-edit; root-id, path + 'Minute'
+        this.year = instance clock-entry; (bind-view-line-edit; root-id, path + 'Year')
+        this.day = instance clock-entry; (bind-view-line-edit; root-id, path + 'Day')
+        this.hour = instance clock-entry; (bind-view-line-edit; root-id, path + 'Hour')
+        this.minute = instance clock-entry; (bind-view-line-edit; root-id, path + 'Minute')
         this.latitude = bind-view-line-edit; root-id, path + 'Latitude'
         this.longitude = bind-view-line-edit; root-id, path + 'Longitude'
 
-    function set-observation; clock Clock, site Site
+    mutable function show-clock; clock observatory-clock, keep-draft bool
         minute = minute-of-day; clock
         time = minute.div-rem; 60
-        this.year.set-text; (clock.year.to-string;)
-        this.day.set-text; (clock.day.to-string;)
-        this.hour.set-text; (two-digits; time.quotient)
-        this.minute.set-text; (two-digits; time.remainder)
+        this.year.show; (clock.year.to-string;), keep-draft
+        this.day.show; (clock.day.to-string;), keep-draft
+        this.hour.show; (two-digits; time.quotient), keep-draft
+        this.minute.show; (two-digits; time.remainder), keep-draft
+
+    mutable function set-observation; clock observatory-clock, site observer-site
+        this.show-clock; clock, false
         this.latitude.set-text; (site.latitude.to-string;)
         this.longitude.set-text; (site.longitude.to-string;)
 
-    function read-clock Clock;
-        year = read-whole; this.year, 'Year'
-        day = read-whole; this.day, 'Day'
-        hour = read-whole; this.hour, 'Hour'
-        minute = read-whole; this.minute, 'Minute'
+    function read-clock observatory-clock; current observatory-clock
+        time = (minute-of-day; current).div-rem; 60
+        year = this.year.read; current.year, 'Year'
+        day = this.day.read; current.day, 'Day'
+        hour = this.hour.read; time.quotient, 'Hour'
+        minute = this.minute.read; time.remainder, 'Minute'
+        same-time = hour == time.quotient and minute == time.remainder
+        if year == current.year and day == current.day and same-time
+            return current
         year-length = days-per-year;
         if day < 1 or day > year-length
             throw instance input-error; ('Day must be 1–' + year-length)
@@ -54,13 +82,16 @@ class observation-controls
             throw instance input-error; 'Hour must be 00–23'
         if minute < 0 or minute > 59
             throw instance input-error; 'Minute must be 00–59'
-        minutes float64 = hour * 60 + minute
-        clock = make-clock; year, day, minutes / (clock-minutes-per-day;)
+        fraction = current.fraction
+        if not same-time
+            minutes float64 = hour * 60 + minute
+            fraction = minutes / (clock-minutes-per-day;)
+        clock = make-clock; year, day, fraction
         if clock != none
             return clock
-        throw instance input-error; 'Year must be 1–9007199254740991'
+        throw instance input-error; 'Year is outside the supported calendar'
 
-    function read-site Site;
+    function read-site observer-site;
         latitude = read-coordinate; this.latitude, 'Latitude', 90.0
         longitude = read-coordinate; this.longitude, 'Longitude', 180.0
         site = make-site; latitude, longitude
@@ -68,8 +99,8 @@ class observation-controls
             return site
         throw instance input-error; 'Coordinates are out of range'
 
-private function read-whole int64; field scene-text-control, name string
-    text = (field.text;).trim;
+private function read-whole int64; draft string, name string
+    text = draft.trim;
     try
         parsed int = text.radix; 10
         value = parsed.coerce.checked; int64
@@ -121,7 +152,7 @@ private function read-coordinate float64; field scene-text-control, name string,
         return value
     throw instance input-error; (name + ' must be within ±' + limit + '°')
 
-function minute-of-day int64; clock Clock
+function minute-of-day int64; clock observatory-clock
     # Round off arithmetic noise from a freshly entered integral minute,
     # without ever displaying 24:00 before the date actually rolls over.
     minute int64 = (clock.fraction * (clock-minutes-per-day;) + 0.000000001).floor;

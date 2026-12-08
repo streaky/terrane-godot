@@ -11,7 +11,7 @@ private function maximum-year int64;
 
 # Year 1, day 1 starts at prime-meridian midnight at the northern vernal equinox.
 # Days are 1-based; fraction is prime-meridian mean solar time in [0, 1).
-public class Clock
+public class observatory-clock
     year int64
     day int64
     fraction float64
@@ -24,7 +24,7 @@ public class Clock
         this.rounding-error = rounding-error
 
 # Coordinates are in degrees; north and east are positive.
-public class Site
+public class observer-site
     latitude float64
     longitude float64
 
@@ -33,7 +33,7 @@ public class Site
         this.longitude = longitude
 
 # Unit vector toward the sun in the observer's east/up/north frame.
-public class SolarDirection
+public class sun-direction
     east float64
     up float64
     north float64
@@ -43,25 +43,25 @@ public class SolarDirection
         this.up = up
         this.north = north
 
-public function make-clock Clock|none; year int64, day int64, fraction float64
+public function make-clock observatory-clock|none; year int64, day int64, fraction float64
     if year < 1 or year > (maximum-year;) or day < 1 or day > (days-per-year;)
         return none
     if not fraction.finite or fraction < 0.0 or fraction >= 1.0
         return none
-    return instance Clock; year, day, fraction, 0.0
+    return instance observatory-clock; year, day, fraction, 0.0
 
-public function make-site Site|none; latitude float64, longitude float64
+public function make-site observer-site|none; latitude float64, longitude float64
     if not latitude.finite or latitude < -90.0 or latitude > 90.0
         return none
     if not longitude.finite or longitude < -180.0 or longitude > 180.0
         return none
-    return instance Site; latitude, longitude
+    return instance observer-site; latitude, longitude
 
-private function calendar-end Clock;
-    return instance Clock; (maximum-year;), (days-per-year;), 0.9999999999999999, 0.0
+private function calendar-end observatory-clock;
+    return instance observatory-clock; (maximum-year;), (days-per-year;), 0.9999999999999999, 0.0
 
 # Ignore invalid deltas and stop at the last representable instant of the calendar.
-public function advance Clock; clock Clock, elapsed-seconds float64
+public function advance observatory-clock; clock observatory-clock, elapsed-seconds float64
     if not elapsed-seconds.finite or elapsed-seconds <= 0.0
         return clock
     elapsed-days = elapsed-seconds / (seconds-per-day;)
@@ -89,9 +89,9 @@ public function advance Clock; clock Clock, elapsed-seconds float64
     if year > (maximum-year;)
         return calendar-end;
     day = calendar.remainder + 1
-    return instance Clock; year, day, fraction, rounding-error
+    return instance observatory-clock; year, day, fraction, rounding-error
 
-public function solar-direction SolarDirection; clock ref Clock, site ref Site
+public function solar-direction sun-direction; clock ref observatory-clock, site ref observer-site
     day-offset float64 = clock.day - 1
     orbital-period float64 = days-per-year;
     # A circular orbit tilted 23.44 degrees into the equatorial frame. Its
@@ -114,4 +114,4 @@ public function solar-direction SolarDirection; clock ref Clock, site ref Site
     latitude-cosine = latitude.cosine;
     up = latitude-cosine * on-meridian + latitude-sine * sun-z
     north = latitude-cosine * sun-z - latitude-sine * on-meridian
-    return instance SolarDirection; east, up, north
+    return instance sun-direction; east, up, north
