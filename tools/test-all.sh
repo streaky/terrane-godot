@@ -18,13 +18,15 @@ expect() {
 run terrane test authoring
 run terrane test examples/round/rules
 run python3 examples/motion/tests/generation.py
+run python3 examples/shared-theme/test.py
 # Use fresh stages: never replace a developer's existing hand-authored scene.
 for mode in generated authored; do
     args=()
-    if [[ $mode == authored ]]; then args+=(--authored); fi
+    if [[ $mode == authored ]]; then args+=(--authored --authored-project --authored-extension); fi
     motion=$(MOTION_STAGE="$work/$mode" run examples/motion/build.sh "${args[@]}")
     expect 'Second kept moving' godot --headless --path "$motion" --fixed-fps 30 --script res://tests/motion.gd
 done
+export MOTION_HOST_STAGE="$work/embedded"
 host=$(run examples/motion/host/build.sh --authored)
 run python3 examples/motion/host/test.py "$host" "$engine"
 room=$(run examples/room/build.sh)

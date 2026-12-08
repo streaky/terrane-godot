@@ -77,7 +77,7 @@ app=$(examples/room/build.sh)
 python examples/room/test.py "$app" "$engine"
 ```
 
-See [scene instances](docs/scene-instances.md) for node identity and lifetimes, [scene signals](docs/scene-signals.md) for payloads and disconnection, and [scene authoring](docs/scene-authoring.md) for generating a saved scene rather than building it at runtime.
+See [scene instances](docs/scene-instances.md) for node identity and lifetimes, and [scene signals](docs/scene-signals.md) for payloads and disconnection. For build-time authoring, Terrane can [describe the project, its extension and scenes](docs/scene-authoring.md), or [share a generated Theme resource between scenes](docs/resource-authoring.md). Each can be used alongside editor-authored files.
 
 ## Working with Godot from Terrane
 

@@ -22,9 +22,9 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var scene := load("res://motion.tscn") as PackedScene
+	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
 	if scene == null:
-		_fail("Could not load motion.tscn")
+		_fail("Could not load the project's main scene")
 		return
 
 	var motion := scene.instantiate()

@@ -14,7 +14,7 @@ function main throws throwable;
         throw embedded-error; 'expected --headless as the third argument'
     decide = function embedded-action; path string
         print; 'active: ' + path
-        if path == 'res://motion.tscn'
+        if path != 'res://arrival.tscn'
             return instance embedded-action::change-scene; path = 'res://arrival.tscn'
         if headless
             return embedded-action::quit
