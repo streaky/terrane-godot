@@ -1,6 +1,6 @@
 namespace streaky/godot-authoring
 
-from /core/collections import list, map, set
+from /core/collections import list, map, range, set
 from /core/errors import throwable
 
 public class scene-authoring-error implements throwable
@@ -11,6 +11,72 @@ public class scene-authoring-error implements throwable
 
     function render string;
         return this.message
+
+# These references identify positions within a scene, not live Godot nodes.
+public class scene-node-ref
+    private names list of string
+
+    private function construct; names list of string
+        this.names = move names
+
+    public function child scene-node-ref throws scene-authoring-error; name string
+        require-node-name; name
+        names = this.names
+        names.append; move name
+        return instance scene-node-ref; move names
+
+    public function scene-path string;
+        return render-node-path; this.names, 0, this.names.length, 0
+
+    public function relative-to string; origin ref scene-node-ref
+        names = ref this.names
+        origin-names = ref origin.names
+        common int = 0
+        while common < names.length and common < origin-names.length
+            if names[common] != origin-names[common]
+                break
+            common = common + 1
+        return render-node-path; names, common, names.length, origin-names.length - common
+
+    public function node-name string;
+        names = ref this.names
+        if names.length == 0
+            return ''
+        return names[names.length - 1]
+
+    public function parent-path string;
+        names = ref this.names
+        if names.length == 0
+            return ''
+        return render-node-path; names, 0, names.length - 1, 0
+
+public function scene-root-ref scene-node-ref;
+    names list of string = list;
+    return instance scene-node-ref; move names
+
+private function require-node-name; name ref string
+    if name == ''
+        throw scene-authoring-error; 'Godot node name must not be empty'
+    reserved = ".:@/\"%"
+    for scalar in name.scalars
+        if reserved.contains; scalar
+            throw scene-authoring-error; 'invalid Godot node name: ' + name
+    for byte in name.bytes
+        if byte < 32 or byte == 127
+            throw scene-authoring-error; 'control character in Godot node name'
+
+private function render-node-path string; names ref list of string, start int, end int, ascents int
+    if start == end and ascents == 0
+        return '.'
+    path = ''
+    separator = ''
+    for ascent in (range; 0, ascents)
+        path = (move path) + separator + '..'
+        separator = '/'
+    for index in (range; start, end)
+        path = (move path) + separator + names[index]
+        separator = '/'
+    return move path
 
 # The physics consumer derives this key and checks the corresponding callback.
 public class physics-binding-2d
@@ -64,13 +130,13 @@ public class authored-node-2d
         this.parent = parent
         this.position = position
 
-private function require-name; name string
+private function require-behavior-key; name string
     if name == ''
-        throw scene-authoring-error; 'scene names and behavior keys must not be empty'
+        throw scene-authoring-error; 'behavior keys must not be empty'
     allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'
     for scalar in name.scalars
         if not (allowed.contains; scalar)
-            throw scene-authoring-error; 'invalid scene name or behavior key: ' + name
+            throw scene-authoring-error; 'invalid behavior key: ' + name
 
 private function require-point; point ref scene-point-2d, name string
     if not point.x.finite or not point.y.finite
@@ -81,7 +147,7 @@ private function validate-kind; kind ref authored-node-kind-2d, name string, the
         case authored-node-kind-2d::plain
             return
         case authored-node-kind-2d::physics; binding
-            require-name; binding.key
+            require-behavior-key; binding.key
         case authored-node-kind-2d::polygon; color, vertices
             if not color.red.finite or not color.green.finite or not color.blue.finite or not color.alpha.finite
                 throw scene-authoring-error; 'non-finite scene color for ' + name
@@ -102,7 +168,7 @@ private function validate-nodes map of string, int; nodes ref list of authored-n
     themes map of string, int = map;
     for node in nodes
         name = node.name
-        require-name; name
+        require-node-name; name
         parent = node.parent
         if parent != none
             if not (paths.contains; parent)
@@ -165,11 +231,13 @@ private function position-token string; position ref (scene-point-2d|none), cont
     return ''
 
 private function write-node; output function from string to none throws scene-authoring-error, node ref authored-node-2d, themes ref map of string, int
-    header = "\n[node name=\"{node.name}\" type=\""
+    name = quoted-godot-string; node.name
+    header = "\n[node name={name} type=\""
     parent = node.parent
     suffix = "\"]\n"
     if parent != none
-        suffix = "\" parent=\"{parent}\"]\n"
+        parent-token = quoted-godot-string; parent
+        suffix = "\" parent={parent-token}]\n"
     kind = ref node.kind
     match ref kind
         case authored-node-kind-2d::plain
