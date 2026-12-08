@@ -9,4 +9,4 @@ materials-test = "src"
 capabilities = ["build"]
 
 [terrane-dependencies.streaky.godot]
-path = "../../../.."
+path = "../.."
