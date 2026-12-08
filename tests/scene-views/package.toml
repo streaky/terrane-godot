@@ -1,0 +1,13 @@
+# Staged under .trn/proof so generation and negative checks never edit sources.
+package = "scene-views-test"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+scene-views-test = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot]
+path = "../../../.."

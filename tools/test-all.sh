@@ -16,6 +16,7 @@ expect() {
     grep -Fq -- "$marker" "$log" || { printf 'Missing completion message: %s\n' "$marker" >&2; return 1; }
 }
 run terrane test authoring
+run bash tests/scene-views/test.sh
 run terrane test examples/round/rules
 run python3 tests/motion/tests/generation.py
 run python3 tests/shared-theme/test.py

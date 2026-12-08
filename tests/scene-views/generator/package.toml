@@ -1,0 +1,12 @@
+package = "scene-views-generator"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+scene-views-generator = "src"
+
+[profile]
+capabilities = ["build", "process"]
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../authoring"

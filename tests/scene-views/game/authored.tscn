@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[node name="Authored" type="TerraneSpatialController"]
+ready_key = &"views-root"
+
+[node name="Menu" type="Control" parent="."]
+
+[node name="Play" type="CheckButton" parent="Menu"]
+text = "Launch from the editor"
+
+[node name="Pivot" type="Marker3D" parent="."]
+position = Vector3(4, 0, 2)

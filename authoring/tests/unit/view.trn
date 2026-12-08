@@ -1,0 +1,80 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+from /core/testing import assert-equal-string, fail
+
+private class view-test-output
+    text string = ''
+
+function test-view-uses-one-structure-for-placement-and-binding;
+    root = scene-root-ref;
+    console = root.child; 'Console'
+    controls = console.child; 'Controls'
+    play = controls.child; "Jouer d'été{{confirm}}\\Est"
+    pivot = console.child; 'Pivot'
+    play-member = instance scene-view-member; 'play', play, scene-view-node-kind::button
+    pivot-member = instance scene-view-member; 'pivot', pivot, scene-view-node-kind::node-3d
+    members = list; play-member, pivot-member
+    result = shared ref (instance view-test-output;)
+    sink = function; text string
+        result.text = result.text + text
+    writer = instance godot-text-writer; sink
+    place-view-member; writer, play-member
+    writer.property; 'text', (gd-string; 'Play')
+    place-view-member; writer, pivot-member
+    assert-equal-string;
+        "\n[node name=\"Jouer d'été{{confirm}}\\\\Est\" type=\"Button\" parent=\"Console/Controls\"]\ntext = \"Play\"\n\n[node name=\"Pivot\" type=\"Node3D\" parent=\"Console\"]\n",
+        result.text
+    source = generate-scene-view; 'generated/console', 'console-view', 'bind-console', members, console
+    if not (source.contains; "\"Controls/Jouer d'été{{{{confirm}}}}\\\\Est\"")
+        fail; 'the generated binding must preserve literal braces and backslashes in the node path'
+
+private function expect-view-error; namespace-name string, class-name string, binder-name string, members ref list of scene-view-member, root ref scene-node-ref, expected string
+    try
+        _ = generate-scene-view; namespace-name, class-name, binder-name, members, root
+        fail; 'generated source for an invalid scene view'
+    catch scene-authoring-error as error
+        assert-equal-string; expected, error.message
+
+function test-view-rejects-invalid-members-and-root;
+    root = scene-root-ref;
+    console = root.child; 'Console'
+    play = console.child; 'Play'
+    pivot = console.child; 'Pivot'
+    near-console = root.child; 'ConsoleOther'
+    play-member = instance scene-view-member; 'play', play, scene-view-node-kind::button
+    same-name = instance scene-view-member; 'play', pivot, scene-view-node-kind::node-3d
+    same-path = instance scene-view-member; 'another-play', play, scene-view-node-kind::button
+    duplicate-names = list; play-member, same-name
+    duplicate-paths = list; play-member, same-path
+    members = list; play-member
+    empty list of scene-view-member = list;
+    expect-view-error; 'generated/console', 'console-view', 'bind-console', duplicate-names, console, 'duplicate view member name: play'
+    expect-view-error; 'generated/console', 'console-view', 'bind-console', duplicate-paths, console, 'duplicate view member path: Play'
+    expect-view-error; 'generated/console', 'console-view', 'bind-console', members, near-console, 'view member must be below its view root: play'
+    expect-view-error; 'generated/console', 'console-view', 'bind-console', members, play, 'view member must be below its view root: play'
+    expect-view-error; 'generated/console', 'console-view', 'bind-console', empty, root, 'a scene view needs at least one member'
+    try
+        _ = instance scene-view-member; 'stage', root, scene-view-node-kind::node-3d
+        fail; 'accepted an unnamed scene root as a placed member'
+    catch scene-authoring-error as error
+        assert-equal-string; 'a view member must refer to a named scene node: stage', error.message
+
+function test-view-rejects-unsafe-source-names;
+    root = scene-root-ref;
+    play = root.child; 'Play'
+    members = list; (instance scene-view-member; 'play', play, scene-view-node-kind::button)
+    expect-view-error; '/generated/console', 'console-view', 'bind-console', members, root, 'empty view namespace segment'
+    expect-view-error; 'generated//console', 'console-view', 'bind-console', members, root, 'empty view namespace segment'
+    expect-view-error; 'generated/prn', 'console-view', 'bind-console', members, root, 'reserved view namespace segment: prn'
+    expect-view-error; 'generated/console', 'console-123', 'bind-console', members, root, 'invalid view class name: console-123'
+    expect-view-error; 'generated/console', 'console-view', 'bind-view-button', members, root, 'reserved view binder name: bind-view-button'
+    expect-view-error; 'generated/console', 'console-view', 'console-view', members, root, 'view class and binder names must differ'
+    expect-view-error; 'generated/console', 'console-view', "bind-console\nclass other", members, root, "invalid view binder name: bind-console\nclass other"
+    invalid-names = list; 'function', 'construct', 'play = 3', 'play--again', 'play.else', 'élan'
+    for field-name in invalid-names
+        try
+            _ = instance scene-view-member; field-name, play, scene-view-node-kind::button
+            fail; 'accepted an invalid view member name: ' + field-name
+        catch scene-authoring-error
+            continue

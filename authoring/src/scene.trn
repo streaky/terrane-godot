@@ -31,12 +31,16 @@ public class scene-node-ref
     public function relative-to string; origin ref scene-node-ref
         names = ref this.names
         origin-names = ref origin.names
-        common int = 0
-        while common < names.length and common < origin-names.length
-            if names[common] != origin-names[common]
-                break
-            common = common + 1
+        common = common-node-prefix; names, origin-names
         return render-node-path; names, common, names.length, origin-names.length - common
+
+    private function descendant-path string throws scene-authoring-error; origin ref scene-node-ref, member-name ref string
+        names = ref this.names
+        origin-names = ref origin.names
+        common = common-node-prefix; names, origin-names
+        if common != origin-names.length or common == names.length
+            throw scene-authoring-error; 'view member must be below its view root: ' + member-name
+        return render-node-path; names, common, names.length, 0
 
     public function node-name string;
         names = ref this.names
@@ -79,6 +83,14 @@ private function require-scene-node-text; text ref string, field string, path bo
     for byte in text.bytes
         if byte < 32 or byte == 127
             throw scene-authoring-error; 'control character in ' + field
+
+private function common-node-prefix int; names ref list of string, origin-names ref list of string
+    common int = 0
+    while common < names.length and common < origin-names.length
+        if names[common] != origin-names[common]
+            break
+        common = common + 1
+    return common
 
 private function render-node-path string; names ref list of string, start int, end int, ascents int
     if start == end and ascents == 0

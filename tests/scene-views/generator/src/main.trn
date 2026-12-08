@@ -1,0 +1,40 @@
+namespace scene-views-generator
+
+from /core/collections import list
+from /core/encodings import utf8
+from /core/process import arguments
+from /core/streams import stdout
+from /streaky/godot-authoring import scene-authoring-error, godot-text-writer, gd-name, gd-string
+from /streaky/godot-authoring import scene-root-ref, scene-view-member, scene-view-node-kind, place-view-member, generate-scene-view
+
+function main;
+    args = arguments;
+    if args.length != 1
+        throw scene-authoring-error; 'usage: scene-views-generator scene|view|view-without-play'
+    selector = args[0].text
+    root = scene-root-ref;
+    menu = root.child; 'Menu'
+    play = instance scene-view-member; 'play', (menu.child; 'Play'), scene-view-node-kind::button
+    pivot = instance scene-view-member; 'pivot', (root.child; 'Pivot'), scene-view-node-kind::node-3d
+    output = (stdout;).text; utf8
+    emit = function; fragment string
+        result = output.write-all; fragment
+        if result.failed
+            throw scene-authoring-error; result.message
+    if selector == 'scene'
+        writer = instance godot-text-writer; emit
+        writer.scene;
+        writer.node; 'Generated', 'TerraneSpatialController'
+        writer.property; 'ready_key', (gd-name; 'views-root')
+        writer.node; 'Menu', 'Control', '.'
+        place-view-member; writer, play
+        writer.property; 'text', (gd-string; 'Play')
+        place-view-member; writer, pivot
+    else if selector == 'view'
+        members = list; play, pivot
+        emit; (generate-scene-view; 'scene-views-test', 'menu-view', 'bind-menu-view', members, root)
+    else if selector == 'view-without-play'
+        members = list; pivot
+        emit; (generate-scene-view; 'scene-views-test', 'menu-view', 'bind-menu-view', members, root)
+    else
+        throw scene-authoring-error; 'unknown scene view fixture artifact: ' + selector
