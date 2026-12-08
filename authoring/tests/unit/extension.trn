@@ -1,0 +1,71 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+from /core/testing import assert-equal-string, fail
+
+private class extension-test-capture
+    text string = ''
+
+private function library-for extension-library; tags string, path string
+    return instance extension-library; tags, (instance project-file-ref; path)
+
+function test-extension-descriptor-keeps-library-order-and-quotes-paths;
+    desktop = library-for; 'linux.x86_64.debug', 'res://bin/lib"debug".so'
+    portable = library-for; 'linux.x86_64', 'res://bin/lib.so'
+    windows = library-for; 'windows.x86_64', 'res://bin/extension.dll'
+    libraries = list; desktop, portable, windows
+    descriptor = instance extension-descriptor; '_extension_init2', (instance extension-version; 4, 7, 2), libraries
+    capture = shared ref (instance extension-test-capture;)
+    sink = function; text string
+        capture.text = capture.text + text
+    write-extension-descriptor; sink, descriptor
+    expected = ''.concat;
+        "[configuration]\nentry_symbol = \"_extension_init2\"\ncompatibility_minimum = \"4.7.2\"\n\n[libraries]\n",
+        'linux.x86_64.debug = "res://bin/lib\"debug\".so"' + "\n",
+        "linux.x86_64 = \"res://bin/lib.so\"\nwindows.x86_64 = \"res://bin/extension.dll\"\n"
+    assert-equal-string; expected, capture.text
+
+private function expect-extension-error; descriptor ref extension-descriptor, expected string
+    sink = function; text string
+        throw scene-authoring-error; 'invalid extension wrote to the sink: ' + text
+    try
+        write-extension-descriptor; sink, descriptor
+        fail; 'accepted an invalid GDExtension descriptor'
+    catch scene-authoring-error as error
+        assert-equal-string; expected, error.message
+
+function test-extension-descriptor-rejects-invalid-entry-and-version;
+    libraries = list; (library-for; 'linux.x86_64', 'res://bin/lib.so')
+    version = instance extension-version; 4, 7
+    missing = instance extension-descriptor; '', version, libraries
+    expect-extension-error; missing, 'a GDExtension needs an entry symbol'
+    for symbol in (list; '3init', "init\"\n[libraries]")
+        descriptor = instance extension-descriptor; symbol, version, libraries
+        expect-extension-error; descriptor, 'invalid GDExtension entry symbol: ' + symbol
+    bad-versions = list; (instance extension-version; 4, 0, 99), (instance extension-version; 5, -1), (instance extension-version; 4, 7, -1)
+    for invalid in bad-versions
+        descriptor = instance extension-descriptor; 'init', invalid, libraries
+        expect-extension-error; descriptor, 'GDExtension minimum version must be at least 4.1, with nonnegative version components'
+
+function test-extension-descriptor-rejects-invalid-library-mappings;
+    version = instance extension-version; 4, 7
+    empty list of extension-library = list;
+    descriptor = instance extension-descriptor; 'init', version, empty
+    expect-extension-error; descriptor, 'a GDExtension needs at least one library mapping'
+    path = 'res://bin/lib.so'
+    first = library-for; 'linux.x86_64', path
+    for key in (list; '', '.linux', 'linux..x86_64', 'linux.')
+        invalid = instance extension-descriptor; 'init', version, (list; first, (library-for; key, path))
+        expect-extension-error; invalid, 'empty GDExtension library tag in: ' + key
+    injected = "x86_64 = \"bad\"\n[configuration]"
+    bad-key = instance extension-descriptor; 'init', version, (list; first, (library-for; 'linux.' + injected, path))
+    expect-extension-error; bad-key, 'invalid GDExtension library tag: ' + injected
+    repeated = instance extension-descriptor; 'init', version, (list; first, (library-for; 'linux.x86_64.linux', path))
+    expect-extension-error; repeated, 'repeated GDExtension library tag: linux'
+    for key in (list; 'linux.x86_64', 'x86_64.linux')
+        duplicate = instance extension-descriptor; 'init', version, (list; first, (library-for; key, path))
+        expect-extension-error; duplicate, 'duplicate GDExtension library tag set: ' + key
+    outside = instance extension-descriptor; 'init', version, (list; first, (library-for; 'windows', 'res://../extension.dll'))
+    expect-extension-error; outside, 'invalid project file path: res://../extension.dll'
+    multiline = instance extension-descriptor; 'init', version, (list; first, (library-for; 'windows', "res://evil\"\n[configuration].dll"))
+    expect-extension-error; multiline, 'control character in project file path'

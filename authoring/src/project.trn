@@ -1,0 +1,173 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+
+public class project-window
+    viewport-width int32
+    viewport-height int32
+    resizable bool|none
+
+    function construct; viewport-width int32, viewport-height int32, resizable bool|none = none
+        this.viewport-width = viewport-width
+        this.viewport-height = viewport-height
+        this.resizable = resizable
+
+enum project-physics-engine-3d
+    dummy
+    godot
+    jolt
+
+public class project-physics
+    ticks-per-second int32|none
+    engine-3d project-physics-engine-3d|none
+
+    function construct; ticks-per-second int32|none = none, engine-3d project-physics-engine-3d|none = none
+        this.ticks-per-second = ticks-per-second
+        this.engine-3d = engine-3d
+
+enum project-renderer
+    forward-plus
+    mobile
+    compatibility
+    dummy
+
+public class project-rendering
+    renderer project-renderer|none
+    clear-color scene-color|none
+
+    function construct; renderer project-renderer|none = none, clear-color scene-color|none = none
+        this.renderer = renderer
+        this.clear-color = move clear-color
+
+# Omitted settings use Godot's defaults. Feature tags retain caller order.
+public class project-settings
+    title string
+    main-scene project-file-ref|none
+    features (list of string)|none
+    window project-window|none
+    physics project-physics|none
+    rendering project-rendering|none
+
+    function construct; title string, main-scene project-file-ref|none = none, features (list of string)|none = none, window project-window|none = none, physics project-physics|none = none, rendering project-rendering|none = none
+        this.title = move title
+        this.main-scene = move main-scene
+        this.features = move features
+        this.window = move window
+        this.physics = move physics
+        this.rendering = move rendering
+
+private function require-project-text; value ref string, setting string
+    for byte in value.bytes
+        if (byte < 32 and byte != 9 and byte != 10 and byte != 13) or byte == 127
+            throw scene-authoring-error; 'unsupported control character in ' + setting
+
+# Match Godot's main-scene picker; this is a path check, not a resource load.
+private function require-main-scene; file ref project-file-ref
+    path = ref file.path
+    suffix = '.tscn'
+    if path.contains.end; '.scn'
+        suffix = '.scn'
+    else if path.contains.end; '.res'
+        suffix = '.res'
+    else if not (path.contains.end; '.tscn')
+        throw scene-authoring-error; 'main scene must end in .tscn, .scn or .res'
+    require-project-file; file, suffix
+
+private function validate-project; project ref project-settings
+    require-project-text; project.title, 'project title'
+    main-scene = ref project.main-scene
+    if main-scene != none
+        require-main-scene; main-scene
+    features = ref project.features
+    if features != none
+        for feature in features
+            if feature == ''
+                throw scene-authoring-error; 'project features must not be empty strings'
+            require-project-text; feature, 'project feature'
+    window = ref project.window
+    if window != none
+        if window.viewport-width <= 0 or window.viewport-height <= 0
+            throw scene-authoring-error; 'project viewport dimensions must be positive'
+    physics = ref project.physics
+    if physics != none
+        ticks = physics.ticks-per-second
+        if ticks != none
+            if ticks <= 0
+                throw scene-authoring-error; 'project physics tick rate must be positive'
+    rendering = ref project.rendering
+    if rendering != none
+        color = ref rendering.clear-color
+        if color != none
+            if not color.red.finite or not color.green.finite or not color.blue.finite or not color.alpha.finite
+                throw scene-authoring-error; 'project clear color must be finite'
+
+private function project-physics-engine-name string; engine project-physics-engine-3d
+    match engine
+        case project-physics-engine-3d::dummy
+            return 'Dummy'
+        case project-physics-engine-3d::godot
+            return 'GodotPhysics3D'
+        case project-physics-engine-3d::jolt
+            return 'Jolt Physics'
+
+private function project-renderer-name string; renderer project-renderer
+    match renderer
+        case project-renderer::forward-plus
+            return 'forward_plus'
+        case project-renderer::mobile
+            return 'mobile'
+        case project-renderer::compatibility
+            return 'gl_compatibility'
+        case project-renderer::dummy
+            return 'dummy'
+
+# Validate the whole project before sending the first fragment to the sink.
+public function write-project-settings; write function from string to none throws scene-authoring-error, project ref project-settings
+    validate-project; project
+    title = quoted-godot-string; project.title
+    write; "config_version=5\n\n[application]\n\nconfig/name={title}\n"
+    main-scene = ref project.main-scene
+    if main-scene != none
+        path = quoted-godot-string; main-scene.path
+        write; "run/main_scene={path}\n"
+    features = ref project.features
+    if features != none
+        write; 'config/features=PackedStringArray('
+        separator = ''
+        for feature in features
+            token = quoted-godot-string; feature
+            write; separator + token
+            separator = ', '
+        write; ")\n"
+    window = ref project.window
+    if window != none
+        write; "\n[display]\n\nwindow/size/viewport_width={window.viewport-width}\nwindow/size/viewport_height={window.viewport-height}\n"
+        resizable = window.resizable
+        if resizable != none
+            write; "window/size/resizable={resizable}\n"
+    physics = ref project.physics
+    if physics != none
+        ticks = physics.ticks-per-second
+        engine = physics.engine-3d
+        if ticks != none or engine != none
+            write; "\n[physics]\n\n"
+            if ticks != none
+                write; "common/physics_ticks_per_second={ticks}\n"
+            if engine != none
+                name = project-physics-engine-name; engine
+                write; "3d/physics_engine=\"{name}\"\n"
+    rendering = ref project.rendering
+    if rendering != none
+        renderer = rendering.renderer
+        color = ref rendering.clear-color
+        if renderer != none or color != none
+            write; "\n[rendering]\n\n"
+            if renderer != none
+                name = project-renderer-name; renderer
+                write; "renderer/rendering_method=\"{name}\"\n"
+            if color != none
+                red = float-token; color.red
+                green = float-token; color.green
+                blue = float-token; color.blue
+                alpha = float-token; color.alpha
+                write; "environment/defaults/default_clear_color=Color({red}, {green}, {blue}, {alpha})\n"

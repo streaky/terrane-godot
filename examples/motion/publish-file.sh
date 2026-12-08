@@ -1,24 +1,17 @@
 #!/usr/bin/env bash
-# Both callers pass their disposable .trn/game directory. Never write to game/.
+# Atomically publish one command's stdout in the staging area.
 set -euo pipefail
-motion_dir=$(cd -- "$(dirname -- "$0")" && pwd)
-stage=$1
+target=$1
 shift
-if (( $# > 1 )) || [[ $# == 1 && $1 != --authored ]]; then
-    printf 'usage: build.sh [--authored]\n' >&2
-    exit 2
-fi
-
+stage=$(dirname -- "$target")
+mkdir -p -- "$stage"
 scene=$(mktemp "$stage/.motion.XXXXXX")
 receipt=
 trap 'rm -f -- "$scene" ${receipt:+"$receipt"}' EXIT
-if [[ ${1-} == --authored ]]; then
-    cat "$motion_dir/game/motion.tscn" > "$scene"
-else
-    terrane run "$motion_dir/generator" > "$scene"
-fi
-target=$stage/motion.tscn
-stamp=$stage/.motion-staged.sha256
+"$@" > "$scene"
+stamp=$stage/.$(basename -- "$target")-staged.sha256
+# Preserve receipts from the original scene-only build.
+if [[ ${target##*/} == motion.tscn ]]; then stamp=$stage/.motion-staged.sha256; fi
 pending=$stamp.pending
 pending_scene=$pending.scene
 # Serialize publishers without writing a lock file into the project.
@@ -51,7 +44,7 @@ if [[ -e "$target" || -L "$target" ]]; then
         fi
     fi
     if [[ $known_stage != true ]]; then
-        printf 'refusing to overwrite an unrecognized staged scene: %s\n' "$target" >&2
+        printf 'refusing to overwrite an unrecognized staged file: %s\n' "$target" >&2
         exit 1
     fi
 fi

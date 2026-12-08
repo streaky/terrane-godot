@@ -1,6 +1,6 @@
-# Author a saved scene in Terrane
+# Author scenes, project settings, extensions and resources in Terrane
 
-The motion example builds a Godot `.tscn` from [a Terrane scene description](../examples/motion/generator/src/main.trn). No Godot session is needed to generate it. The [motion rule](../examples/motion/rules/src/motion.trn) is an ordinary public function: it takes a `physics-position-2d` and a delta in seconds (`float64`), and returns the new local `physics-position-2d`.
+Motion builds its `.tscn`, `project.godot`, and (for stock Godot) `.gdextension` from [ordinary Terrane code](../examples/motion/generator/src/main.trn). No running Godot session is needed. Its [motion rule](../examples/motion/rules/src/motion.trn) is an ordinary public function: it takes a `physics-position-2d` and a delta in seconds (`float64`), and returns the new local `physics-position-2d`.
 
 ## Build and inspect the example
 
@@ -12,11 +12,17 @@ cat "$project/motion.tscn"
 godot --headless --path "$project" --script res://tests/motion.gd
 ```
 
-The [embedded host build](embedded-host.md#build-and-run-the-motion-host) uses the same generator, scene, and registration. By default each build stages into its own `.trn/game`. The stock-engine build also accepts `MOTION_STAGE` to select a disposable project directory; the headless suite uses separate directories to play both scene variants without touching your staged scene. Pass `--authored` to either build script to use `examples/motion/game/motion.tscn` instead of the generated scene. You can independently use the editor or register a named callback by calling `register-physics-2d` yourself; generated registration is opt-in.
+The [embedded host build](embedded-host.md#build-and-run-the-motion-host) uses the same scene and project settings, but does not need a descriptor: the host registers its behaviors itself. By default each build stages into its own `.trn/game`. Set `MOTION_STAGE` for stock Godot or `MOTION_HOST_STAGE` for the host to choose a fresh absolute staging directory.
 
-The build replaces only its own unchanged staged scene. If a previous build was interrupted while replacing the scene, the next build can still recognize and replace the unchanged staged copy. If a scene in `.trn/game` was edited or came from another tool, the build refuses to replace different bytes. Move that scene aside or move your edits into `game/motion.tscn` and build with `--authored`.
+Each artifact is independently optional. Pass `--authored` for the editor-authored Motion scene, `--authored-project` for `game/project.godot`, or `--authored-extension` for `game/motion.gdextension` (stock build only). Combine flags as needed. The build writes to the staging directory, not the source assets. It refuses to replace edited or unfamiliar staged files with different bytes; use a fresh stage or move the edited files aside. Matching files need no write and do not become generator-owned simply by matching.
 
-For scene bytes alone, run `terrane run examples/motion/generator`. Its stdout is the scene, not a new file in the project. The compiler writes the registration source under each configured package's `.trn/generated/physics/registration.trn`.
+For scene bytes alone, run `terrane run examples/motion/generator`. Pass `-- project` or `-- extension` to emit the corresponding file instead. Stdout is the artifact; compiling the declaration consumer separately writes registration source under `.trn/generated/physics/registration.trn`.
+
+## Share references across files
+
+A `project-file-ref` names a file by its logical `res://` path, regardless of whether it came from the editor or a generator. Motion gives the same reference to the [project settings](../examples/motion/generator/src/settings.trn) and to the build script that stages the main scene. Likewise, the [extension descriptor](../examples/motion/generator/src/extension.trn) and the binary installer use one library reference. A different main-scene filename or library location therefore does not require synchronized edits to the generated files. Static files retain their own references.
+
+Use `write-project-settings` for the title, main scene, feature tags, window, physics and rendering settings. Use `write-extension-descriptor` for the entry symbol, minimum version and ordered feature-tag-to-library mappings. Both accept a caller-provided text sink; neither opens files nor requires ownership of the rest of the project. For settings outside these models, continue using an authored file. See [resource authoring](resource-authoring.md) for `.tres` and shared theme references.
 
 ## Bind behaviors and place markers
 
@@ -32,7 +38,7 @@ The consumer derives a key from each function's name and emits both `<name>-bind
 
 Call `register-physics-behaviors` in the extension's initialization or pass it as the embedded host's setup function. In the generator, call `slide-right-binding` and use that typed value for each physics node that moves this way. There is no separately authored key in the generated scene or game registration. When renaming a behavior, update the declaration selectors and binding references; the generated scene and registration pick up the new key together. Hand-authored scenes still use the registered name explicitly.
 
-`write-scene-2d` takes a text sink (`function from string to none throws scene-authoring-error`) and an ordered list of `authored-node-2d` values. Each node has a name, a kind, an optional local position, and a parent path. The supported kinds are plain `Node2D`, `TerranePhysicsNode2D` with a typed behavior binding, and `Polygon2D` with color and vertices. These are independent building blocks: the motion example puts polygons under physics nodes, but a physics node has no required children.
+`write-scene-2d` takes a text sink (`function from string to none throws scene-authoring-error`) and an ordered list of `authored-node-2d` values. Each node has a name, a kind, an optional local position, and a parent path. Motion uses plain `Node2D`, `TerranePhysicsNode2D` with a typed behavior binding, and `Polygon2D` with color and vertices. These are independent building blocks: the motion example puts polygons under physics nodes, but a physics node has no required children.
 
 List the root first with no parent. Use `.` for root children and `/`-separated root-relative paths (such as `Room/Decoration`) for deeper parents; each parent must appear before its children. Siblings must have distinct names. Names and behavior keys use nonempty ASCII letters, digits, `_` and `-`; coordinates and colors must be finite, and polygons need at least three vertices. The writer validates the tree before calling the sink. The example writes fragments to UTF-8 stdout; the writer itself does not publish files and is not a general serializer for arbitrary Godot resources.
 

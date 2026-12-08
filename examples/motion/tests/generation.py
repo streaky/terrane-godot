@@ -4,6 +4,7 @@ import fcntl
 from pathlib import Path
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 
 MOTION = Path(__file__).resolve().parents[1]
@@ -24,6 +25,11 @@ def copy_input(source, target, replace=()):
     return contents
 
 
+def publish_authored_scene(stage):
+    return run(MOTION / 'publish-file.sh', stage / 'motion.tscn', 'cat',
+               WORK / 'game/motion.tscn', timeout=5)
+
+
 def generate(project, stage):
     outputs = project / '.trn' / 'generated'
     # Retain the test workspace's Rust caches, not any generator outputs/state.
@@ -33,7 +39,7 @@ def generate(project, stage):
             shutil.rmtree(scratch)
     scene = stage / 'motion.tscn'
     scene.unlink(missing_ok=True)
-    result = run(WORK / 'stage-scene.sh', stage)
+    result = run(MOTION / 'publish-file.sh', scene, 'terrane', 'run', project)
     assert result.returncode == 0, result.stderr.decode()
     return scene.read_bytes(), (outputs / 'physics' / 'registration.trn').read_bytes()
 
@@ -69,7 +75,7 @@ def test_interrupted_publication(stage, old_scene):
         else:
             stamp.write_bytes(committed)
 
-        result = run(WORK / 'stage-scene.sh', stage, '--authored', timeout=5)
+        result = publish_authored_scene(stage)
         assert result.returncode == 0, (name, result.stderr.decode())
         assert target.read_bytes() == source.read_bytes(), name
         assert not pending.exists(), name
@@ -78,7 +84,7 @@ def test_interrupted_publication(stage, old_scene):
 
     # Repeating the same build after receipt commit should finish cleanup.
     pending_scene.hardlink_to(target)
-    result = run(WORK / 'stage-scene.sh', stage, '--authored', timeout=5)
+    result = publish_authored_scene(stage)
     assert result.returncode == 0, result.stderr.decode()
     assert not pending_scene.exists()
 
@@ -87,7 +93,7 @@ def test_interrupted_publication(stage, old_scene):
     target.write_bytes(interrupted)
     pending_scene.write_bytes(interrupted)
     pending.write_bytes(interrupted_stamp)
-    result = run(WORK / 'stage-scene.sh', stage, '--authored', timeout=5)
+    result = publish_authored_scene(stage)
     assert result.returncode != 0 and b'refusing to overwrite' in result.stderr, result
     assert target.read_bytes() == interrupted
 
@@ -96,7 +102,7 @@ def test_interrupted_publication(stage, old_scene):
     pending_scene.hardlink_to(target)
     edited = interrupted + b'; edited after interrupted publication\n'
     target.write_bytes(edited)
-    result = run(WORK / 'stage-scene.sh', stage, '--authored', timeout=5)
+    result = publish_authored_scene(stage)
     assert result.returncode != 0 and b'refusing to overwrite' in result.stderr, result
     assert target.read_bytes() == edited
 
@@ -105,7 +111,7 @@ def test_interrupted_publication(stage, old_scene):
     pending.unlink()
     pending_scene.unlink()
     target.write_bytes(source.read_bytes())
-    result = run(WORK / 'stage-scene.sh', stage, '--authored', timeout=5)
+    result = publish_authored_scene(stage)
     assert result.returncode == 0, result.stderr.decode()
     assert not stamp.exists()
 
@@ -137,12 +143,49 @@ def test_float_roundtrip():
     assert result.returncode == 0 and b'Scene floats round-tripped.' in result.stdout, result
 
 
+def test_project_references(project):
+    # Change only the Terrane description, not its scenes, settings writer,
+    # descriptor writer, or staging script. Exercise paths with spaces.
+    main = project / 'src/main.trn'
+    original = main.read_text()
+    main.write_text(original.replace('res://motion.tscn', 'res://scenes/first scene.tscn')
+                    .replace('res://bin/libmotion.so', 'res://native/motion library.so'))
+    for script in ('stage-project.sh', 'publish-file.sh'):
+        shutil.copy2(MOTION / script, WORK / script)
+    shutil.copy2(MOTION / 'game/arrival.tscn', WORK / 'game')
+    try:
+        binary = run('terrane', 'build', MOTION)
+        assert binary.returncode == 0, binary.stderr.decode()
+        with TemporaryDirectory(dir=WORK) as directory:
+            stage = Path(directory)
+            build = (WORK / 'stage-project.sh', stage, binary.stdout.decode().strip())
+            result = run(*build)
+            assert result.returncode == 0, result.stderr.decode()
+            probe = MOTION / 'game/tests/motion.gd'
+            result = run('godot', '--headless', '--fixed-fps', '30', '--path', stage,
+                         '--script', probe, timeout=20)
+            assert result.returncode == 0 and b'Second kept moving' in result.stdout, result
+
+            for name in ('project.godot', 'motion.gdextension'):
+                target = stage / name
+                generated = target.read_bytes()
+                edited = generated + b'\n; user change\n'
+                target.write_bytes(edited)
+                result = run(*build)
+                assert result.returncode != 0 and b'refusing to overwrite' in result.stderr, result
+                assert target.read_bytes() == edited
+                target.write_bytes(generated)
+    finally:
+        main.write_text(original)
+
+
 def test_generation():
     project = WORK / 'generator'
     copy_input(MOTION / 'generator/package.toml', project / 'package.toml', (
         ('../../../authoring', '../../../../../authoring'),
     ))
-    copy_input(MOTION / 'generator/src/main.trn', project / 'src/main.trn')
+    for module in (MOTION / 'generator/src').glob('*.trn'):
+        copy_input(module, project / 'src' / module.name)
     copy_input(MOTION / 'rules/package.toml', WORK / 'rules/package.toml', (
         ('../../..', '../../../../..'),
     ))
@@ -150,7 +193,6 @@ def test_generation():
         shutil.copy2(MOTION / package / 'terrane-dependencies.lock', WORK / package / 'terrane-dependencies.lock')
     rule = WORK / 'rules/src/motion.trn'
     good_rule = copy_input(MOTION / 'rules/src/motion.trn', rule)
-    shutil.copy2(MOTION / 'stage-scene.sh', WORK / 'stage-scene.sh')
     source = WORK / 'game/motion.tscn'
     source.parent.mkdir(exist_ok=True)
     authored = (MOTION / 'game/motion.tscn').read_bytes() + b'\n; editor-owned change\n'
@@ -180,18 +222,19 @@ def test_generation():
     finally:
         rule.write_text(good_rule)
 
-    result = run(WORK / 'stage-scene.sh', stage, '--authored')
+    result = publish_authored_scene(stage)
     assert result.returncode == 0, result.stderr.decode()
     assert (stage / 'motion.tscn').read_bytes() == source.read_bytes() == authored
 
     edited = authored + b'; edited after staging\n'
     (stage / 'motion.tscn').write_bytes(edited)
-    result = run(WORK / 'stage-scene.sh', stage, '--authored')
+    result = publish_authored_scene(stage)
     assert result.returncode != 0 and b'refusing to overwrite' in result.stderr, result
     assert (stage / 'motion.tscn').read_bytes() == edited
 
     test_interrupted_publication(WORK / 'interrupted', scene)
     test_float_roundtrip()
+    test_project_references(project)
 
 
 if __name__ == '__main__':

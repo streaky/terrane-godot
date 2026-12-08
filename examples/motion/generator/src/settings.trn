@@ -1,0 +1,17 @@
+namespace motion-generator
+
+from /core/collections import list
+from /streaky/godot-authoring import
+    project-file-ref, project-physics, project-physics-engine-3d, project-renderer,
+    project-rendering, project-settings, project-window, scene-authoring-error,
+    scene-color, write-project-settings
+
+public function write-motion-project; write function from string to none throws scene-authoring-error, main-scene project-file-ref
+    project = instance project-settings;
+        'Terrane Motion', move main-scene,
+        features = (list; '4.7', 'GL Compatibility'),
+        window = (instance project-window; 640, 360),
+        physics = (instance project-physics; 60, (instance project-physics-engine-3d::dummy;)),
+        rendering = (instance project-rendering;
+            (instance project-renderer::compatibility;), (instance scene-color; 0.06, 0.08, 0.13))
+    write-project-settings; write, project

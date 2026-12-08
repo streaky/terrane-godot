@@ -1,0 +1,97 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list, set
+
+public class extension-version
+    major int32
+    minor int32
+    patch int32|none
+
+    function construct; major int32, minor int32, patch int32|none = none
+        this.major = major
+        this.minor = minor
+        this.patch = patch
+
+public class extension-library
+    tags string
+    file project-file-ref
+
+    function construct; tags string, file project-file-ref
+        this.tags = tags
+        this.file = move file
+
+public class extension-descriptor
+    entry-symbol string
+    minimum extension-version
+    libraries list of extension-library
+
+    function construct; entry-symbol string, minimum extension-version, libraries list of extension-library
+        this.entry-symbol = entry-symbol
+        this.minimum = move minimum
+        this.libraries = move libraries
+
+private function validate-extension-entry; symbol string
+    starts = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_'
+    allowed = starts + '0123456789'
+    first = true
+    for scalar in symbol.scalars
+        if not (allowed.contains; scalar) or (first and not (starts.contains; scalar))
+            throw scene-authoring-error; 'invalid GDExtension entry symbol: ' + symbol
+        first = false
+    if first
+        throw scene-authoring-error; 'a GDExtension needs an entry symbol'
+
+private function extension-version-token string; version ref extension-version
+    patch = version.patch
+    invalid = version.major < 4 or version.minor < 0 or (version.major == 4 and version.minor == 0)
+    if patch != none
+        invalid = invalid or patch < 0
+    if invalid
+        throw scene-authoring-error; 'GDExtension minimum version must be at least 4.1, with nonnegative version components'
+    if patch != none
+        return "{version.major}.{version.minor}.{patch}"
+    return "{version.major}.{version.minor}"
+
+# Godot matches all tags in a key regardless of their order and prefers more
+# specific keys. Repeated tags would incorrectly inflate that specificity.
+private function validate-extension-tags set of string; key string
+    tags set of string = set;
+    for tag in (key.split; '.')
+        if tag == ''
+            throw scene-authoring-error; 'empty GDExtension library tag in: ' + key
+        for scalar in tag.scalars
+            if not ('abcdefghijklmnopqrstuvwxyz0123456789_-'.contains; scalar)
+                throw scene-authoring-error; 'invalid GDExtension library tag: ' + tag
+        if tags.contains; tag
+            throw scene-authoring-error; 'repeated GDExtension library tag: ' + tag
+        tags.add; tag
+    return move tags
+
+private function same-extension-tags bool; left set of string, right ref set of string
+    if left.length != right.length
+        return false
+    for tag in left
+        if not (right.contains; tag)
+            return false
+    return true
+
+# Validate before calling the sink and keep caller order for equally specific
+# mappings that happen to match the same engine.
+public function write-extension-descriptor; output function from string to none throws scene-authoring-error, descriptor ref extension-descriptor
+    validate-extension-entry; descriptor.entry-symbol
+    minimum = extension-version-token; descriptor.minimum
+    if descriptor.libraries.length == 0
+        throw scene-authoring-error; 'a GDExtension needs at least one library mapping'
+    keys list of set of string = list;
+    for library in descriptor.libraries
+        key = validate-extension-tags; library.tags
+        for previous in keys
+            if same-extension-tags; previous, key
+                throw scene-authoring-error; 'duplicate GDExtension library tag set: ' + library.tags
+        keys.append; (move key)
+        require-project-file; library.file, ''
+    entry = quoted-godot-string; descriptor.entry-symbol
+    output; "[configuration]\nentry_symbol = {entry}\ncompatibility_minimum = \"{minimum}\"\n\n[libraries]\n"
+    for library in descriptor.libraries
+        path = quoted-godot-string; library.file.path
+        output; "{library.tags} = {path}\n"

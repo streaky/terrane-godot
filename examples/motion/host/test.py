@@ -95,7 +95,7 @@ def check_permissions_and_cwd(app, engine, project, env):
 
 def main():
     app, engine = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
-    project = Path(__file__).resolve().parent / '.trn/game'
+    project = Path(os.environ.get('MOTION_HOST_STAGE', Path(__file__).resolve().parent / '.trn/game'))
     env = os.environ.copy()
     for key in ('DISPLAY', 'WAYLAND_DISPLAY'):
         env.pop(key, None)

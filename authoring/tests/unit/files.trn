@@ -1,0 +1,23 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+from /core/testing import assert-equal-string, fail
+
+private function expect-invalid-file; path string
+    file = instance project-file-ref; path
+    try
+        require-project-file; file, ''
+        fail; 'accepted invalid project file: ' + path
+    catch scene-authoring-error
+        return
+
+function test-logical-project-files;
+    for path in (list; 'res://icon.png', 'res://nested/共有 icon.png')
+        file = instance project-file-ref; path
+        require-project-file; file, '.png'
+    for path in (list; 'icon.png', 'user://icon.png', 'res://', 'res://../icon.png', 'res://dir//icon.png', 'res://dir/./icon.png', 'res://dir\\icon.png', "res://icon\n.png")
+        expect-invalid-file; path
+
+function test-quoted-project-string-escapes-original-characters-once;
+    text = "a\\n\"b\nc\t"
+    assert-equal-string; '"a\\\\n\\"b\\nc\\t"', (quoted-godot-string; text)

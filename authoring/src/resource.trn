@@ -1,0 +1,88 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list, set
+
+enum theme-value
+    color; red float64, green float64, blue float64, alpha float64
+    integer-constant; value int32
+    font-size; pixels int32
+
+public class theme-item
+    control-type string
+    name string
+    value theme-value
+
+    function construct; control-type string, name string, value theme-value
+        this.control-type = control-type
+        this.name = name
+        this.value = value
+
+public class authored-theme
+    asset theme-resource-ref
+    items list of theme-item
+
+    function construct; asset theme-resource-ref, items list of theme-item
+        this.asset = asset
+        this.items = items
+
+private function require-theme-name; name ref string
+    if name == ''
+        throw scene-authoring-error; 'Theme type and item names must not be empty'
+    allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_'
+    for scalar in name.scalars
+        if not (allowed.contains; scalar)
+            throw scene-authoring-error; 'invalid Theme type or item name: ' + name
+
+private function theme-category string; value ref theme-value
+    match ref value
+        case theme-value::color; _, _, _, _
+            return 'colors'
+        case theme-value::integer-constant; _
+            return 'constants'
+        case theme-value::font-size; _
+            return 'font_sizes'
+
+private function theme-item-key string; item ref theme-item
+    category = theme-category; item.value
+    return "{item.control-type}/{category}/{item.name}"
+
+private function validate-theme-value; value ref theme-value, key ref string
+    match ref value
+        case theme-value::color; red, green, blue, alpha
+            if not red.finite or not green.finite or not blue.finite or not alpha.finite
+                throw scene-authoring-error; 'non-finite Theme color: ' + key
+        case theme-value::font-size; pixels
+            if pixels <= 0
+                throw scene-authoring-error; 'Theme font size must be positive: ' + key
+        case theme-value::integer-constant; _
+            return
+
+private function validate-theme; theme ref authored-theme
+    require-project-file; theme.asset.file, '.tres'
+    seen set of string = set;
+    for item in theme.items
+        require-theme-name; item.control-type
+        require-theme-name; item.name
+        key = theme-item-key; item
+        if seen.contains; key
+            throw scene-authoring-error; 'duplicate Theme item: ' + key
+        validate-theme-value; item.value, key
+        seen.add; move key
+
+private function theme-value-token string; value ref theme-value
+    match ref value
+        case theme-value::color; red, green, blue, alpha
+            return color-token; red, green, blue, alpha
+        case theme-value::integer-constant; number
+            return "{number}"
+        case theme-value::font-size; pixels
+            return "{pixels}"
+
+# The writer owns serialization only; the caller stages the resource at asset.file.
+public function write-theme-resource; output function from string to none throws scene-authoring-error, theme ref authored-theme
+    validate-theme; theme
+    output; "[gd_resource type=\"Theme\" format=3]\n\n[resource]\n"
+    for item in theme.items
+        key = theme-item-key; item
+        token = theme-value-token; item.value
+        output; "{key} = {token}\n"
