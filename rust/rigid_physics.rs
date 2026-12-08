@@ -66,7 +66,11 @@ fn direct_body(rid: Rid) -> Result<Gd<Object>, String> {
     let mut server = Engine::singleton()
         .get_singleton("PhysicsServer3D")
         .ok_or("PhysicsServer3D singleton is unavailable")?;
-    read(&mut server, "body_get_direct_state", &[rid.to_variant()])
+    let state = invoke(&mut server, "body_get_direct_state", &[rid.to_variant()])?;
+    if state.is_nil() {
+        return Err("Physics body has no direct body state".into());
+    }
+    state.try_to().map_err(|err| format!("body_get_direct_state returned an unexpected value: {err}"))
 }
 
 fn velocity_at_offset(state: &mut Object, offset: Vector3) -> Result<Vector3, String> {
@@ -117,6 +121,16 @@ pub(crate) fn cast_ray(
     if hit.is_empty() {
         return Ok(None);
     }
+    // SoftBody3D can supply a ray hit but has no PhysicsDirectBodyState3D.
+    // A server-created collider may have no associated Object; in that case
+    // only the direct-state lookup can tell us whether the RID is supported.
+    if hit
+        .get("collider")
+        .and_then(|value| value.try_to::<Gd<Object>>().ok())
+        .is_some_and(|object| object.is_class("SoftBody3D"))
+    {
+        return Err("Ray hit a SoftBody3D; exclude its collision layer from the ray mask".into());
+    }
     let position: Vector3 = hit
         .get("position")
         .and_then(|value| value.try_to().ok())
@@ -148,8 +162,18 @@ pub(crate) fn apply_force(id: i64, force: Vector3, point: Vector3) -> Result<(),
 
 pub(crate) fn reset(id: i64, pose: Transform3D) -> Result<(), String> {
     let mut body = resolve_body(id)?;
-    if !pose.is_finite() || pose.basis.determinant() == 0.0 {
-        return Err("Rigid-body reset requires a finite, invertible pose".into());
+    let tolerance = 1e-4;
+    let (x, y, z) = (pose.basis.col_a(), pose.basis.col_b(), pose.basis.col_c());
+    if !pose.is_finite()
+        || (x.dot(x) - 1.0).abs() > tolerance
+        || (y.dot(y) - 1.0).abs() > tolerance
+        || (z.dot(z) - 1.0).abs() > tolerance
+        || x.dot(y).abs() > tolerance
+        || x.dot(z).abs() > tolerance
+        || y.dot(z).abs() > tolerance
+        || pose.basis.determinant() <= 0.0
+    {
+        return Err("Rigid-body reset requires a finite pose with a proper orthonormal basis".into());
     }
     body.set_global_transform(pose);
     // Flush the Node3D notification so the server sees the teleport now;

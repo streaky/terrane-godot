@@ -1,6 +1,7 @@
 namespace streaky/godot
 
-# Rigid physics operations are scoped to a register-spatial-physics callback.
+# Rigid physics operations require a live in-tree RigidBody3D and a
+# register-spatial-physics callback.
 # Vectors returned as point samples and ray hits are in world coordinates.
 public class physics-point-3d
     position scene-vector-3d
@@ -31,6 +32,8 @@ public function rigid-point-3d physics-point-3d throws scene-error; body scene-n
 # Cast a single world-space ray against physics bodies in the mask, excluding
 # body itself. Hit velocity is the contacted surface's velocity at that point,
 # not the collider origin's velocity. A pending platform target is not yet a hit.
+# Mask out colliders without direct body state (such as SoftBody3D); a hit
+# on one raises scene-error rather than supplying a made-up velocity or a miss.
 public function cast-body-ray-3d physics-ray-hit-3d|none throws scene-error; body scene-node-3d, from-point scene-vector-3d, to-point scene-vector-3d, mask int64
     id = body.identity;
     start = to-native-vector-3d; from-point
@@ -51,8 +54,10 @@ public function apply-body-force-3d throws scene-error; body scene-node-3d, forc
         crate::rigid_physics::apply_force(id, direction, point).err()
     check-scene-failure; failure
 
-# Teleport the body and zero its linear and angular velocities. Its freeze mode
-# is unchanged. Reset before issuing forces for the new pose.
+# Teleport the body to a finite pose with a right-handed orthonormal basis,
+# allowing small rounding errors but not scale, shear or reflection. Zero
+# linear and angular velocities without changing freezing. Reset before
+# issuing forces for the new pose.
 public function reset-rigid-body-3d throws scene-error; body scene-node-3d, pose scene-pose-3d
     id = body.identity;
     transform = to-native-pose-3d; pose
@@ -60,6 +65,7 @@ public function reset-rigid-body-3d throws scene-error; body scene-node-3d, pose
         crate::rigid_physics::reset(id, transform).err()
     check-scene-failure; failure
 
+# Freeze or unfreeze the body using its configured freeze mode.
 public function set-rigid-body-frozen-3d throws scene-error; body scene-node-3d, frozen bool
     id = body.identity;
     failure string|none = rust
