@@ -1,0 +1,69 @@
+namespace streaky/godot-authoring
+
+from /core/collections import list
+from /core/testing import assert-equal-string, fail
+
+private class project-test-capture
+    text string = ''
+
+private function render-project-test string; project ref project-settings
+    capture = shared ref (instance project-test-capture;)
+    sink = function; fragment string
+        capture.text = capture.text + fragment
+    write-project-settings; sink, project
+    return capture.text
+
+function test-project-settings-ordered-output;
+    project = instance project-settings;
+        "Εcho \"Hall\"\\Beta\nLine\r\tEnd", (instance project-file-ref; 'res://game/entry room.scn'),
+        features = (list; 'Mobile', '4.7', 'Quote "probe"'),
+        window = (instance project-window; 960, 540, false),
+        physics = (instance project-physics; 120, (instance project-physics-engine-3d::jolt;)),
+        rendering = (instance project-rendering;
+            (instance project-renderer::mobile;), (instance scene-color; 0.5, 0.25, 0.125, 0.75))
+    expected = ''.concat;
+        "config_version=5\n\n[application]\n\nconfig/name=\"Εcho \\\"Hall\\\"\\\\Beta\\nLine\\r\\tEnd\"\n",
+        "run/main_scene=\"res://game/entry room.scn\"\nconfig/features=PackedStringArray(\"Mobile\", \"4.7\", \"Quote \\\"probe\\\"\")\n",
+        "\n[display]\n\nwindow/size/viewport_width=960\nwindow/size/viewport_height=540\nwindow/size/resizable=false\n",
+        "\n[physics]\n\ncommon/physics_ticks_per_second=120\n3d/physics_engine=\"Jolt Physics\"\n",
+        "\n[rendering]\n\nrenderer/rendering_method=\"mobile\"\nenvironment/defaults/default_clear_color=Color(0.5, 0.25, 0.125, 0.75)\n"
+    assert-equal-string; expected, (render-project-test; project)
+    assert-equal-string; expected, (render-project-test; project)
+
+function test-project-settings-leave-defaults-unset;
+    project = instance project-settings;
+        'Library', physics = (instance project-physics;),
+        rendering = (instance project-rendering; renderer = (instance project-renderer::forward-plus;))
+    expected = "config_version=5\n\n[application]\n\nconfig/name=\"Library\"\n\n[rendering]\n\nrenderer/rendering_method=\"forward_plus\"\n"
+    assert-equal-string; expected, (render-project-test; project)
+
+private function expect-project-error; project ref project-settings, expected string
+    capture = shared ref (instance project-test-capture;)
+    sink = function; fragment string
+        capture.text = 'called'
+    try
+        write-project-settings; sink, project
+        fail; 'accepted invalid project settings'
+    catch scene-authoring-error as error
+        assert-equal-string; expected, error.message
+        assert-equal-string; '', capture.text
+
+function test-project-settings-reject-invalid-main-scene-before-output;
+    external = instance project-settings; 'Test', (instance project-file-ref; 'user://entry.tscn')
+    expect-project-error; external, 'expected a res:// project file ending in .tscn: user://entry.tscn'
+    traversal = instance project-settings; 'Test', (instance project-file-ref; 'res://game/../entry.scn')
+    expect-project-error; traversal, 'invalid project file path: res://game/../entry.scn'
+    wrong-kind = instance project-settings; 'Test', (instance project-file-ref; 'res://entry.gd')
+    expect-project-error; wrong-kind, 'main scene must end in .tscn, .scn or .res'
+
+function test-project-settings-reject-unsupported-controls-and-invalid-sizes-before-output;
+    bad-title = instance project-settings; "Test\0"
+    expect-project-error; bad-title, 'unsupported control character in project title'
+    bad-feature = instance project-settings; 'Test', features = (list; '4.7', "bad\u{7F}")
+    expect-project-error; bad-feature, 'unsupported control character in project feature'
+    empty-feature = instance project-settings; 'Test', features = (list; '')
+    expect-project-error; empty-feature, 'project features must not be empty strings'
+    bad-window = instance project-settings; 'Test', window = (instance project-window; 200, 0)
+    expect-project-error; bad-window, 'project viewport dimensions must be positive'
+    bad-physics = instance project-settings; 'Test', physics = (instance project-physics; -1)
+    expect-project-error; bad-physics, 'project physics tick rate must be positive'
