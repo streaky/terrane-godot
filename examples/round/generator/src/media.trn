@@ -1,0 +1,93 @@
+namespace round-generator
+
+from /core/collections import list
+from /streaky/godot-authoring import
+    gd-bool, gd-call, gd-dict, gd-ext, gd-float, gd-int, gd-name, gd-string, gd-sub, godot-text-writer, godot-value
+
+private function scanner-polygon; writer ref godot-text-writer, name string, color godot-value, coordinates list of float64
+    writer.node; name, 'Polygon2D', '.'
+    writer.property; 'color', move color
+    points list of godot-value = list;
+    for coordinate in coordinates
+        points.append; (gd-float; coordinate)
+    writer.property; 'polygon', (gd-call; 'PackedVector2Array', move points)
+
+private function scanner-plate; writer ref godot-text-writer, name string, color godot-value, half-width float64, top-half-width float64, top float64, shoulder float64, bottom float64
+    scanner-polygon; writer, name, move color, (list;
+        -top-half-width, top, top-half-width, top, half-width, shoulder,
+        half-width, bottom, -half-width, bottom, -half-width, shoulder)
+
+private function scanner-bar; writer ref godot-text-writer, name string, color godot-value, half-width float64, top float64, bottom float64
+    scanner-polygon; writer, name, move color, (list;
+        -half-width, top, half-width, top, half-width, bottom, -half-width, bottom)
+
+private function scanner-indicator; writer ref godot-text-writer, name string, color godot-value
+    writer.node; name, 'ColorRect', '.'
+    writer.property; 'visible', (gd-bool; false)
+    writer.property; 'offset_left', (gd-float; -73.0)
+    writer.property; 'offset_top', (gd-float; 8.0)
+    writer.property; 'offset_right', (gd-float; -69.0)
+    writer.property; 'offset_bottom', (gd-float; 14.0)
+    writer.property; 'mouse_filter', (gd-int; 2)
+    writer.property; 'color', move color
+
+function write-animation-scanner; writer godot-text-writer, clips-path string
+    writer.scene;
+    writer.external; 'AnimationLibrary', clips-path, 'Clips'
+    writer.node; 'Scanner', 'Node2D'
+    writer.property; 'process_mode', (gd-int; 1)
+    scanner-plate; writer, 'Frame', (feedback-color; 0.17, 0.33, 0.41), 80.0, 72.0, -10.0, -2.0, 22.0
+    scanner-plate; writer, 'Inset', (feedback-color; 0.05, 0.11, 0.16), 78.0, 71.0, -8.0, -1.0, 20.0
+    scanner-bar; writer, 'Track', (feedback-color; 0.2, 0.43, 0.51), 61.0, -5.0, -4.0
+    scanner-bar; writer, 'Beam', (scanner-beam-color;), 7.0, -6.0, -3.0
+    writer.property; 'position', (feedback-vector; -54.0, 0.0)
+    writer.node; 'Status', 'Label', '.'
+    writer.property; 'offset_left', (gd-float; -76.0)
+    writer.property; 'offset_right', (gd-float; 76.0)
+    writer.property; 'offset_top', (gd-float; 1.0)
+    writer.property; 'mouse_filter', (gd-int; 2)
+    writer.property; 'theme_override_colors/font_color', (feedback-color; 0.7, 0.91, 0.93)
+    writer.property; 'theme_override_font_sizes/font_size', (gd-int; 12)
+    writer.property; 'text', (gd-string; 'SCANNING')
+    writer.property; 'horizontal_alignment', (gd-int; 1)
+    scanner-indicator; writer, 'Interrupted', (feedback-color; 1.0, 0.65, 0.3)
+    scanner-indicator; writer, 'NaturalScan', (scanner-receipt-color;)
+    writer.node; 'Player', 'AnimationPlayer', '.'
+    writer.property; 'libraries', (gd-dict; (list; (gd-name; 'scanner')), (list; (gd-ext; 'Clips')))
+
+private function relay-light-sprite; writer ref godot-text-writer, name string, x float64
+    writer.node; name, 'Sprite2D', '.'
+    writer.property; 'material', (gd-sub; 'RelayMaterial')
+    writer.property; 'position', (feedback-vector; x, 0.0)
+    writer.property; 'texture', (gd-ext; 'Texture')
+
+function write-relay-lights; writer godot-text-writer, texture-path string
+    writer.scene;
+    writer.external; 'Texture2D', texture-path, 'Texture'
+    writer.external; 'Shader', 'res://feedback/relay_light.gdshader', 'Shader'
+    writer.subresource; 'ShaderMaterial', 'RelayMaterial'
+    writer.property; 'shader', (gd-ext; 'Shader')
+    writer.property; 'shader_parameter/flash', (gd-float; 0.0)
+    writer.node; 'RelayLights', 'Node2D'
+    relay-light-sprite; writer, 'Active', -26.0
+    relay-light-sprite; writer, 'Reference', 26.0
+    writer.node; 'FlashTimer', 'Timer', '.'
+    writer.property; 'process_mode', (gd-int; 1)
+    writer.property; 'wait_time', (gd-float; 0.8)
+    writer.property; 'one_shot', (gd-bool; true)
+
+function write-music; writer godot-text-writer
+    writer.scene;
+    writer.node; 'Music', 'AudioStreamPlayer'
+    writer.property; 'process_mode', (gd-int; 3)
+    writer.property; 'volume_db', (gd-float; -13.0)
+    writer.property; 'bus', (gd-name; 'Music')
+
+function write-pickup-chime; writer godot-text-writer
+    writer.scene;
+    writer.node; 'PickupChime', 'AudioStreamPlayer2D'
+    writer.property; 'process_mode', (gd-int; 1)
+    writer.property; 'volume_db', (gd-float; -5.0)
+    writer.property; 'max_distance', (gd-float; 640.0)
+    writer.property; 'bus', (gd-name; 'SFX')
+    writer.connection; 'finished', '.', '.', 'queue_free'

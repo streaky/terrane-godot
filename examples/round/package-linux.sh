@@ -35,21 +35,15 @@ artifact=$(CARGO_ENCODED_RUSTFLAGS="$flags" terrane build --release .)
 # Reserve a new destination, and never retain a partial bundle on failure.
 mkdir -- "$output"
 trap 'rm -rf -- "$output"' EXIT
-mkdir -p -- "$output"/{runtime,licenses,game/{.godot,bin,feedback}}
+mkdir -p -- "$output"/{runtime,licenses}
 install -m 755 -- "$engine" "$output/runtime/godot"
-install -m 755 -- "$artifact" "$output/game/bin/libround.so"
-strip --strip-debug -- "$output/game/bin/libround.so"
 install -m 644 -- ../../LICENSE "$output/licenses/Signal-Run-MIT.txt"
 
-# Only runtime assets are selected. Do not copy the editor cache or the dev stage.
-install -m 644 -- game/{project.godot,round.gdextension,*.tscn,*.tres} "$output/game/"
-install -m 644 -- game/feedback/*.{tscn,tres,res,gdshader} "$output/game/feedback/"
-printf 'res://round.gdextension\n' > "$output/game/.godot/extension_list.cfg"
+./stage-project.sh "$output/game" "$artifact" --strip
 
 # Ask the exact bundled engine for its embedded notices, without an editor scan.
 notices=$(mktemp -d)
 trap 'rm -rf -- "$notices" "$output"' EXIT
-printf 'config_version=5\n' > "$notices/project.godot"
 cat > "$notices/notices.gd" <<'GDSCRIPT'
 extends SceneTree
 
@@ -76,7 +70,7 @@ func _initialize() -> void:
 			return
 	quit()
 GDSCRIPT
-"$output/runtime/godot" --headless --path "$notices" --script "$notices/notices.gd" -- "$output/licenses" >&2
+"$output/runtime/godot" --headless --path "$output/game" --script "$notices/notices.gd" -- "$output/licenses" >&2
 python3 package-notices.py "$artifact" "$output/licenses"
 
 cat > "$output/signal-run" <<'LAUNCHER'

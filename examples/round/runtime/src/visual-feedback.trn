@@ -1,4 +1,4 @@
-namespace round-game
+namespace example/round-runtime
 
 from /streaky/godot import scene-node-2d, scene-error, connect-timer-timeout, start-timer, set-shader-float, set-private-shader-float
 

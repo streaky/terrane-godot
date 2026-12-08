@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Shared by the shader-pixel and PCM probes, not the game's playthrough.
+# Shared by the staged game probes, not the game's playthrough.
 func _key(code: Key, down: bool) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code

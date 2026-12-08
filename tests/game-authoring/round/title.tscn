@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Theme" path="res://interface.tres" id="1"]
+[ext_resource type="Theme" path="res://generated/dispatch.tres" id="Dispatch"]
 
 [node name="Title" type="TerraneUiNode2D"]
 behavior = &"round-title"
@@ -34,7 +35,7 @@ polygon = PackedVector2Array(0, 2, 24, 0, 0, 34, -24, 0)
 
 [node name="Menu" type="Control" parent="."]
 mouse_filter = 2
-theme = ExtResource("1")
+theme = ExtResource("Dispatch")
 
 [node name="Dispatch" type="Label" parent="Menu"]
 offset_left = 66.0
@@ -60,6 +61,7 @@ offset_left = 66.0
 offset_top = 226.0
 offset_right = 253.0
 offset_bottom = 272.0
+theme = ExtResource("1")
 text = "START RUN"
 
 [node name="Controls" type="Label" parent="Menu"]

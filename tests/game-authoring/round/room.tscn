@@ -1,9 +1,10 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Theme" path="res://interface.tres" id="1"]
 [ext_resource type="PackedScene" path="res://feedback/relay_lights.tscn" id="Lights"]
 [ext_resource type="PackedScene" path="res://feedback/animation_scanner.tscn" id="Scanner"]
 [ext_resource type="PackedScene" path="res://feedback/music.tscn" id="Music"]
+[ext_resource type="PackedScene" path="res://generated/relay.tscn" id="Relay"]
 
 [sub_resource type="RectangleShape2D" id="SideWall"]
 size = Vector2(12, 204)
@@ -107,9 +108,8 @@ shape = SubResource("PickupShape")
 color = Color(0.32, 0.27, 0.19, 1)
 polygon = PackedVector2Array(0, -27, 27, 0, 0, 27, -27, 0)
 
-[node name="Signal" type="Polygon2D" parent="Pickup"]
-color = Color(1, 0.81, 0.37, 1)
-polygon = PackedVector2Array(0, -17, 13, 0, 0, 17, -13, 0)
+[node name="Relay" parent="Pickup" instance=ExtResource("Relay")]
+process_mode = 1
 
 [node name="Caption" type="Label" parent="Pickup"]
 offset_left = -52.0

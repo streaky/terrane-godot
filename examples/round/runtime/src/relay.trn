@@ -1,0 +1,10 @@
+namespace example/round-runtime
+
+from /streaky/godot import physics-position-2d
+
+public function relay-motion physics-position-2d; position physics-position-2d, delta float64
+    # Scroll the relay within its mount, independent of the pickup sensor.
+    x = position.x + 32.0 * delta
+    if x > 12.0
+        x = x - 24.0
+    return instance physics-position-2d; x, position.y

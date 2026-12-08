@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Theme" path="res://interface.tres" id="1"]
+[ext_resource type="Theme" path="res://generated/dispatch.tres" id="Dispatch"]
 
 [node name="Result" type="TerraneUiNode2D"]
 behavior = &"round-result"
@@ -26,9 +27,12 @@ polygon = PackedVector2Array(0, -52, 52, 0, 0, 52, -52, 0)
 color = Color(0.45, 0.95, 0.81, 1)
 polygon = PackedVector2Array(-28, 0, -21, -8, -7, 5, 20, -23, 28, -14, -6, 20)
 
+[node name="DeliveredSignal" type="Node2D" parent="."]
+position = Vector2(515, 224)
+
 [node name="Menu" type="Control" parent="."]
 mouse_filter = 2
-theme = ExtResource("1")
+theme = ExtResource("Dispatch")
 
 [node name="Receipt" type="Label" parent="Menu"]
 offset_left = 66.0
@@ -59,6 +63,7 @@ offset_left = 66.0
 offset_top = 237.0
 offset_right = 253.0
 offset_bottom = 283.0
+theme = ExtResource("1")
 text = "RUN AGAIN"
 
 [node name="Controls" type="Label" parent="Menu"]

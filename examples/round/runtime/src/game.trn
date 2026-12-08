@@ -1,0 +1,191 @@
+namespace example/round-runtime
+
+from /example/round-rules import round-state, start-round, set-round-paused, collect-signal, advance-clock, can-transmit, transmit
+from /streaky/godot import scene-node-2d, scene-error, physics-position-2d, register-player-physics-2d, move-body-and-collide, area-overlaps-body
+from /streaky/godot import register-scene-ready, connect-raw-key, connect-unhandled-key, connect-button-pressed, connect-timer-timeout, focus-control, set-control-visible, set-text, set-paused, change-scene-to-file
+
+class room-view
+    root scene-node-2d
+    pickup scene-node-2d
+    exit scene-node-2d
+    relay scene-node-2d
+    in-range bool = false
+
+    function construct; root scene-node-2d, pickup scene-node-2d, exit scene-node-2d, relay scene-node-2d
+        this.root = root
+        this.pickup = pickup
+        this.exit = exit
+        this.relay = relay
+
+class session
+    rules shared ref round-state = shared ref (instance round-state;)
+    room (shared ref room-view)|none = none
+    transmitting scene-node-2d|none = none
+
+function require; ok bool, detail string
+    if not ok
+        print; 'Signal Run: ' + detail
+
+function find-node scene-node-2d throws scene-error; root scene-node-2d, path string
+    node = root.child; path
+    if node != none
+        return node
+    throw scene-error; 'missing scene node ' + path
+
+function write-label; root scene-node-2d, path string, text string
+    require; (set-text; root, path, text), 'could not update ' + path
+
+function score-text string; rules shared ref round-state
+    return (rules.score.to-string;) + ' / 1'
+
+function time-text string; rules shared ref round-state
+    return (rules.seconds.to-string;) + ' s'
+
+function show-prompt; view shared ref room-view, rules shared ref round-state
+    if can-transmit; rules, view.in-range
+        write-label; view.root, 'HUD/Prompt', 'SPACE  •  TRANSMIT'
+    else if view.in-range
+        write-label; view.root, 'HUD/Prompt', 'PICK UP THE SIGNAL FIRST'
+    else if rules.score == 0
+        write-label; view.root, 'HUD/Prompt', 'FIND THE SIGNAL'
+    else
+        write-label; view.root, 'HUD/Prompt', 'GO TO THE UPLINK'
+
+function place-relay throws scene-error; relay scene-node-2d, parent scene-node-2d, y float64
+    try
+        relay.set-local-position; (instance physics-position-2d; 0.0, y)
+        relay.attach; parent
+    catch scene-error as error
+        relay.queue-free;
+        throw scene-error; error.message
+
+function open-result; view shared ref room-view, game shared ref session
+    try
+        # The player owns the collected relay until it must cross scenes.
+        player = find-node; view.root, 'Player'
+        view.relay.detach;
+        if change-scene-to-file; view.root, 'res://result.tscn'
+            game.transmitting = view.relay
+            transmit; game.rules, view.in-range
+        else
+            place-relay; view.relay, player, -28.0
+            require; false, 'could not open the result screen'
+    catch scene-error as error
+        require; false, error.message
+
+function step-room; view shared ref room-view, game shared ref session, player scene-node-2d, seconds float64, direction physics-position-2d
+    try
+        if direction.x != 0.0 or direction.y != 0.0
+            distance = 224.0 * seconds
+            move-body-and-collide; player, (instance physics-position-2d; direction.x * distance, direction.y * distance)
+        received = false
+        if game.rules.score == 0 and (area-overlaps-body; view.pickup, player)
+            received = collect-signal; game.rules
+            if received
+                view.relay.detach;
+                place-relay; view.relay, player, -28.0
+                visual-pickup; view.root
+                animation-pickup; view.root
+                audio-pickup; view.root
+                view.pickup.queue-free;
+                write-label; view.root, 'HUD/Score', 'SIGNAL  ' + (score-text; game.rules)
+                write-label; view.root, 'Exit/Status', 'UPLINK ONLINE'
+                require; (set-control-visible; view.root, 'Exit/ReadyLight', true), 'could not open uplink'
+        in-range = area-overlaps-body; view.exit, player
+        if received or in-range != view.in-range
+            view.in-range = in-range
+            show-prompt; view, game.rules
+    catch scene-error as error
+        print; 'Signal Run: ' + error.message
+
+function step-player; game shared ref session, player scene-node-2d, seconds float64, direction physics-position-2d
+    view = game.room
+    if view != none
+        step-room; view, game, player, seconds, direction
+
+function set-overlay; root scene-node-2d, rules shared ref round-state, paused bool
+    if not (set-paused; root, paused)
+        require; false, 'could not change pause state'
+        return
+    set-round-paused; rules, paused
+    require; (set-control-visible; root, 'HUD/Pause', paused), 'could not toggle pause overlay'
+    if paused
+        require; (focus-control; root, 'HUD/Pause/Resume'), 'could not focus Resume'
+
+function room-keys; view shared ref room-view, game shared ref session
+    raw-key = function bool; key int64, pressed bool, echo bool
+        # Escape is a screen command: handle it before GUI navigation.
+        if key != 4194305 or not pressed or echo
+            return false
+        set-overlay; view.root, game.rules, not game.rules.paused
+        return true
+    gameplay-key = function bool; key int64, pressed bool, echo bool
+        # Space is also ui_accept. Only a fresh press left unhandled by the UI
+        # may transmit; confirming Resume must not reach this handler.
+        if key != 32 or not pressed or echo or not (can-transmit; game.rules, view.in-range)
+            return false
+        open-result; view, game
+        return true
+    resume = function;
+        set-overlay; view.root, game.rules, false
+    require; (connect-raw-key; view.root, raw-key), 'could not connect Escape'
+    require; (connect-unhandled-key; view.root, gameplay-key), 'could not connect Space'
+    require; (connect-button-pressed; view.root, 'HUD/Pause/Resume', resume), 'could not connect Resume'
+
+function enter-room; root scene-node-2d, game shared ref session
+    try
+        pickup = find-node; root, 'Pickup'
+        exit = find-node; root, 'Exit'
+        relay = find-node; pickup, 'Relay'
+        view = shared ref (instance room-view; root, pickup, exit, relay)
+        start-round; game.rules
+        game.room = view
+        visual-ready; root
+        animation-ready; root
+        audio-ready; root
+        room-keys; view, game
+        tick = function;
+            if advance-clock; game.rules
+                write-label; root, 'HUD/Clock', 'TIME  ' + (time-text; game.rules)
+        require; (connect-timer-timeout; root, 'ClockTimer', tick), 'could not connect the room clock'
+    catch scene-error as error
+        print; 'Signal Run: ' + error.message
+
+function connect-launch; root scene-node-2d, path string
+    launch = function;
+        require; (change-scene-to-file; root, 'res://room.tscn'), 'could not open the room'
+    require; (connect-button-pressed; root, path, launch), 'could not connect ' + path
+    require; (focus-control; root, path), 'could not focus ' + path
+
+public function register-signal-run; register-relay function to none
+    register-relay;
+    game = shared ref (instance session;)
+    title-ready = function; root scene-node-2d
+        game.room = none
+        connect-launch; root, 'Menu/Start'
+    room-ready = function; root scene-node-2d
+        enter-room; root, game
+    result-ready = function; root scene-node-2d
+        game.room = none
+        relay = game.transmitting
+        game.transmitting = none
+        if relay != none
+            try
+                mount = find-node; root, 'DeliveredSignal'
+                place-relay; relay, mount, 0.0
+            catch scene-error as error
+                if relay.is-live;
+                    try
+                        relay.queue-free;
+                    catch scene-error as cleanup
+                        require; false, cleanup.message
+                require; false, error.message
+        write-label; root, 'Menu/Score', 'SIGNAL DELIVERED  •  ' + (score-text; game.rules)
+        write-label; root, 'Menu/Time', 'MISSION TIME  •  ' + (time-text; game.rules)
+        connect-launch; root, 'Menu/Replay'
+    player-tick = function; player scene-node-2d, seconds float64, direction physics-position-2d
+        step-player; game, player, seconds, direction
+    require; (register-scene-ready; 'round-title', title-ready), 'could not register title screen'
+    require; (register-scene-ready; 'round-room', room-ready), 'could not register room'
+    require; (register-scene-ready; 'round-result', result-ready), 'could not register result screen'
+    register-player-physics-2d; 'round-player', player-tick

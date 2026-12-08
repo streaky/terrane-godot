@@ -1,0 +1,129 @@
+namespace round-generator
+
+from /core/collections import list
+from /core/encodings import utf8
+from /core/process import arguments
+from /core/streams import stdout
+from /generated/godot-physics import relay-motion-binding
+from /round-generator import write-result as write-result-screen
+from /streaky/godot-authoring import
+    authored-node-2d, authored-node-kind-2d, authored-theme, extension-descriptor, extension-library,
+    extension-version, godot-text-writer, project-file-ref, scene-authoring-error, scene-color,
+    scene-point-2d, theme-item, theme-resource-ref, theme-value, write-extension-descriptor, write-scene-2d,
+    write-theme-resource
+
+private function write-relay; write function from string to none throws scene-authoring-error
+    motion = instance authored-node-kind-2d::physics; binding = (relay-motion-binding;)
+    root = instance authored-node-2d; 'Relay', motion
+    diamond = instance authored-node-kind-2d::polygon;
+        color = (instance scene-color; 1.0, 0.81, 0.37),
+        vertices = list;
+            (instance scene-point-2d; 0.0, -17.0),
+            (instance scene-point-2d; 13.0, 0.0),
+            (instance scene-point-2d; 0.0, 17.0),
+            (instance scene-point-2d; -13.0, 0.0)
+    signal = instance authored-node-2d; 'Signal', diamond, '.'
+    nodes = list; root, signal
+    write-scene-2d; write, nodes
+
+private function write-dispatch-theme; write function from string to none throws scene-authoring-error, file project-file-ref
+    body-size int32 = 18
+    size = instance theme-item; 'Label', 'font_size', (instance theme-value::font-size; pixels = body-size)
+    items = list; size
+    theme = instance authored-theme; (instance theme-resource-ref; file), items
+    write-theme-resource; write, theme
+
+private function artifact-path string; artifact string
+    switch artifact
+        case 'project'
+            return 'res://project.godot'
+        case 'title'
+            return 'res://title.tscn'
+        case 'room'
+            return 'res://room.tscn'
+        case 'result'
+            return 'res://result.tscn'
+        case 'interface'
+            return 'res://interface.tres'
+        case 'audio-buses'
+            return 'res://default_bus_layout.tres'
+        case 'animation-clips'
+            return 'res://feedback/animation_clips.tres'
+        case 'animation-scanner'
+            return 'res://feedback/animation_scanner.tscn'
+        case 'music'
+            return 'res://feedback/music.tscn'
+        case 'pickup-chime'
+            return 'res://feedback/pickup-chime.tscn'
+        case 'relay-light'
+            return 'res://feedback/relay_light.tres'
+        case 'relay-lights'
+            return 'res://feedback/relay_lights.tscn'
+        case 'relay'
+            return 'res://generated/relay.tscn'
+        case 'theme'
+            return 'res://generated/dispatch.tres'
+        case 'extension'
+            return 'res://round.gdextension'
+        case 'library'
+            return 'res://bin/libround.so'
+        case else
+            throw scene-authoring-error; 'unknown Signal Run artifact: ' + artifact
+
+private function write-round-extension; write function from string to none throws scene-authoring-error
+    library = instance project-file-ref; (artifact-path; 'library')
+    mapping = instance extension-library; 'linux.x86_64', library
+    descriptor = instance extension-descriptor; 'terrane_godot_init', (instance extension-version; 4, 7), (list; mapping)
+    write-extension-descriptor; write, descriptor
+
+private function write-artifact; selector string, write function from string to none throws scene-authoring-error
+    writer = instance godot-text-writer; write
+    switch selector
+        case 'project'
+            write-round-project; write, (instance project-file-ref; (artifact-path; 'title'))
+        case 'title'
+            write-title; move writer
+        case 'room'
+            write-room; move writer
+        case 'result'
+            write-result-screen; move writer
+        case 'interface'
+            write-interface-theme; move writer
+        case 'audio-buses'
+            write-audio-buses; move writer
+        case 'animation-clips'
+            write-animation-clips; move writer
+        case 'animation-scanner'
+            write-animation-scanner; move writer, (artifact-path; 'animation-clips')
+        case 'music'
+            write-music; move writer
+        case 'pickup-chime'
+            write-pickup-chime; move writer
+        case 'relay-light'
+            write-relay-light; move writer
+        case 'relay-lights'
+            write-relay-lights; move writer, (artifact-path; 'relay-light')
+        case 'relay'
+            write-relay; write
+        case 'theme'
+            write-dispatch-theme; write, (instance project-file-ref; (artifact-path; 'theme'))
+        case 'extension'
+            write-round-extension; write
+        case else
+            throw scene-authoring-error; 'unknown Signal Run artifact: ' + selector
+
+function main;
+    args = arguments;
+    if args.length != 1
+        throw scene-authoring-error; 'expected one Signal Run artifact selector'
+    selector = args[0].text
+    output = (stdout;).text; utf8
+    write = function; text string
+        result = output.write-all; text
+        if result.failed
+            throw scene-authoring-error; 'could not write artifact: ' + result.message
+    parts = selector.split; '-path'
+    if parts.length == 2 and parts[1] == ''
+        write; (artifact-path; parts[0])
+    else
+        write-artifact; selector, write

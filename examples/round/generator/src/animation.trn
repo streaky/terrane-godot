@@ -1,0 +1,70 @@
+namespace round-generator
+
+from /core/collections import list
+from /streaky/godot-authoring import
+    gd-array, gd-bool, gd-call, gd-dict, gd-float, gd-int, gd-name, gd-string, gd-sub, godot-text-writer, godot-value
+
+function feedback-color godot-value; red float64, green float64, blue float64, alpha float64 = 1.0
+    return gd-call; 'Color', (list; (gd-float; red), (gd-float; green), (gd-float; blue), (gd-float; alpha))
+
+function feedback-vector godot-value; x float64, y float64
+    return gd-call; 'Vector2', (list; (gd-float; x), (gd-float; y))
+
+function scanner-beam-color godot-value;
+    return feedback-color; 0.32, 0.76, 0.86
+
+function scanner-receipt-color godot-value;
+    return feedback-color; 0.45, 0.95, 0.81
+
+private function scanner-track; writer ref godot-text-writer, index int32, path string, seconds ref list of float64, values list of godot-value
+    prefix = "tracks/{index}/"
+    writer.property; prefix + 'type', (gd-string; 'value')
+    writer.property; prefix + 'imported', (gd-bool; false)
+    writer.property; prefix + 'enabled', (gd-bool; true)
+    writer.property; prefix + 'path', (gd-call; 'NodePath', (list; (gd-string; path)))
+    writer.property; prefix + 'interp', (gd-int; 1)
+    writer.property; prefix + 'loop_wrap', (gd-bool; false)
+    times list of godot-value = list;
+    transitions list of godot-value = list;
+    for time in seconds
+        times.append; (gd-float; time)
+        transitions.append; (gd-float; 1.0)
+    keys = list; (gd-string; 'times'), (gd-string; 'transitions'), (gd-string; 'update'), (gd-string; 'values')
+    data = list;
+        (gd-call; 'PackedFloat32Array', move times),
+        (gd-call; 'PackedFloat32Array', move transitions),
+        (gd-int; 0),
+        (gd-array; move values)
+    writer.property; prefix + 'keys', (gd-dict; move keys, move data)
+
+private function write-scan-clip; writer ref godot-text-writer
+    writer.subresource; 'Animation', 'Scan'
+    writer.property; 'resource_name', (gd-string; 'scan')
+    writer.property; 'length', (gd-float; 4.0)
+    left float64 = -54.0
+    right float64 = 40.0
+    sweep-times list of float64 = list; 0.0, 1.0, 2.0, 3.0, 4.0
+    scanner-track; writer, 0, 'Beam:position:x', sweep-times,
+        (list; (gd-float; left), (gd-float; right), (gd-float; left), (gd-float; right), (gd-float; left))
+
+private function write-receipt-clip; writer ref godot-text-writer
+    duration float64 = 0.42
+    writer.subresource; 'Animation', 'Receipt'
+    writer.property; 'resource_name', (gd-string; 'receipt')
+    writer.property; 'length', (gd-float; duration)
+    hold-times list of float64 = list; 0.0, duration
+    scanner-track; writer, 0, 'Beam:position:x', hold-times, (list; (gd-float; 0.0), (gd-float; 0.0))
+    flash-times list of float64 = list; 0.0, 0.13, duration
+    scanner-track; writer, 1, 'Beam:scale', flash-times,
+        (list; (feedback-vector; 1.0, 1.0), (feedback-vector; 5.0, 2.0), (feedback-vector; 3.0, 1.0))
+    scanner-track; writer, 2, 'Beam:color', flash-times,
+        (list; (scanner-beam-color;), (feedback-color; 0.9, 1.0, 0.68), (scanner-receipt-color;))
+
+function write-animation-clips; writer godot-text-writer
+    writer.resource; 'AnimationLibrary'
+    write-scan-clip; writer
+    write-receipt-clip; writer
+    writer.body;
+    writer.property; '_data', (gd-dict;
+        (list; (gd-name; 'receipt'), (gd-name; 'scan')),
+        (list; (gd-sub; 'Receipt'), (gd-sub; 'Scan')))
