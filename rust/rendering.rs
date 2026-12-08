@@ -1,10 +1,10 @@
 //! The minimal profile omits typed Light3D, WorldEnvironment and Environment
 //! calls. Keep concrete class checks and fallible Variant calls at this boundary.
+//! See `docs/rendering.md#native-boundary` for the removal criteria.
 
 use godot::classes::{Object, Resource};
 use godot::prelude::*;
 
-use crate::RenderColor;
 use crate::scene_runtime::{live_scene_node, require_scene_thread};
 
 // Light3D.Param.PARAM_ENERGY is shared by the engine getter and setter.
@@ -75,13 +75,11 @@ impl Property {
         result.map(|_| ()).map_err(|error| error.to_string())
     }
 
-    pub(crate) fn color(self, id: i64) -> Result<RenderColor, String> {
-        let value = self.get(id)?.try_to::<Color>().map_err(|error| error.to_string())?;
-        Ok(RenderColor { red: value.r.into(), green: value.g.into(), blue: value.b.into() })
+    pub(crate) fn color(self, id: i64) -> Result<Color, String> {
+        self.get(id)?.try_to::<Color>().map_err(|error| error.to_string())
     }
 
-    pub(crate) fn set_color(self, id: i64, color: RenderColor) -> Result<(), String> {
-        let [r, g, b] = [color.red, color.green, color.blue];
+    pub(crate) fn set_color(self, id: i64, r: f64, g: f64, b: f64) -> Result<(), String> {
         if ![r, g, b].into_iter().all(valid_component) {
             return Err("Render color requires finite, nonnegative components within float32 range".into());
         }

@@ -1,5 +1,7 @@
 namespace streaky/godot
 
+from /deps/godot/builtin import Color as native-render-color
+
 # RGB in Godot's color encoding; render writes use opaque alpha.
 public class render-color
     red float64
@@ -24,14 +26,17 @@ public function bind-view-world-environment scene-world-environment throws scene
         outcome(bind_view_node(root_id, &path, "WorldEnvironment"))
     return instance scene-world-environment; (scene-value; move result)
 
+private function from-native-render-color render-color; value native-render-color
+    return instance render-color; value.r, value.g, value.b
+
 public function directional-light-color render-color throws scene-error; light scene-node-3d
-    result godot-scene-outcome of render-color = rust
+    result godot-scene-outcome of native-render-color = rust
         crate::scene_runtime::outcome(crate::rendering::Property::LightColor.color(light.id))
-    return scene-value; move result
+    return from-native-render-color; (scene-value; move result)
 
 public function set-directional-light-color throws scene-error; light scene-node-3d, color render-color
     failure string|none = rust
-        crate::rendering::Property::LightColor.set_color(light.id, color).err()
+        crate::rendering::Property::LightColor.set_color(light.id, color.red, color.green, color.blue).err()
     check-scene-failure; failure
 
 public function directional-light-energy float64 throws scene-error; light scene-node-3d
@@ -45,13 +50,13 @@ public function set-directional-light-energy throws scene-error; light scene-nod
     check-scene-failure; failure
 
 public function environment-ambient-color render-color throws scene-error; world scene-world-environment
-    result godot-scene-outcome of render-color = rust
+    result godot-scene-outcome of native-render-color = rust
         crate::scene_runtime::outcome(crate::rendering::Property::AmbientColor.color(world.id))
-    return scene-value; move result
+    return from-native-render-color; (scene-value; move result)
 
 public function set-environment-ambient-color throws scene-error; world scene-world-environment, color render-color
     failure string|none = rust
-        crate::rendering::Property::AmbientColor.set_color(world.id, color).err()
+        crate::rendering::Property::AmbientColor.set_color(world.id, color.red, color.green, color.blue).err()
     check-scene-failure; failure
 
 public function environment-ambient-energy float64 throws scene-error; world scene-world-environment
@@ -65,13 +70,13 @@ public function set-environment-ambient-energy throws scene-error; world scene-w
     check-scene-failure; failure
 
 public function environment-background-color render-color throws scene-error; world scene-world-environment
-    result godot-scene-outcome of render-color = rust
+    result godot-scene-outcome of native-render-color = rust
         crate::scene_runtime::outcome(crate::rendering::Property::BackgroundColor.color(world.id))
-    return scene-value; move result
+    return from-native-render-color; (scene-value; move result)
 
 public function set-environment-background-color throws scene-error; world scene-world-environment, color render-color
     failure string|none = rust
-        crate::rendering::Property::BackgroundColor.set_color(world.id, color).err()
+        crate::rendering::Property::BackgroundColor.set_color(world.id, color.red, color.green, color.blue).err()
     check-scene-failure; failure
 
 public function environment-background-energy float64 throws scene-error; world scene-world-environment

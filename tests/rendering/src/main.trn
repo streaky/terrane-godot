@@ -1,6 +1,6 @@
 namespace rendering-test
 
-from /streaky/godot import bind-view-world-environment, render-color, scene-error, scene-node-3d, scene-world-environment
+from /streaky/godot import bind-view-world-environment, render-color as godot-render-color, scene-error, scene-node-3d, scene-world-environment
 from /streaky/godot import directional-light-color, directional-light-energy, set-directional-light-color, set-directional-light-energy
 from /streaky/godot import environment-ambient-color, environment-ambient-energy, set-environment-ambient-color, set-environment-ambient-energy
 from /streaky/godot import environment-background-color, environment-background-energy, set-environment-background-color, set-environment-background-energy
@@ -27,30 +27,41 @@ private class fixture-nodes
 private class fixture-state
     nodes (shared ref fixture-nodes)|none = none
 
-private function exact-color bool; color render-color, red float64, green float64, blue float64
-    return color.red == red and color.green == green and color.blue == blue
+# Keep a consumer-defined render-color in this namespace alongside the imported Godot type.
+private class render-color
+    r float64
+    g float64
+    b float64
+
+    function construct; red float64, green float64, blue float64
+        this.r = red
+        this.g = green
+        this.b = blue
+
+private function exact-color bool; actual godot-render-color, expected render-color
+    return actual.red == expected.r and actual.green == expected.g and actual.blue == expected.b
 
 private function probe string throws scene-error; nodes shared ref fixture-nodes, command string
     if command == 'read'
-        if (directional-light-energy; nodes.light) != 0.25 or not (exact-color; (directional-light-color; nodes.light), 0.25, 0.5, 0.75)
+        if (directional-light-energy; nodes.light) != 0.25 or not (exact-color; (directional-light-color; nodes.light), (instance render-color; 0.25, 0.5, 0.75))
             return 'Did not read the authored light values'
-        if (environment-ambient-energy; nodes.world) != 0.5 or not (exact-color; (environment-ambient-color; nodes.world), 0.125, 0.25, 0.5)
+        if (environment-ambient-energy; nodes.world) != 0.5 or not (exact-color; (environment-ambient-color; nodes.world), (instance render-color; 0.125, 0.25, 0.5))
             return 'Did not read the authored ambient values'
-        if (environment-background-energy; nodes.world) != 0.75 or not (exact-color; (environment-background-color; nodes.world), 0.5, 0.25, 0.125)
+        if (environment-background-energy; nodes.world) != 0.75 or not (exact-color; (environment-background-color; nodes.world), (instance render-color; 0.5, 0.25, 0.125))
             return 'Did not read the authored background values'
     else if command == 'write'
-        set-directional-light-color; nodes.light, (instance render-color; 1.25, 0.375, 0.125)
+        set-directional-light-color; nodes.light, (instance godot-render-color; 1.25, 0.375, 0.125)
         set-directional-light-energy; nodes.light, 2.5
-        set-environment-ambient-color; nodes.world, (instance render-color; 0.625, 0.375, 0.75)
+        set-environment-ambient-color; nodes.world, (instance godot-render-color; 0.625, 0.375, 0.75)
         set-environment-ambient-energy; nodes.world, 0.125
-        set-environment-background-color; nodes.world, (instance render-color; 0.25, 0.75, 0.375)
+        set-environment-background-color; nodes.world, (instance godot-render-color; 0.25, 0.75, 0.375)
         set-environment-background-energy; nodes.world, 1.5
     else if command == 'negative-energy'
         set-directional-light-energy; nodes.light, -1.0
     else if command == 'infinite-color'
         infinite float64 = rust
             f64::INFINITY
-        set-environment-ambient-color; nodes.world, (instance render-color; 0.0, infinite, 0.0)
+        set-environment-ambient-color; nodes.world, (instance godot-render-color; 0.0, infinite, 0.0)
     else if command == 'wrong-light'
         set-directional-light-energy; nodes.omni, 1.25
     else if command == 'wrong-world'

@@ -24,3 +24,7 @@ All operations must run on the active scene thread and report failures as `scene
 Remove the adapter once Terrane can project the relevant `DirectionalLight3D`, `WorldEnvironment`, and `Environment` calls under the package's minimal Godot build profile. The replacement must preserve scene-thread checks and stale identities, concrete class validation, typed failures for missing resources, and mutation of the currently assigned shared resource without copying it.
 
 Run the independent engine contracts from the package root with `bash tests/rendering/test.sh`.
+
+## Generated type name collisions
+
+A consumer can declare its own `render-color` in another namespace and import the Godot type as an alias (for example, `from /streaky/godot import render-color as godot-render-color`). Other native adapters still rely on unqualified generated Rust type names, such as `PhysicsPosition2d`. A consumer declaration that lowers to the same Rust name can break the adapter build even in a different Terrane namespace; a Terrane import alias does not change the generated Rust name. Until those adapters stop relying on the short names or the compiler provides stable namespace-qualified references for native code, give the consumer declaration a distinct name.
