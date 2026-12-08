@@ -1,0 +1,139 @@
+[gd_scene load_steps=3 format=3]
+
+[sub_resource type="StyleBoxFlat" id="Style_left"]
+content_margin_left = 22.0
+content_margin_top = 18.0
+content_margin_right = 22.0
+content_margin_bottom = 20.0
+bg_color = Color(0.07, 0.12, 0.16, 1)
+border_width_top = 3
+border_color = Color(0.33, 0.86, 0.84, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="Style_right"]
+content_margin_left = 22.0
+content_margin_top = 18.0
+content_margin_right = 22.0
+content_margin_bottom = 20.0
+bg_color = Color(0.135, 0.105, 0.15, 1)
+border_width_top = 3
+border_color = Color(1, 0.72, 0.44, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[node name="Panel" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Left" type="TerraneBehavior2D" parent="."]
+behavior = &"panel.arm"
+value = "Aurora"
+
+[node name="Right" type="TerraneBehavior2D" parent="."]
+behavior = &"panel.arm"
+value = "Beacon"
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 40
+theme_override_constants/margin_top = 34
+theme_override_constants/margin_right = 40
+theme_override_constants/margin_bottom = 34
+
+[node name="Stack" type="VBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Kicker" type="Label" parent="Margin/Stack"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.48, 0.72, 0.83, 1)
+theme_override_font_sizes/font_size = 15
+text = "FIELD OPERATIONS   /   SIGNAL CONTROL"
+
+[node name="Title" type="Label" parent="Margin/Stack"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 38
+text = "Signal Panel"
+
+[node name="Instructions" type="Label" parent="Margin/Stack"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.79, 0.86, 1)
+text = "Arm either channel. Each one reports its own status."
+
+[node name="Channels" type="HBoxContainer" parent="Margin/Stack"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 20
+
+[node name="LeftChannel" type="PanelContainer" parent="Margin/Stack/Channels"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("Style_left")
+
+[node name="Content" type="VBoxContainer" parent="Margin/Stack/Channels/LeftChannel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Heading" type="Label" parent="Margin/Stack/Channels/LeftChannel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.33, 0.86, 0.84, 1)
+theme_override_font_sizes/font_size = 15
+text = "01   /   LEFT CHANNEL"
+
+[node name="Result" type="Label" parent="Margin/Stack/Channels/LeftChannel/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 22
+text = "Standby"
+vertical_alignment = 1
+
+[node name="Trigger" type="Button" parent="Margin/Stack/Channels/LeftChannel/Content"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Arm left"
+
+[node name="RightChannel" type="PanelContainer" parent="Margin/Stack/Channels"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("Style_right")
+
+[node name="Content" type="VBoxContainer" parent="Margin/Stack/Channels/RightChannel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Heading" type="Label" parent="Margin/Stack/Channels/RightChannel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.72, 0.44, 1)
+theme_override_font_sizes/font_size = 15
+text = "02   /   RIGHT CHANNEL"
+
+[node name="Result" type="Label" parent="Margin/Stack/Channels/RightChannel/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 22
+text = "Standby"
+vertical_alignment = 1
+
+[node name="Trigger" type="Button" parent="Margin/Stack/Channels/RightChannel/Content"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Arm right"
+
+[connection signal="pressed" from="Margin/Stack/Channels/LeftChannel/Content/Trigger" to="Left" method="activate"]
+[connection signal="pressed" from="Margin/Stack/Channels/RightChannel/Content/Trigger" to="Right" method="activate"]
+[connection signal="activated" from="Left" to="Margin/Stack/Channels/LeftChannel/Content/Result" method="set_text"]
+[connection signal="activated" from="Right" to="Margin/Stack/Channels/RightChannel/Content/Result" method="set_text"]

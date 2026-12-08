@@ -36,6 +36,12 @@ The build imports the model into the staged project; the source asset directory 
 
 Run `godot --headless --path "$station" --fixed-fps 60 --script res://tests/model.gd` for the transform checks, or substitute `navigation.gd` for the route checks. `godot --path "$station" --fixed-fps 60 --script res://tests/monitor.gd` needs a real rendering display: it blanks the second camera and compares pixels on the monitor and on its unchanged bezel.
 
+## Wire a Terrane behavior in the Godot editor
+
+The [panel](examples/panel/) uses one Terrane callback for two independently configured nodes. Set a node's value in the Inspector, connect a button's `pressed` signal to its `activate` method, and connect `activated` to a label's `set_text`. The scene stores the values and connections; the game supplies the callback, without a Rust class per behavior.
+
+See [editor behaviors](docs/editor-behaviors.md) for the authoring workflow. Run `examples/panel/tests/editor-roundtrip.sh` to exercise a save, a fresh editor reopen, and playback in a disposable project.
+
 ## Run the motion example
 
 With `terrane` and Godot 4.7 (`godot`) on `PATH`, run these commands from the `terrane-godot` repository root:
