@@ -22,12 +22,15 @@ function setup;
     return
 
 # Bypass the package's send helper to stand in for any other Godot caller.
+# Terrane cannot resolve a typed native node from an instance ID and pass a
+# Variant argument list to emit_signal. Remove this white-box adapter when it can.
 function native-emit bool; emitter scene-node-2d
     id = emitter.identity;
     sent bool = rust
         use godot::{builtin::GString, global::Error, prelude::ToGodot};
-        let mut emitter = crate::scene_runtime::resolve(id).unwrap();
-        emitter.emit_signal("payload", &[GString::from("outer").to_variant()]) == Error::OK
+        crate::scene_runtime::resolve(id).is_ok_and(|mut emitter| {
+            emitter.emit_signal("payload", &[GString::from("outer").to_variant()]) == Error::OK
+        })
     return sent
 
 function begin-case throws throwable; root scene-node-2d, state shared ref signal-test-state

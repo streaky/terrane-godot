@@ -29,8 +29,16 @@ func _run() -> void:
 		_fail("The two instances must start from distinct positions")
 		return
 
+	# First must not inherit a worker group, and Second must override an
+	# explicit one. Validate before yielding to any physics tick.
+	motion.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
+	second.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
 	await process_frame
 	root.add_child(motion)
+	if first.process_thread_group != Node.PROCESS_THREAD_GROUP_MAIN_THREAD or second.process_thread_group != Node.PROCESS_THREAD_GROUP_MAIN_THREAD:
+		motion.free()
+		_fail("Terrane physics controllers did not select the main thread")
+		return
 	# physics_frame is emitted before the node callbacks. Compare positions
 	# at the same point in the loop so exactly STEPS callbacks have elapsed.
 	await physics_frame

@@ -6,6 +6,8 @@ Both entry points use the same [motion rule](../examples/motion/rules/src/motion
 
 In a scene, add a `TerranePhysicsNode2D` and set its `behavior` property to the registered name. The node selects its callback when it becomes ready. Each physics tick passes that node's current local position and the elapsed time in seconds; the returned position is applied to that node. Two nodes may use the same callback without sharing a position. An unknown behavior is reported and that node stops processing physics ticks.
 
+Registration and callbacks require the active Godot scene thread. Registration from any other thread is rejected and reported without storing the callback. When entering the running scene, `TerranePhysicsNode2D` selects **Main Thread** even under a **Sub Thread** ancestor; explicitly configuring the node as **Sub Thread** logs a warning naming the class. Do not change the controller's process thread group while it is in the tree.
+
 The game chooses what the update means. In the example it adds `30 × delta` to the horizontal coordinate and leaves the vertical coordinate alone. The polygons are ordinary scene children; the library neither draws them nor knows how fast they should move. This callback is not a general node handle, a collision-aware movement operation, or a frame-rendering callback.
 
 To build and run the example, follow the [package instructions](../README.md#run-the-motion-example). The [hand-authored scene](../examples/motion/game/motion.tscn) shows how to bind the same behavior to two instances; either example build script accepts `--authored` to stage that scene instead of generating it.

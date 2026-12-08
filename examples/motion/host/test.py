@@ -15,23 +15,44 @@ def main():
     for key in ('DISPLAY', 'WAYLAND_DISPLAY'):
         env.pop(key, None)
 
-    def run(path):
-        return subprocess.run([app, engine, path, '--headless'], env=env,
+    def run(path, executable=app):
+        return subprocess.run([executable, engine, path, '--headless'], env=env,
                               text=True, capture_output=True, timeout=30)
 
-    good = run(project)
-    assert good.returncode == 0, (good.stdout, good.stderr)
-    events = [line for line in good.stdout.splitlines()
-              if line.startswith(('active:', 'engine returned'))]
-    assert events == ['active: res://motion.tscn', 'active: res://arrival.tscn',
-                      'engine returned to Terrane'], events
-    assert 'ERROR:' not in good.stderr, good.stderr
+    def expect_clean_transition(result):
+        assert result.returncode == 0, result
+        events = [line for line in result.stdout.splitlines()
+                  if line.startswith(('active:', 'engine returned'))]
+        assert events == ['active: res://motion.tscn', 'active: res://arrival.tscn',
+                          'engine returned to Terrane'], events
+        assert 'ERROR:' not in result.stderr, result.stderr
+
+    expect_clean_transition(run(project))
 
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         missing = run(root / 'missing-project')
         assert missing.returncode != 0 and 'missing-project' in missing.stderr, missing
         assert 'active:' not in missing.stdout, missing.stdout
+        # Neither a literal percent escape nor leading/trailing whitespace may
+        # be rewritten by Godot. The rewritten paths are not valid projects.
+        for name in ('game%20test', ' game with spaces '):
+            relocated = root / name
+            shutil.copytree(project, relocated)
+            expect_clean_transition(run(relocated))
+
+        # Check both names Godot tries for an executable with an extension.
+        renamed = root / 'copied-host.bin'
+        shutil.copy2(app, renamed)
+        for directory in (root, relocated):
+            for name in ('copied-host.pck', 'copied-host.bin.pck'):
+                pack = directory / name
+                pack.touch()
+                stray = run(relocated, renamed)
+                assert stray.returncode != 0 and pack.name in stray.stderr, stray
+                assert 'auto-discovery' in stray.stderr and 'active:' not in stray.stdout, stray
+                pack.unlink()
+        expect_clean_transition(run(relocated, renamed))
 
         # Starting successfully is not sufficient: a rejected scene change must
         # return an error to the caller, not hang or announce a new active scene.
@@ -43,7 +64,7 @@ def main():
         assert 'active: res://motion.tscn' in rejected.stdout, rejected.stdout
         assert 'active: res://arrival.tscn' not in rejected.stdout, rejected.stdout
         assert 'engine returned to Terrane' not in rejected.stdout, rejected.stdout
-    print('Embedded host: scene transition, clean return, missing project and missing scene passed.')
+    print('Embedded host: path handling, stray packs, scene transition, clean return, missing project and missing scene passed.')
 
 
 if __name__ == '__main__':

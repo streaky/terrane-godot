@@ -2,6 +2,7 @@ namespace materials-test
 
 from /core/errors import throwable
 from /streaky/godot import scene-error, scene-node-2d, construct-node-2d, register-scene-ready, resource-error, resource-error-kind, try-load-sprite-texture, try-load-canvas-shader-material, set-private-shader-float
+from /streaky/godot import try-play-audio-stream, scene-node-3d, register-spatial-ready, bind-private-viewport-surface
 
 function require throws scene-error; ok bool, detail string
     if not ok
@@ -50,6 +51,80 @@ function fixture-node scene-node-2d throws scene-error; root scene-node-2d, path
         return node
     throw scene-error; 'fixture is missing ' + path
 
+function reject-child-path throws scene-error; root scene-node-2d, path string
+    try
+        root.child; path
+    catch scene-error
+        return
+    throw scene-error; 'child lookup accepted invalid path: ' + path
+
+function check-queued-audio throws scene-error; root scene-node-2d, audio-path string
+    error = try-play-audio-stream; root, 'Audio/Queued', audio-path
+    if error != none
+        kind = error.kind
+        match ref kind
+            case resource-error-kind::invalid-target
+                check-error; error, audio-path, 'AudioStream'
+                child = root.child; 'Audio/Queued'
+                require; child == none, 'queued audio player still resolved as a child'
+                return
+            case else
+                throw scene-error; 'unexpected diagnostic for queued audio player: ' + error.message
+    throw scene-error; 'play was accepted after the assignment callback queued the player'
+
+function check-audio-and-paths throws throwable; root scene-node-2d
+    player = fixture-node; root, 'Audio/Positional'
+    normalized = fixture-node; root, "\u{feff}Audio/Positional"
+    require; (player.identity;) == (normalized.identity;), 'equivalent parsed paths returned different nodes'
+    reject-child-path; root, '%Absent'
+    reject-child-path; root, "\u{feff}%Absent"
+    reject-child-path; root, 'Audio/../Probe'
+    reject-child-path; root, 'Audio//Positional'
+    reject-child-path; root, 'Audio/Positional:stream'
+
+    audio-path = 'user://clip.tres'
+    check-queued-audio; root, audio-path
+    flat-failure = try-play-audio-stream; root, 'Audio/Flat', audio-path
+    if flat-failure != none
+        throw move flat-failure
+    positional-failure = try-play-audio-stream; player, '.', audio-path
+    if positional-failure != none
+        throw move positional-failure
+    error = try-play-audio-stream; player, '.', 'user://texture.tres'
+    if error != none
+        kind = error.kind
+        match ref kind
+            case resource-error-kind::wrong-type
+                check-error; error, 'user://texture.tres', 'AudioStream'
+                return
+            case else
+                throw scene-error; 'unexpected audio diagnostic: ' + error.message
+    throw scene-error; 'audio accepted a texture resource'
+
+function reject-binding throws scene-error; mesh scene-node-3d, surface int64, root scene-node-3d, path string
+    try
+        bind-private-viewport-surface; mesh, surface, root, path
+    catch scene-error
+        return
+    throw scene-error; 'invalid viewport binding was accepted: ' + path
+
+function bind-monitor throws scene-error; root scene-node-3d
+    mesh = root.child; 'Display/Screen'
+    if mesh != none
+        reject-binding; mesh, 1, root, 'Display/Feed'
+        reject-binding; mesh, 0, root, 'Display/Screen'
+        reject-binding; mesh, 0, root, '%Absent'
+        reject-binding; mesh, 0, root, 'Display/DisposableFeed'
+        bind-private-viewport-surface; mesh, 0, root, 'Display/Feed'
+        return
+    throw scene-error; 'missing 3D screen'
+
+function run-monitor; root scene-node-3d
+    try
+        bind-monitor; root
+    catch scene-error as error
+        print; error.message
+
 function check-round-trip throws throwable; root scene-node-2d
     probe = fixture-node; root, 'Probe'
     check-missing; probe
@@ -62,6 +137,7 @@ function check-round-trip throws throwable; root scene-node-2d
     if material-failure != none
         throw move material-failure
     set-private-shader-float; loaded, 'amount', 0.75
+    check-audio-and-paths; root
     construct-node-2d; root, 'Passed'
 
 function run-case; root scene-node-2d
@@ -72,3 +148,4 @@ function run-case; root scene-node-2d
 
 function main;
     register-scene-ready; 'typed-material-test', run-case
+    register-spatial-ready; 'viewport-test', run-monitor

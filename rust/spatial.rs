@@ -8,12 +8,15 @@ use std::collections::hash_map::Entry;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use godot::classes::notify::Node3DNotification;
 use godot::classes::{INode3D, Node, Node3D};
-use godot::init::is_editor_hint;
 use godot::prelude::*;
 
 use crate::SceneNode3d;
-use crate::scene_runtime::{find, find_descendant, instantiate_under, is_dying, require_scene_thread};
+use crate::godot_bridge::use_main_process_group;
+use crate::scene_runtime::{
+    find, find_descendant, instantiate_under, is_dying, require_scene_thread, scene_active,
+};
 
 type ReadyHook = Arc<dyn Fn(SceneNode3d) + Send + Sync>;
 type PhysicsHook = Arc<dyn Fn(SceneNode3d, f64) + Send + Sync>;
@@ -73,8 +76,14 @@ struct TerraneSpatialController {
 
 #[godot_api]
 impl INode3D for TerraneSpatialController {
+    fn on_notification(&mut self, what: Node3DNotification) {
+        if what == Node3DNotification::POST_ENTER_TREE && scene_active() {
+            use_main_process_group(&mut self.base_mut(), "TerraneSpatialController");
+        }
+    }
+
     fn ready(&mut self) {
-        if is_editor_hint() {
+        if !scene_active() {
             return;
         }
         let (ready, physics) = HOOKS.with_borrow(|hooks| {
@@ -101,6 +110,9 @@ impl INode3D for TerraneSpatialController {
     }
 
     fn physics_process(&mut self, delta: f64) {
+        if !scene_active() {
+            return;
+        }
         let Some(physics) = self.physics.clone() else {
             return;
         };

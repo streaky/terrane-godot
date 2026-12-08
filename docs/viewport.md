@@ -12,7 +12,9 @@ if screen != none
 
 The arguments are the receiving `scene-node-3d`, the zero-based surface index, the lookup owner, and the `SubViewport`'s relative descendant path. The operation shallow-copies the active surface material, assigns the viewport's live texture to its albedo slot, and installs the copy as a per-surface override on the receiving instance. It leaves the shared mesh, authored material, and other surfaces untouched. Bind once per screen or when switching feeds, not each frame; Godot updates the texture itself. Keep the viewport alive while displaying it.
 
-The operation throws `scene-error` if the node or viewport cannot be resolved, the surface or its material is invalid, or a whole-mesh material override would hide the new surface material. A failed binding leaves the existing surface assignment in place. Camera pose, viewport update mode, and render layers are scene-authoring choices. If both cameras share a 3D world, exclude the receiving surface from the feed camera's cull mask so the camera does not sample its own output.
+The mesh and `SubViewport` must both be in the scene tree. The operation throws `scene-error` if either original node becomes unavailable, the surface or its active material is invalid, the active material changes during binding, or a whole-mesh material override would hide the new surface material. Validation and copy failures do not install an override. The operation does not roll back changes made by resource scripts or other callbacks.
+
+Camera pose, viewport update mode, and render layers are scene-authoring choices. If both cameras share a 3D world, exclude the receiving surface from the feed camera's cull mask so the camera does not sample its own output.
 
 [Station](../examples/station) uses a second camera looking across the same moving model from the side. Its monitor and a bezel detail share an authored mesh and material; only the monitor receives the camera image.
 

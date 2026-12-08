@@ -38,8 +38,9 @@ pub(crate) fn end() {
     }
 }
 
-fn scene_active() -> bool {
-    STATE.with_borrow(Option::is_some)
+pub(crate) fn scene_active() -> bool {
+    STATE.try_with(|state| state.try_borrow().is_ok_and(|state| state.is_some()))
+        .unwrap_or(false)
 }
 
 pub(crate) fn require_scene_thread() -> Result<(), String> {
@@ -94,14 +95,30 @@ pub(crate) fn resolve_descendant(owner: i64, path: &str) -> Result<Gd<Node>, Str
 }
 
 pub(crate) fn find_descendant(owner: &Node, path: &str) -> Result<Option<Gd<Node>>, String> {
-    if path.split('/').any(|part| {
-        matches!(part, "" | "." | "..") || part.starts_with('%') || part.contains([':', '\0'])
-    }) {
+    // Preserve strict spelling for separators and NUL, which the parser can discard.
+    if path.split('/').any(str::is_empty) || path.contains([':', '\0']) {
+        return Err(format!("'{path}' is not a relative descendant path"));
+    }
+    let parsed = NodePath::from(path);
+    let names = parsed.get_name_count();
+    if parsed.is_absolute()
+        || names == 0
+        || parsed.get_subname_count() != 0
+        || (0..names).any(|index| {
+            let name = parsed.get_name(index).to_string();
+            matches!(name.as_str(), "." | "..") || name.starts_with('%')
+        })
+    {
         return Err(format!("'{path}' is not a relative descendant path"));
     }
     Ok(owner
-        .get_node_or_null(&NodePath::from(path))
-        .filter(|node| !is_dying(node)))
+        .get_node_or_null(&parsed)
+        .filter(|node| owner.is_ancestor_of(node) && !is_dying(node)))
+}
+
+// Reacquire the same descendant after user code, never a replacement at its path.
+pub(crate) fn live_descendant(owner: &Node, id: i64) -> Option<Gd<Node>> {
+    find::<Node>(id).filter(|node| owner.is_ancestor_of(node) && !is_dying(node))
 }
 
 pub(crate) fn outcome<T>(result: Result<T, String>) -> GodotSceneOutcome<T> {
@@ -128,19 +145,13 @@ pub(crate) fn current_room() -> Result<Option<i64>, String> {
 
 pub(crate) fn child(id: i64, path: &str) -> Result<Option<i64>, String> {
     let node = resolve(id)?;
-    if path
-        .split('/')
-        .any(|part| matches!(part, "" | "." | "..") || part.contains([':', '\0']))
-    {
-        return Err("a child path must use relative descendant names separated by '/'".into());
-    }
-    let Some(found) = node.get_node_or_null(&NodePath::from(path)) else {
+    let Some(found) = find_descendant(&node, path)? else {
         return Ok(None);
     };
     let found = found
         .try_cast::<Node2D>()
         .map_err(|_| format!("child '{path}' is not a Node2D"))?;
-    Ok((!is_dying(&found)).then(|| found.instance_id().to_i64()))
+    Ok(Some(found.instance_id().to_i64()))
 }
 
 pub(crate) fn load(path: &str) -> Result<i64, String> {

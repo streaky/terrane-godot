@@ -18,7 +18,7 @@ use godot::prelude::*;
 use godot::sys::{self, GodotFfi};
 
 use crate::godot_bridge::{godot_text, nonempty_name as signal_name};
-use crate::scene_runtime::resolve;
+use crate::scene_runtime::{resolve, scene_active};
 
 pub(crate) fn define(emitter: i64, name: &str) -> bool {
     let (Ok(mut object), Some(signal)) = (resolve(emitter), signal_name(name)) else {
@@ -229,7 +229,17 @@ unsafe extern "C" fn deliver(
     result: sys::GDExtensionVariantPtr,
     error: *mut sys::GDExtensionCallError,
 ) {
+    // A sub-thread signal may call this raw ABI directly. Reject it without
+    // invoking even the Variant constructor or touching its return value.
+    if !scene_active() {
+        // SAFETY: Godot supplies a writable call-error slot.
+        unsafe { write_call_error(error, sys::GDEXTENSION_CALL_ERROR_INVALID_METHOD) };
+        return;
+    }
     let delivery = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Godot supplies an initialized return Variant, which a
+        // successfully invoked void callback replaces with nil.
+        unsafe { Variant::nil().move_return_ptr(result.cast(), sys::PtrcallType::Standard) };
         // SAFETY: Godot keeps the Callable alive through this invocation. The
         // slot is shared, including across reentrant calls and disconnects.
         let slot = unsafe { &*userdata.cast::<Slot>() };
@@ -268,15 +278,27 @@ unsafe extern "C" fn deliver(
             _ => {}
         }
     }));
-    // SAFETY: Godot provides an initialized return slot and writable error.
+    // SAFETY: Godot supplies a writable call-error slot.
     unsafe {
-        Variant::nil().move_return_ptr(result.cast(), sys::PtrcallType::Standard);
-        error.write(sys::GDExtensionCallError {
-            error: if delivery.is_ok() {
+        write_call_error(
+            error,
+            if delivery.is_ok() {
                 sys::GDEXTENSION_CALL_OK
             } else {
                 sys::GDEXTENSION_CALL_ERROR_INVALID_METHOD
             },
+        );
+    }
+}
+
+unsafe fn write_call_error(
+    error: *mut sys::GDExtensionCallError,
+    code: sys::GDExtensionCallErrorType,
+) {
+    // SAFETY: The caller provides the writable ABI error slot.
+    unsafe {
+        error.write(sys::GDExtensionCallError {
+            error: code,
             argument: 0,
             expected: 0,
         });

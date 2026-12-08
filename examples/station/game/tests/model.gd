@@ -13,7 +13,12 @@ func _run() -> void:
 		_fail("Could not load the station scene")
 		return
 	var station := scene.instantiate() as Node3D
+	station.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
 	root.add_child(station)
+	if station.process_thread_group != Node.PROCESS_THREAD_GROUP_MAIN_THREAD:
+		station.free()
+		_fail("The spatial controller did not select the main thread")
+		return
 	var carrier := station.get_node_or_null("MountA") as Node3D
 	var dock := station.get_node_or_null("MountB") as Node3D
 	if carrier == null or dock == null:

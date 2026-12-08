@@ -30,7 +30,10 @@ mod linux {
     use std::cell::{Cell, RefCell};
     use std::env;
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
+    use std::fs::{self, File};
+    use std::io;
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::FileExt;
     use std::panic::{self, AssertUnwindSafe};
     use std::path::{Path, PathBuf};
     use std::ptr::{self, NonNull};
@@ -110,16 +113,26 @@ mod linux {
             return Err("embedded Godot cannot start inside an active or previously run engine".into());
         }
 
-        let project = Path::new(project_directory).join("project.godot");
-        if !project.is_file() {
-            return Err(format!("Godot project file '{}' is missing or not a file", project.display()));
-        }
-        let engine = Library::open(engine_library)?;
-        let (create, destroy) = engine.entrypoints()?;
-        let mut arguments = Arguments::new(project_directory, headless)?;
         let mut cwd = WorkingDirectory(Some(env::current_dir().map_err(|error| {
             format!("could not save working directory before starting Godot: {error}")
         })?));
+        let engine = Library::open(engine_library)?;
+        let (create, destroy) = engine.entrypoints()?;
+        env::set_current_dir(project_directory).map_err(|error| {
+            format!("could not enter Godot project directory '{project_directory}': {error}")
+        })?;
+        let project_path = env::current_dir().map_err(|error| {
+            format!("could not resolve Godot project directory '{project_directory}': {error}")
+        })?;
+        godot_path(&project_path)?;
+        let project = Path::new("project.godot");
+        if !project.is_file() {
+            return Err(format!("Godot project file '{project_directory}/project.godot' is missing or not a file"));
+        }
+        let executable = env::current_exe()
+            .map_err(|error| format!("could not get the embedded executable path: {error}"))?;
+        reject_auto_discovered_pack(&executable)?;
+        let mut arguments = Arguments::new(&executable, headless)?;
         SETUP.with_borrow_mut(|slot| *slot = Some(Setup::Pending(Box::new(setup))));
         let setup_scope = SetupScope;
         CREATE_ATTEMPTED.store(true, Ordering::Relaxed);
@@ -160,6 +173,92 @@ mod linux {
         }
     }
 
+    fn godot_path(path: &Path) -> Result<&str, String> {
+        // Godot's Unix resource resolution still treats backslashes as separators.
+        path.to_str().filter(|path| !path.contains('\\')).ok_or_else(|| {
+            format!("Godot requires a UTF-8 path without backslashes: '{}'", path.display())
+        })
+    }
+
+    fn reject_auto_discovered_pack(executable: &Path) -> Result<(), String> {
+        // Godot checks both spellings beside the executable and in the project CWD.
+        let executable_path = godot_path(executable)?;
+        let name = executable_path.rsplit('/').next().unwrap();
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        for basename in [Some(name), (stem != name).then_some(stem)].into_iter().flatten() {
+            let candidate = format!("{basename}.pck");
+            for dir in [executable.parent().unwrap(), Path::new(".")] {
+                let path = dir.join(&candidate);
+                match fs::symlink_metadata(&path) {
+                    Ok(_) => return Err(format!("Godot auto-discovery would probe '{}'; move it aside before starting a loose project", path.display())),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(format!("could not check for a Godot pack at '{}': {error}", path.display())),
+                }
+            }
+        }
+        if executable_has_pack(executable)
+            .map_err(|error| format!("could not check '{}' for an embedded Godot pack: {error}", executable.display()))?
+        {
+            return Err(format!("embedded executable '{}' contains a Godot pack; use a host without a pack to start a loose project", executable.display()));
+        }
+        Ok(())
+    }
+
+    fn executable_has_pack(path: &Path) -> io::Result<bool> {
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let invalid_elf = || io::Error::new(io::ErrorKind::InvalidData, "unsupported or invalid ELF layout");
+        let in_file = |start: u64, size: u64| start <= len && size <= len - start;
+        let mut footer = [0; 4];
+        file.read_exact_at(&mut footer, len.checked_sub(4).ok_or_else(invalid_elf)?)?;
+        if &footer == b"GDPC" {
+            return Ok(true);
+        }
+
+        // On Linux, Godot also probes an ELF section literally named `pck`.
+        // Reject the section itself so no executable-bundled pack is selected.
+        let mut elf = [0; 64];
+        file.read_exact_at(&mut elf, 0)?;
+        if &elf[..4] != b"\x7fELF" || elf[5] != 1 {
+            return Err(invalid_elf());
+        }
+        let u16_at = |offset| u16::from_le_bytes(elf[offset..offset + 2].try_into().unwrap());
+        let (sections, entry_size, count, names, data_offset, offset_size) = match elf[4] {
+            1 => (u64::from(u32::from_le_bytes(elf[32..36].try_into().unwrap())),
+                40, u16_at(48), u16_at(50), 16, 4),
+            2 => (u64::from_le_bytes(elf[40..48].try_into().unwrap()),
+                64, u16_at(60), u16_at(62), 24, 8),
+            _ => return Err(invalid_elf()),
+        };
+        if count == 0 {
+            return Ok(false);
+        }
+        if names >= count || !in_file(sections, u64::from(count) * entry_size) {
+            return Err(invalid_elf());
+        }
+        let section_at = |index| sections + u64::from(index) * entry_size;
+        let mut offset = [0; 8];
+        file.read_exact_at(&mut offset[..offset_size], section_at(names) + data_offset)?;
+        let strings = u64::from_le_bytes(offset);
+        file.read_exact_at(&mut offset[..offset_size], section_at(names) + data_offset + offset_size as u64)?;
+        let strings_size = u64::from_le_bytes(offset);
+        if !in_file(strings, strings_size) {
+            return Err(invalid_elf());
+        }
+        for index in 0..count {
+            let mut name = [0; 4];
+            file.read_exact_at(&mut name, section_at(index))?;
+            let offset = u64::from(u32::from_le_bytes(name));
+            if offset <= strings_size && strings_size - offset >= 4 {
+                file.read_exact_at(&mut name, strings + offset)?;
+                if &name == b"pck\0" {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     struct Arguments {
         // Keep the writable, null-terminated argument buffers alive through teardown.
         _strings: Vec<Vec<u8>>,
@@ -167,17 +266,13 @@ mod linux {
     }
 
     impl Arguments {
-        fn new(project_directory: &str, headless: bool) -> Result<Self, String> {
-            let executable = env::current_exe()
-                .map_err(|error| format!("could not get the embedded executable path: {error}"))?;
-            let project = CString::new(project_directory)
-                .map_err(|_| "Godot project directory contains a NUL byte")?;
+        fn new(executable: &Path, headless: bool) -> Result<Self, String> {
             let executable = CString::new(executable.as_os_str().as_bytes())
                 .map_err(|_| "embedded executable path contains a NUL byte")?;
             let mut strings = vec![
                 executable.into_bytes_with_nul(),
                 c"--path".to_bytes_with_nul().to_vec(),
-                project.into_bytes_with_nul(),
+                c".".to_bytes_with_nul().to_vec(),
             ];
             if headless {
                 strings.push(c"--headless".to_bytes_with_nul().to_vec());

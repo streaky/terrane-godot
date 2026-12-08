@@ -7,18 +7,26 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use godot::classes::notify::CanvasItemNotification;
-use godot::classes::{Engine, INode2D, InputEvent, Node2D, RefCounted};
+use godot::classes::{Engine, INode2D, Input, InputEvent, Node2D, RefCounted};
+use godot::global::Error;
 use godot::prelude::*;
 
 use crate::{PhysicsPosition2d, SceneNode2d, scene_runtime};
+use crate::godot_bridge::use_main_process_group;
 
 type PlayerTick = Arc<dyn Fn(SceneNode2d, f64, PhysicsPosition2d) + Send + Sync>;
+
+const JOY_CONNECTION_CHANGED: &str = "joy_connection_changed";
 
 thread_local! {
     static BEHAVIORS: RefCell<HashMap<StringName, PlayerTick>> = RefCell::default();
 }
 
 pub(crate) fn register(name: String, tick: PlayerTick) {
+    if !scene_runtime::scene_active() {
+        eprintln!("TerranePlayerPhysics2D: registration requires the active Godot scene thread");
+        return;
+    }
     BEHAVIORS.with_borrow_mut(|behaviors| {
         behaviors.insert(StringName::from(name.as_str()), tick);
     });
@@ -90,43 +98,81 @@ struct ActivePlayer {
     body: i64,
     tick: PlayerTick,
     actions: [MovementAction; 4],
+    joy_connection: Option<Callable>,
 }
 
 struct MovementAction {
     name: StringName,
     // Keep each accepted source separately. Releasing one key must not cancel
     // another key (or controller) still holding down the same action.
-    sources: Vec<(Gd<InputEvent>, f32)>,
+    sources: Vec<HeldSource>,
+}
+
+struct HeldSource {
+    event: Gd<InputEvent>,
+    key: Option<KeySource>,
+    strength: f32,
+}
+
+#[derive(Clone, Copy)]
+struct KeySource {
+    physical: i64,
+    location: i64,
+}
+
+impl KeySource {
+    fn from_event(event: &mut Gd<InputEvent>) -> Option<Self> {
+        if !event.is_class("InputEventKey") {
+            return None;
+        }
+        Some(Self {
+            physical: event.try_call("get_physical_keycode", &[]).ok()?.try_to().ok()?,
+            location: event.try_call("get_location", &[]).ok()?.try_to().ok()?,
+        })
+    }
+}
+
+impl HeldSource {
+    fn matches(&self, event: &Gd<InputEvent>, key: Option<&KeySource>) -> bool {
+        if self.event.get_device() != event.get_device() {
+            return false;
+        }
+        if let (Some(held), Some(incoming)) = (&self.key, key) {
+            if held.location != incoming.location {
+                return false;
+            }
+            // Prefer the physical identity over a layout-dependent keycode.
+            if held.physical != 0 && incoming.physical != 0 {
+                return held.physical == incoming.physical;
+            }
+        }
+        self.event.is_match_ex(event).exact_match(false).done()
+            // InputEventAction can match physical events asymmetrically.
+            && event.is_match_ex(&self.event).exact_match(false).done()
+    }
 }
 
 impl MovementAction {
-    fn is_same_source(held: &Gd<InputEvent>, event: &Gd<InputEvent>) -> bool {
-        held.get_device() == event.get_device()
-            && held.is_match_ex(event).exact_match(false).done()
-            // InputEventAction can match physical events asymmetrically.
-            && event.is_match_ex(held).exact_match(false).done()
-    }
-
-    fn release(&mut self, event: &Gd<InputEvent>, canceled: bool) {
+    fn release(&mut self, event: &Gd<InputEvent>, key: Option<&KeySource>, canceled: bool) {
         if !self.sources.is_empty() && (canceled || event.get_action_strength(&self.name) == 0.0) {
-            self.sources.retain(|(held, _)| !Self::is_same_source(held, event));
+            self.sources.retain(|held| !held.matches(event, key));
         }
     }
 
-    fn press(&mut self, event: &Gd<InputEvent>) {
+    fn press(&mut self, event: &Gd<InputEvent>, key: Option<&KeySource>) {
         if self.name.is_empty() {
             return;
         }
         let strength = event.get_action_strength(&self.name);
         if strength > 0.0 {
-            if let Some((_, previous)) = self
-                .sources
-                .iter_mut()
-                .find(|(held, _)| Self::is_same_source(held, event))
-            {
-                *previous = strength;
+            if let Some(held) = self.sources.iter_mut().find(|held| held.matches(event, key)) {
+                held.strength = strength;
             } else {
-                self.sources.push((event.clone(), strength));
+                self.sources.push(HeldSource {
+                    event: event.clone(),
+                    key: key.copied(),
+                    strength,
+                });
             }
         }
     }
@@ -135,7 +181,7 @@ impl MovementAction {
         f64::from(
             self.sources
                 .iter()
-                .map(|(_, strength)| *strength)
+                .map(|held| held.strength)
                 .fold(0.0, f32::max),
         )
     }
@@ -167,6 +213,15 @@ impl TerranePlayerPhysics2D {
                 return Err(format!("unregistered input action `{action}`"));
             }
         }
+        let joy_connection = if actions.iter().any(|action| !action.is_empty()) {
+            let callable = self.base().callable("_terrane_joy_connection_changed");
+            if Input::singleton().connect(JOY_CONNECTION_CHANGED, &callable) != Error::OK {
+                return Err("could not connect to Input.joy_connection_changed".into());
+            }
+            Some(callable)
+        } else {
+            None
+        };
         Ok(ActivePlayer {
             body: body.instance_id().to_i64(),
             tick,
@@ -174,6 +229,7 @@ impl TerranePlayerPhysics2D {
                 name: name.clone(),
                 sources: Vec::new(),
             }),
+            joy_connection,
         })
     }
 
@@ -186,6 +242,25 @@ impl TerranePlayerPhysics2D {
         base.set_physics_process(enabled);
         base.set_process_input(input);
         base.set_process_unhandled_input(input);
+    }
+}
+
+#[godot_api]
+impl TerranePlayerPhysics2D {
+    #[func]
+    fn _terrane_joy_connection_changed(&mut self, device: i64, connected: bool) {
+        if connected || !scene_runtime::scene_active() {
+            return;
+        }
+        if let Some(active) = &mut self.active {
+            for action in &mut active.actions {
+                action.sources.retain(|held| {
+                    i64::from(held.event.get_device()) != device
+                        || !(held.event.is_class("InputEventJoypadButton")
+                            || held.event.is_class("InputEventJoypadMotion"))
+                });
+            }
+        }
     }
 }
 
@@ -204,6 +279,9 @@ impl INode2D for TerranePlayerPhysics2D {
     }
 
     fn enter_tree(&mut self) {
+        if !scene_runtime::scene_active() {
+            return;
+        }
         if !godot::init::is_editor_hint() {
             match self.bind() {
                 Ok(active) => self.active = Some(active),
@@ -216,17 +294,28 @@ impl INode2D for TerranePlayerPhysics2D {
     }
 
     fn ready(&mut self) {
+        if !scene_runtime::scene_active() {
+            return;
+        }
         // Godot detects overridden virtuals on first ready. Keep invalid
         // instances (and unused input hooks) disabled after this pass.
         self.configure_processing();
     }
 
     fn exit_tree(&mut self) {
-        self.active = None;
+        if let Some(connection) = self.active.take().and_then(|active| active.joy_connection) {
+            Input::singleton().disconnect(JOY_CONNECTION_CHANGED, &connection);
+        }
     }
 
     fn on_notification(&mut self, what: CanvasItemNotification) {
         use CanvasItemNotification as Notice;
+        if !scene_runtime::scene_active() {
+            return;
+        }
+        if what == Notice::POST_ENTER_TREE && !godot::init::is_editor_hint() {
+            use_main_process_group(&mut self.base_mut(), "TerranePlayerPhysics2D");
+        }
         if matches!(
             what,
             Notice::PAUSED
@@ -241,29 +330,43 @@ impl INode2D for TerranePlayerPhysics2D {
         }
     }
 
-    fn input(&mut self, event: Gd<InputEvent>) {
+    fn input(&mut self, mut event: Gd<InputEvent>) {
+        if !scene_runtime::scene_active() {
+            return;
+        }
         let Some(active) = &mut self.active else {
             return;
         };
         // End a held action even if its release is about to be consumed by GUI.
+        if active.actions.iter().all(|action| action.sources.is_empty()) {
+            return;
+        }
+        let key = KeySource::from_event(&mut event);
         let canceled = event.is_canceled();
         for action in &mut active.actions {
-            action.release(&event, canceled);
+            action.release(&event, key.as_ref(), canceled);
         }
     }
 
-    fn unhandled_input(&mut self, event: Gd<InputEvent>) {
+    fn unhandled_input(&mut self, mut event: Gd<InputEvent>) {
+        if !scene_runtime::scene_active() {
+            return;
+        }
         let Some(active) = &mut self.active else {
             return;
         };
         if !event.is_echo() && !event.is_canceled() {
+            let key = KeySource::from_event(&mut event);
             for action in &mut active.actions {
-                action.press(&event);
+                action.press(&event, key.as_ref());
             }
         }
     }
 
     fn physics_process(&mut self, delta: f64) {
+        if !scene_runtime::scene_active() {
+            return;
+        }
         let Some(active) = &self.active else {
             return;
         };

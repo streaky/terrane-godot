@@ -30,6 +30,8 @@ In a stock Godot scene, use `TerraneSpatialController` (a `Node3D`) and set its 
 
 Register before the controller becomes ready; it binds its physics callback list then. Empty exported keys disable that hook. Nonempty keys with no registration are scene errors logged by the engine. Both registration functions return `false` for invalid keys or when called outside the active scene thread. Keep scene state in Terrane and use the callback's handle to reach nodes authored in the scene, rather than storing native engine objects.
 
+When entering the running scene, `TerraneSpatialController` selects **Main Thread** even under a **Sub Thread** ancestor. An explicit **Sub Thread** setting on the controller logs a warning naming the class. Do not change the controller's process thread group while it is in the tree.
+
 The native boundary registers the Godot class and virtual methods, keeps callbacks on the scene thread, validates and resolves typed instance IDs/relative paths, and performs checked tree changes. Terrane uses the projected `Node3D` methods on short-lived native borrows for pose and visibility, with a narrow native conversion for reading the affine basis columns. Remove each part once the equivalent lifecycle, handle ownership, tree transactions, and value projections are expressible in Terrane.
 
 The [station example](../examples/station) imports an original service drone, lets it ride an animated carrier, then hands it off with each reparent mode. In its staged project, `godot --headless --path .trn/game --script res://tests/model.gd` observes the spawned mesh, movement, and complete world/local transforms on the handoff ticks.

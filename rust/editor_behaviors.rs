@@ -7,10 +7,10 @@ use std::collections::{HashMap, hash_map::Entry};
 use std::sync::Arc;
 
 use godot::classes::Node2D;
-use godot::init::is_editor_hint;
 use godot::prelude::*;
 
 use crate::godot_bridge::{godot_text, nonempty_name};
+use crate::scene_runtime::{require_scene_thread, scene_active};
 
 type Behavior = Arc<dyn Fn(String) -> String + Send + Sync>;
 
@@ -19,6 +19,9 @@ thread_local! {
 }
 
 pub(crate) fn register(key: &str, callback: Behavior) -> bool {
+    if require_scene_thread().is_err() {
+        return false;
+    }
     let Some(key) = nonempty_name(key) else {
         return false;
     };
@@ -54,7 +57,7 @@ impl TerraneBehavior2D {
     #[func(gd_self)]
     // The tool class exposes Inspector state in the editor, not gameplay.
     fn activate(node: Gd<Self>) {
-        if is_editor_hint() || !node.is_inside_tree() || !node.is_node_ready() {
+        if !scene_active() || !node.is_inside_tree() || !node.is_node_ready() {
             return;
         }
         // Snapshot the configuration and keep the callback alive without

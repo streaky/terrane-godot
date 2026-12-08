@@ -19,7 +19,7 @@ function main;
         print; 'Could not register describe'
 ```
 
-Choose a key unique to your game. Check the return value when composing registrations: `false` means the key was empty, contained a NUL character, or was already registered. A duplicate keeps the first callback. Register on the scene thread before the scene runs. An [embedded host](embedded-host.md) can register from its setup callback instead.
+Choose a key unique to your game. Check the return value when composing registrations: `false` means the key was empty, contained a NUL character, was already registered, or the call was not on the active scene thread. A duplicate keeps the first callback. Register before the scene runs. An [embedded host](embedded-host.md) can register from its setup callback instead.
 
 To try this with the [Signal Panel example](../examples/panel/), run from the package root:
 
@@ -39,6 +39,8 @@ The panel already binds `panel.arm` to two channels with values **Aurora** and *
 3. Save, close, and reopen the scene. Confirm each behavior retains its own value and the connections are present. Run the scene and press each button: the labels display `Selected: First value` and `Selected: Second value`, respectively.
 
 During editor authoring and when the scene first loads, the node does not call the callback. Once the node is ready in the running scene, `activate()` looks up its current **Behavior**, passes its current **Value** to the callback, and emits `activated` synchronously with the returned text. Misspelled or missing keys produce an error naming `TerraneBehavior2D` and the key, without emitting a result. Return text without NUL characters, which Godot strings cannot represent. Changing a key in Terrane requires updating any scene instances that use the old name.
+
+Call `activate()` on the main scene thread. Calls from a sub-thread process group do not dispatch the Terrane callback.
 
 ## Why there is a native bridge
 
