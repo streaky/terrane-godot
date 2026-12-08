@@ -1,0 +1,13 @@
+namespace station
+
+from /streaky/godot import scene-node-3d, scene-error, bind-private-viewport-surface
+
+function monitor-ready; root scene-node-3d
+    try
+        screen = root.child; 'Monitor/Screen'
+        if screen != none
+            bind-private-viewport-surface; screen, 0, root, 'Monitor/AltView'
+        else
+            print; 'Station: missing Monitor/Screen'
+    catch scene-error as error
+        print; 'Station: ' + error.message

@@ -23,6 +23,19 @@ At pickup, watch the two relay lights: one flashes and returns to its original c
 
 For the focused checks, run `godot --headless --path "$project" --fixed-fps 60 --script res://tests/feedback.gd` and `godot --headless --path "$project" --script res://tests/audio.gd`. The audio test inspects actual mix samples on separate buses; run it without `--fixed-fps` so the audio mixer and simulation advance together.
 
+## Visit the 3D survey station
+
+The [station](examples/station/) is a separate stock-Godot consumer. Watch the imported service drone ride a moving mount and the dock monitor show a live second view. On the deck, the navigator can reach its first target, but must stop at the edge when the next target is on a disconnected island.
+
+```sh
+station=$(examples/station/build.sh)
+godot --path "$station"
+```
+
+The build imports the model into the staged project; the source asset directory needs no editor cache. See [spatial handles and reparenting](docs/spatial.md), [viewport textures](docs/viewport.md), and [navigation paths](docs/navigation.md) for the library operations behind the scene.
+
+Run `godot --headless --path "$station" --fixed-fps 60 --script res://tests/model.gd` for the transform checks, or substitute `navigation.gd` for the route checks. `godot --path "$station" --fixed-fps 60 --script res://tests/monitor.gd` needs a real rendering display: it blanks the second camera and compares pixels on the monitor and on its unchanged bezel.
+
 ## Run the motion example
 
 With `terrane` and Godot 4.7 (`godot`) on `PATH`, run these commands from the `terrane-godot` repository root:

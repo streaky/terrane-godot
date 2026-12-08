@@ -1,0 +1,118 @@
+[gd_scene load_steps=13 format=3]
+
+[sub_resource type="StandardMaterial3D" id="Material_feed"]
+shading_mode = 0
+texture_filter = 1
+
+[sub_resource type="QuadMesh" id="Mesh_feed"]
+material = SubResource("Material_feed")
+size = Vector2(2.24, 1.26)
+
+[sub_resource type="StandardMaterial3D" id="Material_housing"]
+albedo_color = Color(0.092, 0.14, 0.19, 1)
+metallic = 0.45
+roughness = 0.35
+
+[sub_resource type="BoxMesh" id="Mesh_housing"]
+material = SubResource("Material_housing")
+size = Vector3(2.53, 1.67, 0.19)
+
+[sub_resource type="StandardMaterial3D" id="Material_inset"]
+shading_mode = 0
+albedo_color = Color(0.024, 0.058, 0.079, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_inset"]
+material = SubResource("Material_inset")
+size = Vector3(2.34, 1.54, 0.035)
+
+[sub_resource type="StandardMaterial3D" id="Material_rail"]
+shading_mode = 0
+albedo_color = Color(0.26, 0.73, 0.8, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_rail"]
+material = SubResource("Material_rail")
+size = Vector3(1.96, 0.017, 0.021)
+
+[sub_resource type="StandardMaterial3D" id="Material_status"]
+shading_mode = 0
+albedo_color = Color(1, 0.63, 0.18, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_status"]
+material = SubResource("Material_status")
+size = Vector3(0.08, 0.04, 0.018)
+
+[sub_resource type="BoxMesh" id="Mesh_post"]
+material = SubResource("Material_housing")
+size = Vector3(0.19, 1.07, 0.27)
+
+[sub_resource type="BoxMesh" id="Mesh_foot"]
+material = SubResource("Material_housing")
+size = Vector3(1.58, 0.13, 0.65)
+
+[node name="Monitor" type="Node3D"]
+rotation = Vector3(-0.097, -0.257, 0)
+
+[node name="Housing" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.065, 0)
+layers = 2
+mesh = SubResource("Mesh_housing")
+
+[node name="Recess" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.063, 0.099)
+layers = 2
+mesh = SubResource("Mesh_inset")
+
+[node name="Screen" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.123)
+layers = 2
+cast_shadow = 0
+mesh = SubResource("Mesh_feed")
+
+[node name="HeaderRail" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.705, 0.113)
+layers = 2
+cast_shadow = 0
+mesh = SubResource("Mesh_rail")
+
+[node name="Reference" type="MeshInstance3D" parent="."]
+position = Vector3(0.99, -0.746, 0.124)
+scale = Vector3(0.061, 0.042, 1)
+layers = 2
+cast_shadow = 0
+mesh = SubResource("Mesh_feed")
+
+[node name="Status" type="MeshInstance3D" parent="."]
+position = Vector3(0.795, -0.746, 0.124)
+layers = 2
+cast_shadow = 0
+mesh = SubResource("Mesh_status")
+
+[node name="CameraLabel" type="Label3D" parent="."]
+position = Vector3(-0.625, -0.746, 0.13)
+layers = 2
+pixel_size = 0.002
+modulate = Color(0.66, 0.91, 0.93, 1)
+text = "DOCK CAMERA / 02"
+font_size = 37
+outline_size = 0
+
+[node name="Post" type="MeshInstance3D" parent="."]
+position = Vector3(-0.25, -1.28, -0.084)
+layers = 2
+mesh = SubResource("Mesh_post")
+
+[node name="Foot" type="MeshInstance3D" parent="."]
+position = Vector3(-0.25, -1.74, -0.085)
+layers = 2
+mesh = SubResource("Mesh_foot")
+
+[node name="AltView" type="SubViewport" parent="."]
+size = Vector2i(512, 288)
+render_target_update_mode = 4
+
+[node name="FeedCamera" type="Camera3D" parent="AltView"]
+position = Vector3(-4.4, 3.8, 3.2)
+rotation = Vector3(-0.590, -0.719, 0)
+cull_mask = 1
+current = true
+fov = 44.0
