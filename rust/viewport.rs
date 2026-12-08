@@ -1,4 +1,4 @@
-#![allow(unsafe_code, reason = "the minimal Godot bindings omit native MeshInstance3D methods")]
+#![allow(unsafe_code, reason = "the minimal Godot bindings omit native mesh methods")]
 
 //! Bind an engine-owned SubViewportTexture to a private 3D surface material.
 //! The build-cost profile omits typed material calls; replacement must bind a live
@@ -33,11 +33,11 @@ impl MeshMethod {
         Ok(Self { name, bind })
     }
 
-    // The receiver must be the checked, live MeshInstance3D and the bind must
-    // belong to MeshInstance3D or an ancestor. Godot validates the Variant arguments.
-    unsafe fn call<const N: usize>(
+    // The receiver must be live and an instance of the bind's declaring class.
+    // Godot validates the Variant arguments.
+    unsafe fn call<T: GodotClass, const N: usize>(
         &self,
-        mesh: &Gd<Node3D>,
+        receiver: &Gd<T>,
         args: [&Variant; N],
     ) -> Result<Variant, String> {
         let args = args.map(Variant::var_sys);
@@ -48,7 +48,7 @@ impl MeshMethod {
             Variant::new_with_uninit(|result| {
                 sys::interface_fn!(object_method_bind_call)(
                     self.bind,
-                    mesh.obj_sys(),
+                    receiver.obj_sys(),
                     args.as_ptr(),
                     N as i64,
                     result.cast(),
@@ -58,7 +58,7 @@ impl MeshMethod {
         };
         if error.error != sys::GDEXTENSION_CALL_OK {
             return Err(format!(
-                "Godot rejected MeshInstance3D.{} (code {})",
+                "Godot rejected native mesh method {} (code {})",
                 self.name, error.error
             ));
         }
@@ -90,6 +90,8 @@ pub(crate) fn bind_private_surface(
         MeshMethod::bind(&mesh_class, "get_surface_override_material", 2_897_466_400)?;
     let set_surface_override =
         MeshMethod::bind(&mesh_class, "set_surface_override_material", 3_671_737_478)?;
+    let get_asset_material =
+        MeshMethod::bind(&StringName::from("Mesh"), "surface_get_material", 2_897_466_400)?;
 
     let surface_arg = surface.to_variant();
     let surface_state = |mesh: &Gd<Node3D>| {
@@ -113,15 +115,15 @@ pub(crate) fn bind_private_surface(
         let surface_override = unsafe { get_surface_override.call(mesh, [&surface_arg]) }?;
         Ok((asset, surface_override))
     };
-    let active_material = |(asset, surface_override): &mut (Gd<Resource>, Variant)| {
+    let active_material = |(asset, surface_override): &(Gd<Resource>, Variant)| {
         // Godot's get_active_material calls the mesh's virtual surface count
         // before reading the instance's override slot. Read the checked slot
         // first and only run the resource's material getter when needed.
         let from_asset;
         let selected = if surface_override.is_nil() {
-            from_asset = asset
-                .try_call("surface_get_material", std::slice::from_ref(&surface_arg))
-                .map_err(|error| error.to_string())?;
+            // SAFETY: The native get_mesh returned this retained Mesh. Calling
+            // the native getter still honors the _surface_get_material virtual.
+            from_asset = unsafe { get_asset_material.call(asset, [&surface_arg]) }?;
             &from_asset
         } else {
             surface_override
@@ -145,8 +147,8 @@ pub(crate) fn bind_private_surface(
         }
         Ok(())
     };
-    let mut original = surface_state(&live_mesh()?)?;
-    let mut material = active_material(&mut original)?;
+    let original = surface_state(&live_mesh()?)?;
+    let mut material = active_material(&original)?;
     check_surface(&live_mesh()?, &original)?;
 
     let viewport = resolve_descendant(owner, viewport_path)?;
@@ -186,7 +188,7 @@ pub(crate) fn bind_private_surface(
         .try_call("set_texture", &[TEXTURE_ALBEDO.to_variant(), texture])
         .map_err(|error| error.to_string())?;
     check_surface(&live_mesh()?, &original)?;
-    if active_material(&mut original)?.instance_id() != material.instance_id() {
+    if active_material(&original)?.instance_id() != material.instance_id() {
         return Err(changed());
     }
     live_viewport()?;

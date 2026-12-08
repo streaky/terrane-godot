@@ -14,7 +14,7 @@ The arguments are the receiving `scene-node-3d`, the zero-based surface index, t
 
 The mesh and `SubViewport` must both be in the scene tree. The operation throws `scene-error` if either original node becomes unavailable, the surface or its active material is invalid, the mesh or selected material changes during binding, or a whole-mesh material override would hide the new surface material. Validation and copy failures do not install an override. The operation does not roll back changes made by resource scripts or other callbacks.
 
-The receiving node's script cannot override the mesh reads or intercept the surface assignment by declaring methods with the same names. The operation uses the node's native mesh and material slots.
+The operation uses the receiving node's native mesh and material slots. Without an instance surface override, it uses the mesh resource's native surface material getter. Declaring a script method with the same name does not intercept these operations, but custom meshes can still provide their surface materials through Godot's `_surface_get_material` virtual.
 
 Camera pose, viewport update mode, and render layers are scene-authoring choices. If both cameras share a 3D world, exclude the receiving surface from the feed camera's cull mask so the camera does not sample its own output.
 
@@ -22,4 +22,4 @@ Camera pose, viewport update mode, and render layers are scene-authoring choices
 
 ## Native boundary
 
-The minimal godot-rust class set cannot directly project the `MeshInstance3D`, `SubViewport`, `ViewportTexture`, and `BaseMaterial3D` operations. The native bridge checks engine classes, performs the resource copy and assignment, and lets Godot own the resulting resources. No Godot object pointer crosses the public Terrane API or is stored in a Terrane handle.
+The minimal godot-rust class set cannot directly project the `MeshInstance3D`, `Mesh`, `SubViewport`, `ViewportTexture`, and `BaseMaterial3D` operations. The native bridge checks engine classes, performs the resource copy and assignment, and lets Godot own the resulting resources. No Godot object pointer crosses the public Terrane API or is stored in a Terrane handle.

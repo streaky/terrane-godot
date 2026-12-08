@@ -15,6 +15,7 @@ class ProbeMesh extends Mesh:
 	var geometry := ArrayMesh.new()
 	var source := ProbeMaterial.new()
 	var on_material_read: Callable
+	var name_dispatches := 0
 
 	func _init() -> void:
 		geometry.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, BoxMesh.new().surface_get_arrays(0))
@@ -37,6 +38,11 @@ class ProbeMesh extends Mesh:
 			on_material_read = Callable()
 			callback.call()
 		return source
+
+	@warning_ignore("native_method_override")
+	func surface_get_material(index: int) -> Material:
+		name_dispatches += 1
+		return super.surface_get_material(index)
 
 	func arm(action: Callable) -> void:
 		# Wait until duplication starts so only the final material lookup mutates
@@ -208,21 +214,32 @@ func _check_viewport() -> bool:
 	display.add_child(feed)
 	display.add_child(disposable)
 
-	var hidden := _reentrant_screen(display, "Hidden")
+	var virtual_screen := _probe_screen(display, "Virtual")
+	var virtual_mesh := virtual_screen.mesh as ProbeMesh
+	virtual_mesh.source.albedo_color = Color(0.25, 0.5, 0.75)
+	var geometry_material := StandardMaterial3D.new()
+	virtual_mesh.geometry.surface_set_material(0, geometry_material)
+	# Calibrate the dispatch counter without substituting a different material.
+	if virtual_mesh.call(&"surface_get_material", 0) != virtual_mesh.source or virtual_mesh.name_dispatches != 1:
+		_fail("fixture did not reach the custom mesh's same-named script method")
+		return false
+	virtual_mesh.name_dispatches = 0
+
+	var hidden := _probe_screen(display, "Hidden")
 	var whole_override := StandardMaterial3D.new()
 	(hidden.mesh as ProbeMesh).arm(hidden.set_material_override.bind(whole_override))
 
-	var overridden := _reentrant_screen(display, "Overridden")
+	var overridden := _probe_screen(display, "Overridden")
 	var surface_override := StandardMaterial3D.new()
 	(overridden.mesh as ProbeMesh).arm(overridden.set_surface_override_material.bind(0, surface_override))
 
-	var switched := _reentrant_screen(display, "Switched")
+	var switched := _probe_screen(display, "Switched")
 	var old_mesh := switched.mesh as ProbeMesh
 	var new_mesh := BoxMesh.new()
 	new_mesh.material = old_mesh.source
 	old_mesh.arm(switched.set_mesh.bind(new_mesh))
 
-	var emptied := _reentrant_screen(display, "Emptied")
+	var emptied := _probe_screen(display, "Emptied")
 	var emptied_mesh := emptied.mesh as ProbeMesh
 	emptied_mesh.arm(emptied_mesh.remove_surface)
 
@@ -250,9 +267,16 @@ func _check_viewport() -> bool:
 	if assigned == null or assigned == source or box.material != source or source.albedo_texture != null or assigned.albedo_texture != feed.get_texture():
 		_fail("Terrane did not bind the viewport to a private surface material")
 		return false
+	if virtual_mesh.name_dispatches != 0:
+		_fail("viewport binding called the custom mesh's same-named script method")
+		return false
+	var virtual_material := virtual_screen.get_surface_override_material(0) as StandardMaterial3D
+	if virtual_material == null or virtual_material == virtual_mesh.source or virtual_material.albedo_color != virtual_mesh.source.albedo_color or virtual_material.albedo_texture != feed.get_texture() or virtual_mesh.source.albedo_texture != null:
+		_fail("Terrane did not derive the private material from the custom mesh's _surface_get_material")
+		return false
 	return true
 
-func _reentrant_screen(display: Node3D, screen_name: String) -> MeshInstance3D:
+func _probe_screen(display: Node3D, screen_name: String) -> MeshInstance3D:
 	var screen := MeshInstance3D.new()
 	screen.name = screen_name
 	screen.mesh = ProbeMesh.new()

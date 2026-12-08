@@ -127,7 +127,11 @@ function bind-monitor throws scene-error; root scene-node-3d
         reject-screen; root, 'Switched'
         reject-screen; root, 'Emptied'
         bind-private-viewport-surface; mesh, 0, root, 'Display/Feed'
-        return
+        virtual-screen = root.child; 'Display/Virtual'
+        if virtual-screen != none
+            bind-private-viewport-surface; virtual-screen, 0, root, 'Display/Feed'
+            return
+        throw scene-error; 'missing custom mesh screen'
     throw scene-error; 'missing 3D screen'
 
 function run-monitor; root scene-node-3d
