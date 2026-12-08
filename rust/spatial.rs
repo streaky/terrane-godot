@@ -125,6 +125,7 @@ impl INode3D for TerraneSpatialController {
         };
         let id = self.base().instance_id().to_i64();
         let _guard = self.base_mut();
+        let _step = crate::rigid_physics::enter_fixed_step();
         for tick in physics.iter() {
             if !is_live(id) {
                 break;
