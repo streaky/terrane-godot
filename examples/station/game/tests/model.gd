@@ -46,6 +46,7 @@ func _run() -> void:
 	var phase := 0
 	var followed_carrier := false
 	var returned_world := Transform3D.IDENTITY
+	(station.get_node("Overlay/Console/Orders/Waypoint") as Button).pressed.emit()
 	station.process_thread_group = Node.PROCESS_THREAD_GROUP_INHERIT
 	await physics_frame
 	station_parent.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD

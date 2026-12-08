@@ -1,0 +1,82 @@
+namespace station-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-int, gd-name, gd-string
+
+private function offsets; writer ref godot-text-writer, left float64, top float64, right float64, bottom float64
+    if left != 0.0
+        writer.property; 'offset_left', (gd-float; left)
+    if top != 0.0
+        writer.property; 'offset_top', (gd-float; top)
+    if right != 0.0
+        writer.property; 'offset_right', (gd-float; right)
+    if bottom != 0.0
+        writer.property; 'offset_bottom', (gd-float; bottom)
+
+private function panel; writer ref godot-text-writer, name string, parent string, tint godot-value, left float64, top float64, right float64, bottom float64
+    writer.node; name, 'ColorRect', parent
+    offsets; writer, left, top, right, bottom
+    writer.property; 'mouse_filter', (gd-int; 2)
+    writer.property; 'color', move tint
+
+private function caption; writer ref godot-text-writer, name string, parent string, text string, size int64, left float64, top float64, right float64 = 0.0, bottom float64 = 0.0
+    writer.node; name, 'Label', parent
+    offsets; writer, left, top, right, bottom
+    writer.property; 'text', (gd-string; text)
+    writer.property; 'theme_override_font_sizes/font_size', (gd-int; size)
+
+private function font-color; writer ref godot-text-writer, tint godot-value
+    writer.property; 'theme_override_colors/font_color', move tint
+
+private function dispatch; writer ref godot-text-writer, console string, name string, destination string
+    writer.node; name, 'TerraneBehavior2D', console
+    writer.property; 'behavior', (gd-name; 'station.dispatch')
+    writer.property; 'value', (gd-string; destination)
+
+private function order-button; writer ref godot-text-writer, orders string, name string, text string, tint godot-value, focus-direction string, neighbor string
+    writer.node; name, 'Button', orders
+    writer.property; 'layout_mode', (gd-int; 2)
+    writer.property; 'size_flags_horizontal', (gd-int; 3)
+    writer.property; ('focus_neighbor_' + focus-direction), (gd-call; 'NodePath', (list; (gd-string; '../' + neighbor)))
+    font-color; writer, move tint
+    writer.property; 'text', (gd-string; text)
+
+private function connect-dispatch; writer ref godot-text-writer, console string, orders string, button string, behavior string
+    writer.connection; 'pressed', (orders + '/' + button), (console + '/' + behavior), 'activate'
+    writer.connection; 'activated', (console + '/' + behavior), (console + '/Order'), 'set_text'
+
+function write-overlay; writer ref godot-text-writer
+    overlay = 'Overlay'
+    header = overlay + '/Header'
+    console = overlay + '/Console'
+    orders = console + '/Orders'
+
+    writer.node; overlay, 'CanvasLayer', '.'
+    panel; writer, 'Header', overlay, (color; 0.035, 0.063, 0.098, 0.97), 0.0, 0.0, 800.0, 46.0
+    caption; writer, 'Callsign', header, 'SURVEY STATION   /   DOCK 06', 20, 19.0, 8.0
+    font-color; writer, (color; 0.69, 0.93, 0.94)
+    caption; writer, 'Feed', header, 'TELEMETRY   •   LIVE', 15, 596.0, 12.0
+
+    writer.node; 'Console', 'TerraneUiNode2D', overlay
+    writer.property; 'behavior', (gd-name; 'station.console')
+    dispatch; writer, console, 'DispatchWaypoint', 'Green waypoint'
+    dispatch; writer, console, 'DispatchIsland', 'Red island'
+    panel; writer, 'Panel', console, (color; 0.05, 0.09, 0.132, 0.98), 18.0, 54.0, 782.0, 128.0
+    caption; writer, 'State', console, 'DISPATCH CONSOLE  /  Choose a destination', 16, 30.0, 59.0, 530.0, 83.0
+    font-color; writer, (color; 0.69, 0.93, 0.94)
+    caption; writer, 'Order', console, 'TAB / ARROWS + ENTER   OR   CLICK', 13, 530.0, 59.0, 770.0, 83.0
+    font-color; writer, (color; 0.76, 0.82, 0.89)
+    writer.property; 'horizontal_alignment', (gd-int; 2)
+
+    writer.node; 'Orders', 'HBoxContainer', console
+    offsets; writer, 30.0, 86.0, 770.0, 119.0
+    writer.property; 'theme_override_constants/separation', (gd-int; 10)
+    order-button; writer, orders, 'Waypoint', '01   Dispatch to green waypoint', (color; 0.61, 1.0, 0.77), 'right', 'Island'
+    order-button; writer, orders, 'Island', '02   Dispatch to red island', (color; 1.0, 0.68, 0.63), 'left', 'Waypoint'
+    writer.node; 'Replay', 'Button', console
+    writer.property; 'visible', (gd-bool; false)
+    offsets; writer, 586.0, 86.0, 770.0, 119.0
+    writer.property; 'text', (gd-string; 'Replay dispatch')
+
+    connect-dispatch; writer, console, orders, 'Waypoint', 'DispatchWaypoint'
+    connect-dispatch; writer, console, orders, 'Island', 'DispatchIsland'

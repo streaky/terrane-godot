@@ -1,0 +1,120 @@
+namespace station-playtest
+
+from /core/errors import throwable
+from /streaky/godot-playtest import playtest-error, playtest-timeline, on-frame, current-scene, node, is-live, focus-owner, text
+from /streaky/godot-playtest import key-right, key-space, quit, user-args, has-feature, fail, physics-frame, process-frame
+
+private class observations
+    scene int64 = 0
+    console int64 = 0
+    status int64 = 0
+    order int64 = 0
+
+private function require throws playtest-error; condition bool, explanation string
+    if not condition
+        throw instance playtest-error; explanation
+
+private function expect-focus throws playtest-error; console int64, button string
+    expected = node; console, button
+    require; expected != 0 and (focus-owner;) == expected, 'Expected keyboard focus on ' + button
+
+private function observe-console throws playtest-error; seen shared ref observations
+    previous = seen.scene
+    seen.scene = current-scene;
+    require; seen.scene != 0 and seen.scene != previous and not (is-live; previous), 'Replay did not replace the old station'
+    seen.console = node; seen.scene, 'Overlay/Console'
+    seen.status = node; seen.console, 'State'
+    seen.order = node; seen.console, 'Order'
+    require; (text; seen.status) == 'DISPATCH CONSOLE  /  Choose a destination', 'The station did not reset to the dispatch console'
+    expect-focus; seen.console, 'Orders/Waypoint'
+
+private function plan-dispatch playtest-timeline; capture-dir string
+    plan = instance playtest-timeline;
+    seen = shared ref (instance observations;)
+    physics = physics-frame;
+    space = key-space;
+    movie = has-feature; 'movie'
+    settle = function;
+        observe-console; seen
+    fresh = function bool;
+        next = current-scene;
+        return next != 0 and next != seen.scene
+    green-loading = function;
+        require; (text; seen.order) == 'ORDER  /  Green waypoint', 'The waypoint button did not submit its Inspector destination'
+        require; (text; seen.status) == 'LOADING CARGO  /  Watch the dock camera', 'The waypoint button did not start cargo loading'
+    en-route = function bool;
+        return (text; seen.status) == 'EN ROUTE  /  Following the marked deck'
+    delivered = function bool;
+        return (text; seen.status) == 'DELIVERED  /  Cargo reached its destination'
+    replay-focused = function;
+        expect-focus; seen.console, 'Replay'
+    island-focused = function;
+        expect-focus; seen.console, 'Orders/Island'
+    red-loading = function;
+        require; (text; seen.order) == 'ORDER  /  Red island', 'The island button did not submit its Inspector destination'
+        require; (text; seen.status) == 'LOADING CARGO  /  Watch the dock camera', 'The replay did not start a fresh cargo handoff'
+    partial = function bool;
+        status = text; seen.status
+        require; status != 'DELIVERED  /  Cargo reached its destination', 'The disconnected island was reported as delivered'
+        return status == 'PARTIAL ROUTE  /  Checking the last safe point'
+    unreachable = function bool;
+        status = text; seen.status
+        require; status != 'DELIVERED  /  Cargo reached its destination', 'The partial endpoint was mistaken for the island'
+        return status == 'UNREACHABLE  /  Rover stopped at the gap'
+    stopped = function;
+        require; (unreachable;) == true, 'The result did not persist until replay'
+    finish = function;
+        print; 'Survey Station playtest passed.'
+        quit; 0
+
+    plan.scene; 'res://station.tscn'
+    if movie
+        plan.physics; 75
+    else
+        plan.physics; 12
+    plan.action; settle
+    plan.screenshot; capture-dir, 'console'
+    plan.tap; space
+    plan.action; green-loading
+    plan.until; physics, 200, en-route, 'The green order never cleared cargo loading and found its route'
+    plan.until; physics, 200, delivered, 'The rover never delivered to the waypoint'
+    plan.action; replay-focused
+    plan.screenshot; capture-dir, 'delivered'
+    if movie
+        plan.physics; 90
+    plan.tap; space
+    plan.until; (process-frame;), 60, fresh, 'Replay did not load the station after delivery'
+    plan.action; settle
+    plan.tap; (key-right;)
+    plan.action; island-focused
+    if movie
+        plan.physics; 45
+    plan.tap; space
+    plan.action; red-loading
+    plan.until; physics, 200, partial, 'The red order never found its partial route'
+    plan.until; physics, 200, unreachable, 'The rover never reported the island unreachable'
+    plan.action; replay-focused
+    plan.screenshot; capture-dir, 'unreachable'
+    if movie
+        plan.physics; 100
+    else
+        plan.physics; 15
+    plan.action; stopped
+    plan.tap; space
+    plan.until; (process-frame;), 60, fresh, 'Replay did not load the station after a blocked dispatch'
+    plan.action; settle
+    plan.action; finish
+    return move plan
+
+function main;
+    args = user-args;
+    if args.length != 2
+        fail; 'Station playtest requires a descriptor and an output directory (empty for headless)'
+        return
+    timeline = shared ref (plan-dispatch; args[1])
+    tick = function; frame int64
+        try
+            timeline.advance; frame
+        catch throwable as error
+            fail; (error.render;)
+    on-frame; tick

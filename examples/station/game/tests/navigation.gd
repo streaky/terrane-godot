@@ -10,7 +10,7 @@ func _fail(message: String) -> void:
 	push_error(message)
 	quit(1)
 
-func _check_route(station: Node) -> String:
+func _check_route(station: Node, to_island: bool) -> String:
 	var rover := station.get_node("Navigation/Navigator") as Node3D
 	var waypoint := station.get_node("Navigation/Waypoint") as Node3D
 	var island := station.get_node("Navigation/IslandTarget") as Node3D
@@ -21,26 +21,29 @@ func _check_route(station: Node) -> String:
 	var map := rover.get_world_3d().navigation_map
 	var start := rover.global_position
 	var saw_motion := false
-	var saw_arrival := false
 	var partial := PackedVector3Array()
+	var order := "Island" if to_island else "Waypoint"
+	(station.get_node("Overlay/Console/Orders/" + order) as Button).pressed.emit()
 
-	for tick in 300:
+	for tick in 360:
 		await physics_frame
 		var position := rover.global_position
 		if position.x > -0.49 and position.z > 1.23:
 			return "The rover cut across the missing corner instead of following the mesh path"
 		if following.visible and position.distance_to(start) > 0.1:
+			if to_island:
+				return "The island order was incorrectly treated as a complete route"
 			saw_motion = true
 		if arrived.visible:
-			if not partial.is_empty():
+			if to_island:
 				return "The partial leg incorrectly reported arrival"
 			if not saw_motion or position.distance_to(waypoint.global_position) > ARRIVAL_DISTANCE:
 				return "The reachable leg reported arrival before the rover reached the green waypoint"
-			saw_arrival = true
+			return ""
 		if following_partial.visible and partial.is_empty():
-			if not saw_arrival:
-				return "The rover requested the island before reaching the waypoint"
-			partial = NavigationServer3D.map_get_path(map, waypoint.global_position, island.global_position, true, 1)
+			if not to_island:
+				return "The reachable waypoint unexpectedly produced a partial route"
+			partial = NavigationServer3D.map_get_path(map, start, island.global_position, true, 1)
 			if partial.size() < 2 or partial[-1].distance_to(island.global_position) < 0.5:
 				return "The disconnected station fixture did not yield a nontrivial partial path"
 		if blocked.visible:
@@ -51,7 +54,7 @@ func _check_route(station: Node) -> String:
 				if arrived.visible or not blocked.visible or rover.global_position.distance_to(position) > ARRIVAL_DISTANCE:
 					return "The rover moved or reported arrival after reaching the partial endpoint"
 			return ""
-	return "The rover never reached the end of the partial path"
+	return "The rover never finished the requested route"
 
 func _check_no_route() -> String:
 	# The first station has already left. Use a new world so its map cannot
@@ -72,7 +75,8 @@ func _check_no_route() -> String:
 	var start := rover.global_position
 	var map := rover.get_world_3d().navigation_map
 	var map_has_geometry := false
-	for tick in 120:
+	(station.get_node("Overlay/Console/Orders/Waypoint") as Button).pressed.emit()
+	for tick in 300:
 		await physics_frame
 		if rover.global_position.distance_to(start) > ARRIVAL_DISTANCE:
 			return "The rover moved without a route"
@@ -98,13 +102,20 @@ func _check_no_route() -> String:
 	return "The rover never retried after the map published a usable route"
 
 func _run() -> void:
-	create_timer(12.0).timeout.connect(func(): _fail("Timed out waiting for station navigation"))
+	create_timer(18.0).timeout.connect(func(): _fail("Timed out waiting for station navigation"))
 	if change_scene_to_file(STATION) != OK:
 		_fail("Could not open the station scene")
 		return
 	await scene_changed
 	var station := current_scene
-	var failure := await _check_route(station)
+	var failure := await _check_route(station, false)
+	if not failure.is_empty():
+		_fail(failure)
+		return
+	(station.get_node("Overlay/Console/Replay") as Button).pressed.emit()
+	await scene_changed
+	station = current_scene
+	failure = await _check_route(station, true)
 	if not failure.is_empty():
 		_fail(failure)
 		return

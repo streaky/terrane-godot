@@ -94,3 +94,75 @@ offset_left = 596.0
 offset_top = 12.0
 text = "TELEMETRY   •   LIVE"
 theme_override_font_sizes/font_size = 15
+
+[node name="Console" type="TerraneUiNode2D" parent="Overlay"]
+behavior = &"station.console"
+
+[node name="DispatchWaypoint" type="TerraneBehavior2D" parent="Overlay/Console"]
+behavior = &"station.dispatch"
+value = "Green waypoint"
+
+[node name="DispatchIsland" type="TerraneBehavior2D" parent="Overlay/Console"]
+behavior = &"station.dispatch"
+value = "Red island"
+
+[node name="Panel" type="ColorRect" parent="Overlay/Console"]
+offset_left = 18.0
+offset_top = 54.0
+offset_right = 782.0
+offset_bottom = 128.0
+mouse_filter = 2
+color = Color(0.05, 0.09, 0.132, 0.98)
+
+[node name="State" type="Label" parent="Overlay/Console"]
+offset_left = 30.0
+offset_top = 59.0
+offset_right = 530.0
+offset_bottom = 83.0
+text = "DISPATCH CONSOLE  /  Choose a destination"
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.69, 0.93, 0.94, 1)
+
+[node name="Order" type="Label" parent="Overlay/Console"]
+offset_left = 530.0
+offset_top = 59.0
+offset_right = 770.0
+offset_bottom = 83.0
+text = "TAB / ARROWS + ENTER   OR   CLICK"
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.76, 0.82, 0.89, 1)
+horizontal_alignment = 2
+
+[node name="Orders" type="HBoxContainer" parent="Overlay/Console"]
+offset_left = 30.0
+offset_top = 86.0
+offset_right = 770.0
+offset_bottom = 119.0
+theme_override_constants/separation = 10
+
+[node name="Waypoint" type="Button" parent="Overlay/Console/Orders"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_right = NodePath("../Island")
+theme_override_colors/font_color = Color(0.61, 1, 0.77, 1)
+text = "01   Dispatch to green waypoint"
+
+[node name="Island" type="Button" parent="Overlay/Console/Orders"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_neighbor_left = NodePath("../Waypoint")
+theme_override_colors/font_color = Color(1, 0.68, 0.63, 1)
+text = "02   Dispatch to red island"
+
+[node name="Replay" type="Button" parent="Overlay/Console"]
+visible = false
+offset_left = 586.0
+offset_top = 86.0
+offset_right = 770.0
+offset_bottom = 119.0
+text = "Replay dispatch"
+
+[connection signal="pressed" from="Overlay/Console/Orders/Waypoint" to="Overlay/Console/DispatchWaypoint" method="activate"]
+[connection signal="pressed" from="Overlay/Console/Orders/Island" to="Overlay/Console/DispatchIsland" method="activate"]
+[connection signal="activated" from="Overlay/Console/DispatchWaypoint" to="Overlay/Console/Order" method="set_text"]
+[connection signal="activated" from="Overlay/Console/DispatchIsland" to="Overlay/Console/Order" method="set_text"]

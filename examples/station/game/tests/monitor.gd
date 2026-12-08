@@ -53,6 +53,7 @@ func _run() -> void:
 		return
 
 	# Capture the station in operation, not its first unsynchronized frame.
+	(current_scene.get_node("Overlay/Console/Orders/Waypoint") as Button).pressed.emit()
 	for tick in 40:
 		await physics_frame
 	# Freeze world motion so the camera mask is the only change between frames.

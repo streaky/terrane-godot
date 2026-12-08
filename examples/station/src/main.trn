@@ -1,12 +1,115 @@
 namespace station
 
-from /streaky/godot import scene-node-3d, register-spatial-ready
+from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, register-spatial-ready, register-spatial-physics, register-editor-behavior, register-scene-ready
+from /streaky/godot import change-scene-to-file, connect-button-pressed, focus-control, set-control-visible, set-text
+
+private class station-view
+    root scene-node-3d
+    route shared ref route-view
+    model shared ref model-view
+    active bool = false
+
+    function construct; root scene-node-3d, route shared ref route-view, model shared ref model-view
+        this.root = root
+        this.route = route
+        this.model = model
+
+private class console-run
+    ui scene-node-2d|none = none
+    view (shared ref station-view)|none = none
+
+private function dispatch-order string; view shared ref station-view, ui scene-node-2d, value string
+    if view.route.target != none
+        return ''
+    if value == 'Green waypoint'
+        view.route.target = view.route.waypoint
+    else if value == 'Red island'
+        view.route.target = view.route.island
+    else
+        return 'UNKNOWN DESTINATION  /  ' + value
+    view.active = true
+    set-control-visible; ui, 'Orders', false
+    set-text; ui, 'State', 'LOADING CARGO  /  Watch the dock camera'
+    return 'ORDER  /  ' + value
+
+private function dispatch string; run shared ref console-run, value string
+    view = run.view
+    ui = run.ui
+    if view != none
+        if ui != none
+            return dispatch-order; view, ui, value
+    return ''
+
+private function advance-dispatch throws scene-error; view shared ref station-view, ui scene-node-2d, target scene-node-3d, seconds float64
+    step-model; view.model, seconds
+    if view.model.handoffs < 2
+        return
+    before = view.route.shown
+    tick-station-route; view.root, view.route, target, seconds
+    shown = view.route.shown
+    if view.route.stopped
+        if shown == 'Arrived'
+            set-text; ui, 'State', 'DELIVERED  /  Cargo reached its destination'
+        else if shown == 'Blocked'
+            set-text; ui, 'State', 'UNREACHABLE  /  Rover stopped at the gap'
+        else if shown == 'Synchronizing'
+            set-text; ui, 'State', 'MAP OFFLINE  /  Rover held at the dock'
+        else
+            set-text; ui, 'State', 'NO ROUTE  /  Rover could not leave the dock'
+        set-control-visible; ui, 'Replay', true
+        focus-control; ui, 'Replay'
+        view.active = false
+    else if before != shown
+        if shown == 'Following'
+            set-text; ui, 'State', 'EN ROUTE  /  Following the marked deck'
+        else if shown == 'FollowingPartial'
+            set-text; ui, 'State', 'PARTIAL ROUTE  /  Checking the last safe point'
+        else if shown == 'NoRoute'
+            set-text; ui, 'State', 'CHECKING MAP  /  Waiting for a usable route'
+
+private function tick-console; view shared ref station-view, ui scene-node-2d, root scene-node-3d, seconds float64
+    if not view.active or (root.identity;) != (view.root.identity;)
+        return
+    try
+        target = view.route.target
+        if target != none
+            advance-dispatch; view, ui, target, seconds
+    catch scene-error as error
+        view.active = false
+        set-text; ui, 'State', 'DISPATCH ABORTED  /  Station equipment offline'
+        set-control-visible; ui, 'Replay', true
+        focus-control; ui, 'Replay'
+        print; 'Survey Station: ' + error.message
 
 function main;
-    model = register-model;
-    register-route;
+    run = shared ref (instance console-run;)
+    console-ready = function; ui scene-node-2d
+        run.ui = ui
+        replay = function;
+            if not (change-scene-to-file; ui, 'res://station.tscn')
+                print; 'Survey Station: could not reload the station'
+        connect-button-pressed; ui, 'Replay', replay
+        focus-control; ui, 'Orders/Waypoint'
     ready = function; root scene-node-3d
-        model-ready; root, model
+        run.view = none
         monitor-ready; root
-    if not (register-spatial-ready; 'station', ready)
-        print; 'Survey Station: could not register the station ready callback'
+        try
+            route = station-route; root
+            model = station-model; root
+            run.view = shared ref (instance station-view; root, route, model)
+        catch scene-error as error
+            print; 'Survey Station: ' + error.message
+    activate = function string; value string
+        return dispatch; run, value
+    tick = function; root scene-node-3d, seconds float64
+        view = run.view
+        ui = run.ui
+        if view != none
+            if ui != none
+                tick-console; view, ui, root, seconds
+    console-registered = register-scene-ready; 'station.console', console-ready
+    dispatch-registered = register-editor-behavior; 'station.dispatch', activate
+    ready-registered = register-spatial-ready; 'station', ready
+    tick-registered = register-spatial-physics; 'station', tick
+    if not (console-registered and dispatch-registered and ready-registered and tick-registered)
+        print; 'Survey Station: could not register all station callbacks'

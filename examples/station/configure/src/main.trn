@@ -1,0 +1,42 @@
+namespace station-configure
+
+from /core/collections import list
+from /core/process import arguments
+from /core/streams import stdout
+from /streaky/godot-authoring import project-file-ref, project-settings, project-window, project-stretch-mode, project-renderer, project-rendering, scene-color, write-project-settings
+from /streaky/godot-authoring import extension-descriptor, extension-library, extension-version, write-extension-descriptor, scene-authoring-error
+from /streaky/godot-authoring import godot-text-writer
+
+function main;
+    args = arguments;
+    if args.length != 1
+        throw scene-authoring-error; 'usage: station-configure project|extension|station|navigation|monitor'
+    selector = args[0].text
+    output = (stdout;).text; utf8
+    emit = function; fragment string
+        result = output.write-all; fragment
+        if result.failed
+            throw scene-authoring-error; 'could not write Station artifact: ' + result.message
+    if selector == 'project'
+        color = instance scene-color; 0.035, 0.059, 0.09, 1.0
+        rendering = instance project-rendering; project-renderer::compatibility, color
+        window = instance project-window; 800, 450, none, project-stretch-mode::canvas-items
+        scene = instance project-file-ref; 'res://station.tscn'
+        features = list; '4.7', 'GL Compatibility'
+        project = instance project-settings; 'Terrane Survey Station', scene, features, window, rendering = rendering
+        write-project-settings; emit, project
+    else if selector == 'extension'
+        library = instance extension-library; 'linux.x86_64', (instance project-file-ref; 'res://bin/libstation.so')
+        version = instance extension-version; 4, 7
+        descriptor = instance extension-descriptor; 'terrane_godot_init', version, (list; library)
+        write-extension-descriptor; emit, descriptor
+    else
+        writer = instance godot-text-writer; emit
+        if selector == 'station'
+            write-station; writer
+        else if selector == 'navigation'
+            write-navigation; writer
+        else if selector == 'monitor'
+            write-monitor; writer
+        else
+            throw scene-authoring-error; 'unknown Station artifact: ' + selector

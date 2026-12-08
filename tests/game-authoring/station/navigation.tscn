@@ -115,20 +115,26 @@ mesh = SubResource("IslandBeacon")
 [node name="Status" type="Node3D" parent="."]
 position = Vector3(-0.3, 0.06, 2.06)
 
+[node name="Standby" type="Label3D" parent="Status"]
+text = "ROVER  /  STANDBY"
+pixel_size = 0.0045
+modulate = Color(0.74, 0.93, 1, 1)
+
 [node name="Synchronizing" type="Label3D" parent="Status"]
+visible = false
 text = "ROVER  /  SYNCING MAP"
 pixel_size = 0.0045
 modulate = Color(0.74, 0.93, 1, 1)
 
 [node name="Following" type="Label3D" parent="Status"]
 visible = false
-text = "ROVER  /  TO WAYPOINT"
+text = "ROVER  /  EN ROUTE"
 pixel_size = 0.0045
 modulate = Color(0.74, 0.93, 1, 1)
 
 [node name="Arrived" type="Label3D" parent="Status"]
 visible = false
-text = "ROVER  /  ARRIVED"
+text = "ROVER  /  DELIVERED"
 pixel_size = 0.0045
 modulate = Color(0.51, 1, 0.7, 1)
 

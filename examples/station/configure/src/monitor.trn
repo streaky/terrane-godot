@@ -1,0 +1,69 @@
+namespace station-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, gd-bool, gd-call, gd-float, gd-int, gd-string, gd-sub
+
+private function write-monitor-meshes; writer ref godot-text-writer
+    writer.subresource; 'StandardMaterial3D', 'Material_feed'
+    writer.property; 'shading_mode', (gd-int; 0)
+    writer.property; 'texture_filter', (gd-int; 1)
+    writer.subresource; 'QuadMesh', 'Mesh_feed'
+    writer.property; 'material', (gd-sub; 'Material_feed')
+    writer.property; 'size', (gd-call; 'Vector2', (list; (gd-float; 2.24), (gd-float; 1.26)))
+
+    paint; writer, 'Material_housing', (color; 0.092, 0.14, 0.19), 0.35
+    writer.property; 'metallic', (gd-float; 0.45)
+    box-mesh; writer, 'Mesh_housing', 'Material_housing', 2.53, 1.67, 0.19
+    unlit-paint; writer, 'Material_inset', (color; 0.024, 0.058, 0.079)
+    box-mesh; writer, 'Mesh_inset', 'Material_inset', 2.34, 1.54, 0.035
+    unlit-paint; writer, 'Material_rail', (color; 0.26, 0.73, 0.8)
+    box-mesh; writer, 'Mesh_rail', 'Material_rail', 1.96, 0.017, 0.021
+    unlit-paint; writer, 'Material_status', (color; 1.0, 0.63, 0.18)
+    box-mesh; writer, 'Mesh_status', 'Material_status', 0.08, 0.04, 0.018
+    box-mesh; writer, 'Mesh_post', 'Material_housing', 0.19, 1.07, 0.27
+    box-mesh; writer, 'Mesh_foot', 'Material_housing', 1.58, 0.13, 0.65
+
+private function monitor-layer; writer ref godot-text-writer
+    # The alternate camera excludes the whole monitor, including its labels.
+    writer.property; 'layers', (gd-int; 2)
+
+private function monitor-part; writer ref godot-text-writer, name string, mesh string, x float64, y float64, z float64, casts-shadow bool = true
+    place-mesh; writer, name, '.', mesh, x, y, z
+    monitor-layer; writer
+    if not casts-shadow
+        writer.property; 'cast_shadow', (gd-int; 0)
+
+function write-monitor; writer ref godot-text-writer
+    writer.scene;
+    write-monitor-meshes; writer
+
+    writer.node; 'Monitor', 'Node3D'
+    rotation; writer, -0.097, -0.257, 0.0
+    monitor-part; writer, 'Housing', 'Mesh_housing', 0.0, -0.065, 0.0
+    monitor-part; writer, 'Recess', 'Mesh_inset', 0.0, -0.063, 0.099
+    monitor-part; writer, 'Screen', 'Mesh_feed', 0.0, 0.0, 0.123, false
+    monitor-part; writer, 'HeaderRail', 'Mesh_rail', 0.0, 0.705, 0.113, false
+    monitor-part; writer, 'Reference', 'Mesh_feed', 0.99, -0.746, 0.124, false
+    writer.property; 'scale', (vector3; 0.061, 0.042, 1.0)
+    monitor-part; writer, 'Status', 'Mesh_status', 0.795, -0.746, 0.124, false
+
+    writer.node; 'CameraLabel', 'Label3D', '.'
+    position; writer, -0.625, -0.746, 0.13
+    monitor-layer; writer
+    writer.property; 'pixel_size', (gd-float; 0.002)
+    writer.property; 'modulate', (color; 0.66, 0.91, 0.93)
+    writer.property; 'text', (gd-string; 'DOCK CAMERA / 02')
+    writer.property; 'font_size', (gd-int; 37)
+    writer.property; 'outline_size', (gd-int; 0)
+    monitor-part; writer, 'Post', 'Mesh_post', -0.25, -1.28, -0.084
+    monitor-part; writer, 'Foot', 'Mesh_foot', -0.25, -1.74, -0.085
+
+    writer.node; 'AltView', 'SubViewport', '.'
+    writer.property; 'size', (gd-call; 'Vector2i', (list; (gd-int; 512), (gd-int; 288)))
+    writer.property; 'render_target_update_mode', (gd-int; 4)
+    writer.node; 'FeedCamera', 'Camera3D', 'AltView'
+    position; writer, -4.4, 3.8, 3.2
+    rotation; writer, -0.590, -0.719, 0.0
+    writer.property; 'cull_mask', (gd-int; 1)
+    writer.property; 'current', (gd-bool; true)
+    writer.property; 'fov', (gd-float; 44.0)
