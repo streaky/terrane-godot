@@ -23,11 +23,11 @@ function test-arbitrary-node-composition;
     write-scene-2d; sink, nodes
     expected = ''.concat;
         "[gd_scene format=3]\n\n[node name=\"Stage\" type=\"Node2D\"]\n",
-        "\n[node name=\"Wing\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(12, -4)\n",
+        "\n[node name=\"Wing\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(12.0, -4.0)\n",
         "\n[node name=\"Actor\" type=\"TerranePhysicsNode2D\" parent=\"Wing\"]\nbehavior = &\"step\"\n",
         "\n[node name=\"Group\" type=\"Node2D\" parent=\"Wing\"]\n",
-        "\n[node name=\"Patch\" type=\"Polygon2D\" parent=\"Wing/Group\"]\nposition = Vector2(1, 2)\n",
-        "color = Color(1, 0.5, 0, 1)\npolygon = PackedVector2Array(0, 0, 1, 0, 0, 1)\n"
+        "\n[node name=\"Patch\" type=\"Polygon2D\" parent=\"Wing/Group\"]\nposition = Vector2(1.0, 2.0)\n",
+        "color = Color(1.0, 0.5, 0.0, 1.0)\npolygon = PackedVector2Array(0.0, 0.0, 1.0, 0.0, 0.0, 1.0)\n"
     assert-equal-string; expected, capture.text
 
 private function expect-tree-error; nodes ref list of authored-node-2d, expected string
