@@ -1,6 +1,6 @@
 namespace scene-views-test
 
-from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-vector-3d, register-editor-behavior, register-spatial-ready
+from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-vector-3d, physics-position-2d, register-editor-behavior, register-spatial-ready
 
 private class fixture-state
     root scene-node-3d|none = none
@@ -37,7 +37,28 @@ private function bind-root shared ref menu-view throws scene-error; root scene-n
         return shared ref (bind-menu-view; (root.identity;))
     throw scene-error; 'fixture has no root'
 
+private function lookup-node-2d string; root scene-node-3d, path string
+    try
+        target = root.child-node-2d; path
+        if target != none
+            target.set-local-position; (instance physics-position-2d; 8.0, 12.0)
+            return 'ok'
+        return 'none'
+    catch scene-error
+        return 'scene-error'
+
+private function check-node-2d string throws scene-error; root scene-node-3d|none, path string
+    if root != none
+        return lookup-node-2d; root, path
+    throw scene-error; 'fixture has no root'
+
 private function update string throws scene-error; state shared ref fixture-state, command string
+    if command == 'lookup-marker'
+        return check-node-2d; state.root, 'Menu/Marker'
+    if command == 'lookup-wrong-class'
+        return check-node-2d; state.root, 'Menu/Play'
+    if command == 'lookup-invalid-path'
+        return check-node-2d; state.root, 'Menu/../Menu/Marker'
     if command == 'stale-focus' or command == 'stale-hide' or command == 'stale-connect' or command == 'stale-pose'
         first = require-view; state.first
         if command == 'stale-focus'

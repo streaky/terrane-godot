@@ -15,6 +15,24 @@ public class playtest-position
     x float64 = 0.0
     y float64 = 0.0
 
+public class playtest-vector-3d
+    x float64 = 0.0
+    y float64 = 0.0
+    z float64 = 0.0
+
+# A Node3D's observed world transform, retaining the basis rather than Euler angles.
+public class playtest-pose-3d
+    origin playtest-vector-3d
+    basis-x playtest-vector-3d
+    basis-y playtest-vector-3d
+    basis-z playtest-vector-3d
+
+    function construct; origin playtest-vector-3d, basis-x playtest-vector-3d, basis-y playtest-vector-3d, basis-z playtest-vector-3d
+        this.origin = origin
+        this.basis-x = basis-x
+        this.basis-y = basis-y
+        this.basis-z = basis-z
+
 # The test's main registers one callback. Drive a state machine from the
 # named frame kinds. Process and physics still arrive while the tree is paused.
 public function on-frame; callback function from int64 to none
@@ -90,6 +108,11 @@ public function text string throws playtest-error; id int64
 public function position playtest-position throws playtest-error; id int64
     result playtest-outcome of playtest-position = rust
         crate::playtest_bridge::outcome(crate::playtest_bridge::position(id))
+    return value-of; move result
+
+public function pose-3d playtest-pose-3d throws playtest-error; id int64
+    result playtest-outcome of playtest-pose-3d = rust
+        crate::playtest_bridge::outcome(crate::playtest_bridge::pose_3d(id))
     return value-of; move result
 
 public function camera-center playtest-position throws playtest-error; id int64

@@ -1,0 +1,12 @@
+package = "suspension-configure"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+suspension-configure = "src"
+
+[profile]
+capabilities = ["build", "process"]
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../authoring"

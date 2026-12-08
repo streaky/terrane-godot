@@ -90,6 +90,25 @@ func _reject(scene: PackedScene, path: String, replacement: Node, expected: Stri
 	return passed
 
 
+func _check_node_2d_lookup(scene: PackedScene) -> bool:
+	var instance := scene.instantiate()
+	var marker := Marker2D.new()
+	marker.name = "Marker"
+	root.add_child(instance)
+	if not _expect_command("lookup-marker", "none"):
+		return false
+	instance.get_node("Menu").add_child(marker)
+	if not _expect_command("lookup-marker") or not _expect(marker.position == Vector2(8, 12), "lookup did not move the Node2D subclass"):
+		return false
+	if not _expect_command("lookup-wrong-class", "scene-error") or not _expect_command("lookup-invalid-path", "scene-error"):
+		return false
+	marker.queue_free()
+	if not _expect_command("lookup-marker", "none"):
+		return false
+	instance.queue_free()
+	return _expect_command("lookup-marker", "scene-error")
+
+
 func _run() -> void:
 	driver = ClassDB.instantiate("TerraneBehavior2D") as Node
 	if not _expect(driver != null, "TerraneBehavior2D is unavailable"):
@@ -263,6 +282,8 @@ func _run() -> void:
 	if not _reject(authored, PIVOT, Node2D.new(), "scene view path '%s' expected Node3D, found Node2D" % PIVOT):
 		return
 	if not _reject(authored, PIVOT, null, "scene view path '%s' is missing (expected Node3D)" % PIVOT):
+		return
+	if not _check_node_2d_lookup(authored):
 		return
 	print("Scene views: runtime contracts passed.")
 	quit()

@@ -14,7 +14,7 @@ use godot::prelude::*;
 
 use crate::SceneNode3d;
 use crate::scene_runtime::{
-    controller_leaving_tree, find, find_descendant, instantiate_under, is_dying,
+    child_of, controller_leaving_tree, find, find_descendant, instantiate_under, is_dying,
     keep_controller_on_scene_thread, require_scene_thread, scene_active,
 };
 
@@ -125,6 +125,7 @@ impl INode3D for TerraneSpatialController {
         };
         let id = self.base().instance_id().to_i64();
         let _guard = self.base_mut();
+        let _step = crate::rigid_physics::enter_fixed_step();
         for tick in physics.iter() {
             if !is_live(id) {
                 break;
@@ -162,15 +163,9 @@ pub(crate) fn resolve_descendant(owner: i64, path: &str) -> Result<Gd<Node>, Str
         .ok_or_else(|| format!("descendant '{path}' is missing or queued for deletion"))
 }
 
-pub(crate) fn child(owner: i64, path: &str) -> Result<Option<i64>, String> {
-    let owner = resolve(owner)?;
-    let Some(node) = find_descendant(&owner, path)? else {
-        return Ok(None);
-    };
-    if !node.is_dynamic_class_of::<Node3D>() {
-        return Err(format!("child '{path}' is not a Node3D"));
-    }
-    Ok(Some(node.instance_id().to_i64()))
+pub(crate) fn child<T: GodotClass>(owner: i64, path: &str) -> Result<Option<i64>, String> {
+    let root = resolve(owner)?;
+    child_of::<T>(&root, path)
 }
 
 pub(crate) fn instantiate(packed_id: i64, parent_id: i64) -> Result<i64, String> {

@@ -1,0 +1,73 @@
+namespace streaky/godot
+
+# Rigid physics operations require a live in-tree RigidBody3D and a
+# register-spatial-physics callback.
+# Vectors returned as point samples and ray hits are in world coordinates.
+public class physics-point-3d
+    position scene-vector-3d
+    velocity scene-vector-3d
+
+    private function construct; position scene-vector-3d, velocity scene-vector-3d
+        this.position = position
+        this.velocity = velocity
+
+public class physics-ray-hit-3d
+    position scene-vector-3d
+    velocity scene-vector-3d
+
+    private function construct; position scene-vector-3d, velocity scene-vector-3d
+        this.position = position
+        this.velocity = velocity
+
+# Measure a point fixed to a rigid body in the synchronized physics snapshot.
+public function rigid-point-3d physics-point-3d throws scene-error; body scene-node-3d, local-point scene-vector-3d
+    id = body.identity;
+    point = to-native-vector-3d; local-point
+    # PhysicsServer3D and its borrowed body state are not in the minimal projection.
+    result godot-scene-outcome of physics-point-3d = rust
+        use crate::scene_runtime::outcome;
+        outcome(crate::rigid_physics::rigid_point(id, point))
+    return scene-value; move result
+
+# Cast a single world-space ray against physics bodies in the mask, excluding
+# body itself. Hit velocity is the contacted surface's velocity at that point,
+# not the collider origin's velocity. A pending platform target is not yet a hit.
+# Mask out colliders without direct body state (such as SoftBody3D); a hit
+# on one raises scene-error rather than supplying a made-up velocity or a miss.
+public function cast-body-ray-3d physics-ray-hit-3d|none throws scene-error; body scene-node-3d, from-point scene-vector-3d, to-point scene-vector-3d, mask int64
+    id = body.identity;
+    start = to-native-vector-3d; from-point
+    end = to-native-vector-3d; to-point
+    # World, ray query parameters, and direct-state objects are omitted by the minimal bindings.
+    result godot-scene-outcome of (physics-ray-hit-3d|none) = rust
+        use crate::scene_runtime::outcome;
+        outcome(crate::rigid_physics::cast_ray(id, start, end, mask))
+    return scene-value; move result
+
+# Apply a force for this step (not an impulse) at a world-space point.
+public function apply-body-force-3d throws scene-error; body scene-node-3d, force scene-vector-3d, world-point scene-vector-3d
+    id = body.identity;
+    direction = to-native-vector-3d; force
+    point = to-native-vector-3d; world-point
+    # RigidBody3D is omitted by the minimal bindings.
+    failure string|none = rust
+        crate::rigid_physics::apply_force(id, direction, point).err()
+    check-scene-failure; failure
+
+# Teleport the body to a finite pose with a right-handed orthonormal basis,
+# allowing small rounding errors but not scale, shear or reflection. Zero
+# linear and angular velocities without changing freezing. Reset before
+# issuing forces for the new pose.
+public function reset-rigid-body-3d throws scene-error; body scene-node-3d, pose scene-pose-3d
+    id = body.identity;
+    transform = to-native-pose-3d; pose
+    failure string|none = rust
+        crate::rigid_physics::reset(id, transform).err()
+    check-scene-failure; failure
+
+# Freeze or unfreeze the body using its configured freeze mode.
+public function set-rigid-body-frozen-3d throws scene-error; body scene-node-3d, frozen bool
+    id = body.identity;
+    failure string|none = rust
+        crate::rigid_physics::set_frozen(id, frozen).err()
+    check-scene-failure; failure

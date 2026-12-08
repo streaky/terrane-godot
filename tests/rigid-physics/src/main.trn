@@ -1,0 +1,167 @@
+namespace rigid-physics-test
+
+from /streaky/godot import physics-point-3d, scene-error, scene-node-3d, scene-pose-3d, scene-vector-3d
+from /streaky/godot import cast-body-ray-3d, rigid-point-3d, reset-rigid-body-3d
+from /streaky/godot import register-editor-behavior, register-spatial-ready, register-spatial-physics
+
+private function required-child scene-node-3d throws scene-error; root scene-node-3d, name string
+    child = root.child; name
+    if child != none
+        return child
+    throw scene-error; 'Missing fixture child: ' + name
+
+private class bodies
+    query scene-node-3d
+    target scene-node-3d
+    detached scene-node-3d
+    stale scene-node-3d
+    plain scene-node-3d
+
+    function construct throws scene-error; root scene-node-3d
+        this.query = required-child; root, 'Query'
+        this.target = required-child; root, 'Reset'
+        this.detached = required-child; root, 'Detached'
+        this.stale = required-child; root, 'Stale'
+        this.plain = required-child; root, 'Plain'
+
+private class fixture-state
+    nodes (shared ref bodies)|none = none
+    request string = ''
+    result string = 'pending'
+
+private function near bool; actual float64, expected float64
+    return actual > expected - 0.02 and actual < expected + 0.02
+
+private function probe-ray throws scene-error; body scene-node-3d, mask int64
+    start = instance scene-vector-3d; 1.25, 8.0, 0.5
+    end = instance scene-vector-3d; 1.25, -2.0, 0.5
+    hit = cast-body-ray-3d; body, start, end, mask
+    if hit != none
+        point = hit.position
+        # The query body's top is at y=6; the sphere hit stays below y=3 during both probes.
+        if not ((near; point.x, 1.25) and (near; point.z, 0.5) and point.y > 1.5 and point.y < 3.0)
+            throw scene-error; 'Ray did not reach the moving sphere behind the query body'
+        velocity = hit.velocity
+        # Godot moves the sphere at +3 along Y and spins it at +2 about Y. The ray is
+        # 1 unit to the right of the center, so omega cross offset contributes -2 along Z.
+        if not ((near; velocity.x, 0.0) and (near; velocity.y, 3.0) and (near; velocity.z, -2.0))
+            throw scene-error; 'Expected the moving surface velocity (0, 3, -2) at an off-center hit'
+    else
+        throw scene-error; 'Expected a hit on the moving sphere'
+
+private function same-vector bool; a scene-vector-3d, b scene-vector-3d
+    return a.x == b.x and a.y == b.y and a.z == b.z
+
+private function same-pose bool; a scene-pose-3d, b scene-pose-3d
+    return (same-vector; a.basis-x, b.basis-x) and (same-vector; a.basis-y, b.basis-y) and (same-vector; a.basis-z, b.basis-z) and (same-vector; a.position, b.position)
+
+private function same-sample bool; a physics-point-3d, b physics-point-3d
+    return (same-vector; a.position, b.position) and (same-vector; a.velocity, b.velocity)
+
+private function reset-pose scene-pose-3d throws scene-error; command string
+    x = instance scene-vector-3d; 1.0, 0.0, 0.0
+    y = instance scene-vector-3d; 0.0, 1.0, 0.0
+    z = instance scene-vector-3d; 0.0, 0.0, 1.0
+    position = instance scene-vector-3d; 20.0, 6.0, -3.0
+    if command == 'singular'
+        x = instance scene-vector-3d; 0.0, 0.0, 0.0
+    else if command == 'scaled'
+        x = instance scene-vector-3d; 2.0, 0.0, 0.0
+        # Reciprocal scales keep the determinant at +1.
+        y = instance scene-vector-3d; 0.0, 0.5, 0.0
+    else if command == 'sheared'
+        # Unit columns and determinant close to +1, but non-orthogonal axes.
+        y = instance scene-vector-3d; 0.01, 0.99995, 0.0
+    else if command == 'reflected'
+        x = instance scene-vector-3d; -1.0, 0.0, 0.0
+    else if command == 'rotation'
+        x = instance scene-vector-3d; 0.0, 0.0, -1.0
+        z = instance scene-vector-3d; 1.0, 0.0, 0.0
+    else
+        throw scene-error; 'Unknown rigid physics probe: ' + command
+    return instance scene-pose-3d; x, y, z, position
+
+private function rejected-reset-diagnostic string throws scene-error; body scene-node-3d, pose scene-pose-3d
+    zero = instance scene-vector-3d; 0.0, 0.0, 0.0
+    offset = instance scene-vector-3d; 1.0, 0.0, 0.0
+    before = body.world-pose;
+    center-before = rigid-point-3d; body, zero
+    point-before = rigid-point-3d; body, offset
+    if (same-vector; center-before.velocity, zero) or (same-vector; center-before.velocity, point-before.velocity)
+        throw scene-error; 'Expected nonzero linear and angular velocity before rejected reset'
+    try
+        reset-rigid-body-3d; body, pose
+    catch scene-error as error
+        after = body.world-pose;
+        center-after = rigid-point-3d; body, zero
+        point-after = rigid-point-3d; body, offset
+        if not ((same-pose; before, after) and (same-sample; center-before, center-after) and (same-sample; point-before, point-after))
+            throw scene-error; 'Rejected reset changed the pose or a physics point sample'
+        return error.message
+    throw scene-error; 'Invalid reset pose was accepted'
+
+private function probe string throws scene-error; nodes shared ref bodies, command string
+    zero = instance scene-vector-3d; 0.0, 0.0, 0.0
+    if command == 'outside'
+        rigid-point-3d; nodes.query, zero
+    else if command == 'wrong-class'
+        rigid-point-3d; nodes.plain, zero
+    else if command == 'detached'
+        rigid-point-3d; nodes.detached, zero
+    else if command == 'stale'
+        rigid-point-3d; nodes.stale, zero
+    else if command == 'nonfinite'
+        infinite float64 = rust
+            f64::INFINITY
+        rigid-point-3d; nodes.query, (instance scene-vector-3d; infinite, 0.0, 0.0)
+    else if command == 'negative-mask' or command == 'oversized-mask'
+        mask int64 = -1
+        if command == 'oversized-mask'
+            mask = 4294967296
+        cast-body-ray-3d; nodes.query, zero, (instance scene-vector-3d; 0.0, 1.0, 0.0), mask
+    else if command == 'surface'
+        probe-ray; nodes.query, 2
+    else if command == 'exclusion'
+        probe-ray; nodes.query, 3
+    else
+        pose = reset-pose; command
+        if command == 'rotation'
+            reset-rigid-body-3d; nodes.target, pose
+        else
+            return rejected-reset-diagnostic; nodes.target, pose
+    return 'ok'
+
+private function run-probe string; state shared ref fixture-state, command string
+    nodes = state.nodes
+    if nodes != none
+        try
+            return probe; nodes, command
+        catch scene-error as error
+            return error.message
+    return 'Fixture bodies not captured'
+
+function main;
+    state = shared ref (instance fixture-state;)
+    ready = function; root scene-node-3d
+        try
+            state.nodes = shared ref (instance bodies; root)
+        catch scene-error as error
+            print; error.message
+    tick = function; root scene-node-3d, seconds float64
+        command = state.request
+        if command != ''
+            state.request = ''
+            state.result = run-probe; state, command
+    dispatch = function string; command string
+        if command == 'outside'
+            return run-probe; state, command
+        if command == 'result'
+            return state.result
+        state.result = 'pending'
+        state.request = command
+        return 'scheduled'
+    ready-registered = register-spatial-ready; 'rigid-test', ready
+    physics-registered = register-spatial-physics; 'rigid-test', tick
+    dispatch-registered = register-editor-behavior; 'rigid-test', dispatch
+    if not (ready-registered and physics-registered and dispatch-registered)
+        print; 'Could not register the rigid physics fixture'

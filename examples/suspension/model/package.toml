@@ -1,0 +1,6 @@
+package = "example/suspension-model"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/suspension-model" = "src"
