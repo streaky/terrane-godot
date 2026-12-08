@@ -1,5 +1,6 @@
-//! Scene-thread resource loading and checked access to engine classes omitted
-//! by gdext's minimal bindings (Material, ShaderMaterial, Texture2D, Sprite2D).
+//! The build-cost profile omits typed material and sprite calls. Replacement
+//! must preserve typed load errors and isolate per-instance writes; see `materials` in
+//! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
 
 use std::fmt;
 

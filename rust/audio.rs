@@ -1,6 +1,6 @@
-//! Resolve a scene-owned player and assign a typed project stream. Minimal
-//! bindings omit the AudioStream and player classes, so check the engine
-//! classes before dispatch and never retain native player handles here.
+//! The build-cost profile omits the stream and player classes. Typed playback
+//! must still revalidate the target after scene callbacks; see `audio` in
+//! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
 
 use godot::classes::Node;
 use godot::prelude::*;

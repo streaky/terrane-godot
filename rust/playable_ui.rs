@@ -1,7 +1,6 @@
-//! Godot lifecycle and UI dispatch. The registered virtuals and checked
-//! descendant/viewport/tree lookups need native handles. Minimal bindings omit
-//! InputEventKey, Control, BaseButton and Timer; check their native class at
-//! runtime rather than expanding the dependency's generated class list.
+//! The build-cost profile omits typed control and timer calls. Native hooks also
+//! provide input delivery and receiver-linked callbacks; see `playable_ui` in
+//! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
 
 use std::cell::RefCell;
 use std::collections::HashMap;

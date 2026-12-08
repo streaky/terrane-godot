@@ -1,5 +1,6 @@
-//! Minimal godot-rust omits World3D and NavigationServer3D. Resolve the live
-//! Node3D in the shared scene runtime and keep the dynamic engine calls here.
+//! The build-cost profile omits World3D and NavigationServer3D. Typed queries
+//! must retain live-owner checks and packed-point access; see `navigation` in
+//! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
 
 use godot::classes::{Engine, Object, RefCounted};
 use godot::prelude::*;

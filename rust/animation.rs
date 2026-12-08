@@ -1,6 +1,6 @@
-//! Minimal Godot bindings omit AnimationPlayer. This boundary checks its
-//! runtime type, dispatches its native methods, and associates each real
-//! animation_finished signal with the particular Terrane playback it ends.
+//! The build-cost profile omits AnimationPlayer. Typed playback alone won't
+//! replace the receiver-linked finish observer; see the `animation` row in
+//! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
 
 use std::sync::Arc;
 

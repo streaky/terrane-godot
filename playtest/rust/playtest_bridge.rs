@@ -1,7 +1,8 @@
 #![allow(unsafe_code, reason = "Godot requires an unsafe ExtensionLibrary implementation")]
 
-//! Test-only registration and engine observation. The minimal gdext bindings
-//! omit several of the observed classes, so keep checked dynamic calls here.
+//! The build-cost profile omits typed inspection of several scene classes.
+//! Test-only registration and frame delivery need separate hooks; see the playtest row in
+//! [adapter removal criteria](../../docs/coverage.md#when-to-remove-the-remaining-adapters).
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
