@@ -25,7 +25,9 @@ function test-view-uses-one-structure-for-placement-and-binding;
     assert-equal-string;
         "\n[node name=\"Jouer d'été{{confirm}}\\\\Est\" type=\"Button\" parent=\"Console/Controls\"]\ntext = \"Play\"\n\n[node name=\"Pivot\" type=\"Node3D\" parent=\"Console\"]\n",
         result.text
-    source = generate-scene-view; 'generated/console', 'console-view', 'bind-console', members, console
+    source = generate-scene-view; 'generated/when', 'console-view', 'bind-console', members, console
+    if not (source.contains; "namespace generated/when\n")
+        fail; 'a namespace may contain a keyword segment'
     if not (source.contains; "\"Controls/Jouer d'été{{{{confirm}}}}\\\\Est\"")
         fail; 'the generated binding must preserve literal braces and backslashes in the node path'
 
@@ -60,6 +62,13 @@ function test-view-rejects-invalid-members-and-root;
     catch scene-authoring-error as error
         assert-equal-string; 'a view member must refer to a named scene node: stage', error.message
 
+private function expect-view-member-name-error; name string, target scene-node-ref, expected string
+    try
+        _ = instance scene-view-member; name, target, scene-view-node-kind::button
+        fail; 'accepted an invalid view member name: ' + name
+    catch scene-authoring-error as error
+        assert-equal-string; expected, error.message
+
 function test-view-rejects-unsafe-source-names;
     root = scene-root-ref;
     play = root.child; 'Play'
@@ -67,14 +76,15 @@ function test-view-rejects-unsafe-source-names;
     expect-view-error; '/generated/console', 'console-view', 'bind-console', members, root, 'empty view namespace segment'
     expect-view-error; 'generated//console', 'console-view', 'bind-console', members, root, 'empty view namespace segment'
     expect-view-error; 'generated/prn', 'console-view', 'bind-console', members, root, 'reserved view namespace segment: prn'
-    expect-view-error; 'generated/console', 'console-123', 'bind-console', members, root, 'invalid view class name: console-123'
     expect-view-error; 'generated/console', 'console-view', 'bind-view-button', members, root, 'reserved view binder name: bind-view-button'
     expect-view-error; 'generated/console', 'console-view', 'console-view', members, root, 'view class and binder names must differ'
-    expect-view-error; 'generated/console', 'console-view', "bind-console\nclass other", members, root, "invalid view binder name: bind-console\nclass other"
-    invalid-names = list; 'function', 'construct', 'play = 3', 'play--again', 'play.else', 'élan'
-    for field-name in invalid-names
-        try
-            _ = instance scene-view-member; field-name, play, scene-view-node-kind::button
-            fail; 'accepted an invalid view member name: ' + field-name
-        catch scene-authoring-error
-            continue
+    reserved-names = list; 'a', 'construct', 'destruct', 'extends', 'finally', 'function', 'goto', 'label', 'select', 'switch', 'use', 'uses', 'when'
+    for name in reserved-names
+        expect-view-member-name-error; name, play, "reserved view member name: {name}"
+        expect-view-error; 'generated/console', name, 'bind-console', members, root, "reserved view class name: {name}"
+        expect-view-error; 'generated/console', 'console-view', name, members, root, "reserved view binder name: {name}"
+    invalid-names = list; 'console-123', "bind-console\nclass other", 'play = 3', 'play--again', 'play.else', 'élan'
+    for name in invalid-names
+        expect-view-member-name-error; name, play, "invalid view member name: {name}"
+        expect-view-error; 'generated/console', name, 'bind-console', members, root, "invalid view class name: {name}"
+        expect-view-error; 'generated/console', 'console-view', name, members, root, "invalid view binder name: {name}"
