@@ -1,0 +1,92 @@
+namespace rendering-test
+
+from /streaky/godot import bind-view-world-environment, render-color, scene-error, scene-node-3d, scene-world-environment
+from /streaky/godot import directional-light-color, directional-light-energy, set-directional-light-color, set-directional-light-energy
+from /streaky/godot import environment-ambient-color, environment-ambient-energy, set-environment-ambient-color, set-environment-ambient-energy
+from /streaky/godot import environment-background-color, environment-background-energy, set-environment-background-color, set-environment-background-energy
+from /streaky/godot import register-editor-behavior, register-spatial-ready
+
+private function required-child scene-node-3d throws scene-error; root scene-node-3d, name string
+    child = root.child; name
+    if child != none
+        return child
+    throw scene-error; 'Missing fixture child: ' + name
+
+private class fixture-nodes
+    root scene-node-3d
+    light scene-node-3d
+    omni scene-node-3d
+    world scene-world-environment
+
+    function construct throws scene-error; root scene-node-3d
+        this.root = root
+        this.light = required-child; root, 'Sun'
+        this.omni = required-child; root, 'Omni'
+        this.world = bind-view-world-environment; (root.identity;), 'World'
+
+private class fixture-state
+    nodes (shared ref fixture-nodes)|none = none
+
+private function exact-color bool; color render-color, red float64, green float64, blue float64
+    return color.red == red and color.green == green and color.blue == blue
+
+private function probe string throws scene-error; nodes shared ref fixture-nodes, command string
+    if command == 'read'
+        if (directional-light-energy; nodes.light) != 0.25 or not (exact-color; (directional-light-color; nodes.light), 0.25, 0.5, 0.75)
+            return 'Did not read the authored light values'
+        if (environment-ambient-energy; nodes.world) != 0.5 or not (exact-color; (environment-ambient-color; nodes.world), 0.125, 0.25, 0.5)
+            return 'Did not read the authored ambient values'
+        if (environment-background-energy; nodes.world) != 0.75 or not (exact-color; (environment-background-color; nodes.world), 0.5, 0.25, 0.125)
+            return 'Did not read the authored background values'
+    else if command == 'write'
+        set-directional-light-color; nodes.light, (instance render-color; 1.25, 0.375, 0.125)
+        set-directional-light-energy; nodes.light, 2.5
+        set-environment-ambient-color; nodes.world, (instance render-color; 0.625, 0.375, 0.75)
+        set-environment-ambient-energy; nodes.world, 0.125
+        set-environment-background-color; nodes.world, (instance render-color; 0.25, 0.75, 0.375)
+        set-environment-background-energy; nodes.world, 1.5
+    else if command == 'negative-energy'
+        set-directional-light-energy; nodes.light, -1.0
+    else if command == 'infinite-color'
+        infinite float64 = rust
+            f64::INFINITY
+        set-environment-ambient-color; nodes.world, (instance render-color; 0.0, infinite, 0.0)
+    else if command == 'wrong-light'
+        set-directional-light-energy; nodes.omni, 1.25
+    else if command == 'wrong-world'
+        bind-view-world-environment; (nodes.root.identity;), 'Sun'
+    else if command == 'missing-path'
+        bind-view-world-environment; (nodes.root.identity;), 'Missing'
+    else if command == 'missing-resource'
+        set-environment-background-energy; nodes.world, 1.0
+    else if command == 'replacement-resource'
+        if (environment-background-energy; nodes.world) != 0.25
+            return 'Read did not follow the newly assigned Environment'
+        set-environment-background-energy; nodes.world, 0.0
+    else if command == 'stale-light'
+        directional-light-energy; nodes.light
+    else if command == 'stale-world'
+        environment-ambient-color; nodes.world
+    else
+        return 'Unknown fixture command: ' + command
+    return 'ok'
+
+function main;
+    state = shared ref (instance fixture-state;)
+    ready = function; root scene-node-3d
+        try
+            state.nodes = shared ref (instance fixture-nodes; root)
+        catch scene-error as error
+            print; error.message
+    dispatch = function string; command string
+        nodes = state.nodes
+        if nodes != none
+            try
+                return probe; nodes, command
+            catch scene-error as error
+                return error.message
+        return 'Fixture nodes not captured'
+    ready-registered = register-spatial-ready; 'rendering-test', ready
+    dispatch-registered = register-editor-behavior; 'rendering-test', dispatch
+    if not (ready-registered and dispatch-registered)
+        print; 'Could not register the rendering fixture'

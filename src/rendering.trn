@@ -1,0 +1,85 @@
+namespace streaky/godot
+
+# RGB in Godot's color encoding; render writes use opaque alpha.
+public class render-color
+    red float64
+    green float64
+    blue float64
+
+    function construct; red float64, green float64, blue float64
+        this.red = red
+        this.green = green
+        this.blue = blue
+
+# A non-owning identity for one live WorldEnvironment node, not its resource.
+public class scene-world-environment
+    private id int64
+
+    private function construct; id int64
+        this.id = id
+
+public function bind-view-world-environment scene-world-environment throws scene-error; root-id int64, path string
+    result godot-scene-outcome of int64 = rust
+        use crate::scene_runtime::{bind_view_node, outcome};
+        outcome(bind_view_node(root_id, &path, "WorldEnvironment"))
+    return instance scene-world-environment; (scene-value; move result)
+
+public function directional-light-color render-color throws scene-error; light scene-node-3d
+    result godot-scene-outcome of render-color = rust
+        crate::scene_runtime::outcome(crate::rendering::Property::LightColor.color(light.id))
+    return scene-value; move result
+
+public function set-directional-light-color throws scene-error; light scene-node-3d, color render-color
+    failure string|none = rust
+        crate::rendering::Property::LightColor.set_color(light.id, color).err()
+    check-scene-failure; failure
+
+public function directional-light-energy float64 throws scene-error; light scene-node-3d
+    result godot-scene-outcome of float64 = rust
+        crate::scene_runtime::outcome(crate::rendering::Property::LightEnergy.energy(light.id))
+    return scene-value; move result
+
+public function set-directional-light-energy throws scene-error; light scene-node-3d, energy float64
+    failure string|none = rust
+        crate::rendering::Property::LightEnergy.set_energy(light.id, energy).err()
+    check-scene-failure; failure
+
+public function environment-ambient-color render-color throws scene-error; world scene-world-environment
+    result godot-scene-outcome of render-color = rust
+        crate::scene_runtime::outcome(crate::rendering::Property::AmbientColor.color(world.id))
+    return scene-value; move result
+
+public function set-environment-ambient-color throws scene-error; world scene-world-environment, color render-color
+    failure string|none = rust
+        crate::rendering::Property::AmbientColor.set_color(world.id, color).err()
+    check-scene-failure; failure
+
+public function environment-ambient-energy float64 throws scene-error; world scene-world-environment
+    result godot-scene-outcome of float64 = rust
+        crate::scene_runtime::outcome(crate::rendering::Property::AmbientEnergy.energy(world.id))
+    return scene-value; move result
+
+public function set-environment-ambient-energy throws scene-error; world scene-world-environment, energy float64
+    failure string|none = rust
+        crate::rendering::Property::AmbientEnergy.set_energy(world.id, energy).err()
+    check-scene-failure; failure
+
+public function environment-background-color render-color throws scene-error; world scene-world-environment
+    result godot-scene-outcome of render-color = rust
+        crate::scene_runtime::outcome(crate::rendering::Property::BackgroundColor.color(world.id))
+    return scene-value; move result
+
+public function set-environment-background-color throws scene-error; world scene-world-environment, color render-color
+    failure string|none = rust
+        crate::rendering::Property::BackgroundColor.set_color(world.id, color).err()
+    check-scene-failure; failure
+
+public function environment-background-energy float64 throws scene-error; world scene-world-environment
+    result godot-scene-outcome of float64 = rust
+        crate::scene_runtime::outcome(crate::rendering::Property::BackgroundEnergy.energy(world.id))
+    return scene-value; move result
+
+public function set-environment-background-energy throws scene-error; world scene-world-environment, energy float64
+    failure string|none = rust
+        crate::rendering::Property::BackgroundEnergy.set_energy(world.id, energy).err()
+    check-scene-failure; failure
