@@ -1,16 +1,85 @@
 extends SceneTree
 
 class ProbeMaterial extends StandardMaterial3D:
-	static var disposable: SubViewport
+	var on_copy: Callable
 
 	@export_storage var copy_probe: int:
 		get:
-			# Copying a stored property runs the getter. Queue rather than free
-			# the test viewport, so its lifetime still extends past this call.
-			if disposable != null:
-				disposable.queue_free()
-				disposable = null
+			if on_copy.is_valid():
+				var callback := on_copy
+				on_copy = Callable()
+				callback.call()
 			return 0
+
+class ProbeMesh extends Mesh:
+	var geometry := ArrayMesh.new()
+	var source := ProbeMaterial.new()
+	var on_material_read: Callable
+
+	func _init() -> void:
+		geometry.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, BoxMesh.new().surface_get_arrays(0))
+
+	func _get_rid() -> RID:
+		return geometry.get_rid()
+
+	func _get_surface_count() -> int:
+		return geometry.get_surface_count()
+
+	func _get_blend_shape_count() -> int:
+		return 0
+
+	func _get_aabb() -> AABB:
+		return geometry.get_aabb()
+
+	func _surface_get_material(_index: int) -> Material:
+		if on_material_read.is_valid():
+			var callback := on_material_read
+			on_material_read = Callable()
+			callback.call()
+		return source
+
+	func arm(action: Callable) -> void:
+		# Wait until duplication starts so only the final material lookup mutates
+		# the scene. The lookup itself still returns the original material.
+		source.on_copy = _set_material_read.bind(action)
+
+	func _set_material_read(action: Callable) -> void:
+		on_material_read = action
+
+	func remove_surface() -> void:
+		geometry.clear_surfaces()
+		emit_changed()
+
+class ScriptedScreen extends MeshInstance3D:
+	var name_dispatches := 0
+
+	@warning_ignore("native_method_override")
+	func get_material_override() -> Material:
+		name_dispatches += 1
+		return super.get_material_override()
+
+	@warning_ignore("native_method_override")
+	func get_mesh() -> Mesh:
+		name_dispatches += 1
+		return super.get_mesh()
+
+	@warning_ignore("native_method_override")
+	func get_surface_override_material_count() -> int:
+		name_dispatches += 1
+		return super.get_surface_override_material_count()
+
+	@warning_ignore("native_method_override")
+	func get_surface_override_material(surface: int) -> Material:
+		name_dispatches += 1
+		return super.get_surface_override_material(surface)
+
+	@warning_ignore("native_method_override")
+	func set_surface_override_material(surface: int, material: Material) -> void:
+		name_dispatches += 1
+		super.set_surface_override_material(surface, material)
+
+	func native_surface_material() -> Material:
+		return super.get_surface_override_material(0)
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -115,32 +184,80 @@ func _check_viewport() -> bool:
 	spatial.ready_key = &"viewport-test"
 	var display := Node3D.new()
 	display.name = "Display"
-	var screen := MeshInstance3D.new()
+	var screen := ScriptedScreen.new()
 	screen.name = "Screen"
 	var box := BoxMesh.new()
 	var source := ProbeMaterial.new()
 	box.material = source
 	screen.mesh = box
+	# Confirm by-name dispatch reaches the script on this engine, without changing the mesh.
+	screen.call(&"get_surface_override_material", 0)
+	if screen.name_dispatches != 1:
+		_fail("fixture did not shadow native methods on the receiving mesh")
+		return false
+	screen.name_dispatches = 0
 	var feed := SubViewport.new()
 	feed.name = "Feed"
 	feed.size = Vector2i(16, 16)
 	var disposable := SubViewport.new()
 	disposable.name = "DisposableFeed"
 	disposable.size = feed.size
-	ProbeMaterial.disposable = disposable
+	# Queue rather than free the viewport while the duplicate is in progress.
+	source.on_copy = disposable.queue_free
 	display.add_child(screen)
 	display.add_child(feed)
 	display.add_child(disposable)
+
+	var hidden := _reentrant_screen(display, "Hidden")
+	var whole_override := StandardMaterial3D.new()
+	(hidden.mesh as ProbeMesh).arm(hidden.set_material_override.bind(whole_override))
+
+	var overridden := _reentrant_screen(display, "Overridden")
+	var surface_override := StandardMaterial3D.new()
+	(overridden.mesh as ProbeMesh).arm(overridden.set_surface_override_material.bind(0, surface_override))
+
+	var switched := _reentrant_screen(display, "Switched")
+	var old_mesh := switched.mesh as ProbeMesh
+	var new_mesh := BoxMesh.new()
+	new_mesh.material = old_mesh.source
+	old_mesh.arm(switched.set_mesh.bind(new_mesh))
+
+	var emptied := _reentrant_screen(display, "Emptied")
+	var emptied_mesh := emptied.mesh as ProbeMesh
+	emptied_mesh.arm(emptied_mesh.remove_surface)
+
 	spatial.add_child(display)
 	root.add_child(spatial)
 	if not disposable.is_queued_for_deletion():
 		_fail("copying the surface material did not run the fixture's storage getter")
 		return false
-	var assigned := screen.get_surface_override_material(0) as StandardMaterial3D
+	if hidden.material_override != whole_override or hidden.get_surface_override_material(0) != null:
+		_fail("binding ignored the whole-mesh override installed by the asset getter")
+		return false
+	if overridden.get_surface_override_material(0) != surface_override:
+		_fail("binding replaced the surface override installed by the asset getter")
+		return false
+	if switched.mesh != new_mesh or switched.get_surface_override_material(0) != null:
+		_fail("binding ignored the replacement mesh installed by the asset getter")
+		return false
+	if emptied.mesh != emptied_mesh or emptied.get_surface_override_material_count() != 0:
+		_fail("the asset getter did not remove the receiving surface during binding")
+		return false
+	if screen.name_dispatches != 0:
+		_fail("viewport binding dispatched a mesh read or assignment to the receiving script")
+		return false
+	var assigned := screen.native_surface_material() as StandardMaterial3D
 	if assigned == null or assigned == source or box.material != source or source.albedo_texture != null or assigned.albedo_texture != feed.get_texture():
 		_fail("Terrane did not bind the viewport to a private surface material")
 		return false
 	return true
+
+func _reentrant_screen(display: Node3D, screen_name: String) -> MeshInstance3D:
+	var screen := MeshInstance3D.new()
+	screen.name = screen_name
+	screen.mesh = ProbeMesh.new()
+	display.add_child(screen)
+	return screen
 
 func _fail(detail: String) -> void:
 	push_error(detail)

@@ -108,6 +108,13 @@ function reject-binding throws scene-error; mesh scene-node-3d, surface int64, r
         return
     throw scene-error; 'invalid viewport binding was accepted: ' + path
 
+function reject-screen throws scene-error; root scene-node-3d, screen string
+    mesh = root.child; 'Display/' + screen
+    if mesh != none
+        reject-binding; mesh, 0, root, 'Display/Feed'
+        return
+    throw scene-error; 'missing reentrant viewport fixture: ' + screen
+
 function bind-monitor throws scene-error; root scene-node-3d
     mesh = root.child; 'Display/Screen'
     if mesh != none
@@ -115,6 +122,10 @@ function bind-monitor throws scene-error; root scene-node-3d
         reject-binding; mesh, 0, root, 'Display/Screen'
         reject-binding; mesh, 0, root, '%Absent'
         reject-binding; mesh, 0, root, 'Display/DisposableFeed'
+        reject-screen; root, 'Hidden'
+        reject-screen; root, 'Overridden'
+        reject-screen; root, 'Switched'
+        reject-screen; root, 'Emptied'
         bind-private-viewport-surface; mesh, 0, root, 'Display/Feed'
         return
     throw scene-error; 'missing 3D screen'
