@@ -9,8 +9,9 @@ project=$(examples/target-room/build.sh)
 godot --path "$project"
 ```
 
-The first click captures the pointer without firing. Press **R** while captured to reset the room.
-Use **WASD** to move, move the mouse to look, and **left-click** to send a pulse. **Escape** releases the pointer; click once to capture it again without firing. Tag the amber panels to turn them blue. Try tagging the panel behind the pillar from the starting position, then step sideways and aim again. The exposed edge of a panel and the cover in front of its center belong to different collision bodies.
+Use **WASD** to move, move the mouse to look, and **left-click** to send a pulse. The first click captures the pointer without firing. **Escape** releases it; click once to capture it again. Press **R** while captured to reset the room.
+
+Tag the amber panels to turn them blue. Try firing at the diamond from the starting position, then step sideways and aim again. The exposed edge of the diamond and the pillar in front of its center belong to different collision bodies.
 
 ## What counts as a hit?
 
@@ -28,4 +29,4 @@ examples/target-room/playtest/test.sh "$project"
 examples/target-room/playtest/test.sh "$project" --capture /tmp/target-room-frames
 ```
 
-The [playtest](../examples/target-room/playtest/) has two paths. Godot's headless backend cannot capture a mouse, so the default run checks the room and ensures that an uncaptured click doesn't tag anything. On a display, the capture run drives real pointer and keyboard events: first a blocked pulse, then a pulse on the same panel after clearing cover. The [world-ray fixture](../tests/rigid-physics/) checks the collision query independently of the renderer.
+The [playtest](../examples/target-room/playtest/) runs without a display to check the room and ensure an uncaptured click doesn't fire. The display run uses real pointer capture: it exercises interruption and recapture, fires into cover, then clears the pillar and turns away while a bolt travels to the diamond. The [keyboard fixture](../tests/keyboard-input/) checks layout-sensitive input separately, and the [world-ray fixture](../tests/rigid-physics/) checks collision without a renderer.

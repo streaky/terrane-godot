@@ -3,7 +3,7 @@ namespace target-room-playtest
 from /core/collections import list
 from /core/errors import throwable
 from /streaky/godot-playtest import
-    current-scene, fail, has-feature, key, key-a, key-d, key-escape, key-r, key-s, key-w,
+    current-scene, fail, has-feature, key, key-a, key-d, key-escape, key-r, key-s, key-w, key-with-codes, key-z,
     mesh-emission, mouse-button, mouse-captured, mouse-motion, node, on-frame, physics-frame,
     playtest-error, playtest-timeline, playtest-vector-3d, pose-3d, quit, text,
     user-args, visible-3d
@@ -16,8 +16,8 @@ private class observation
     marker int64 = 0
     flash int64 = 0
     bolts list of int64 = list;
-    amber int64 = 0
-    blue int64 = 0
+    diamond int64 = 0
+    octagon int64 = 0
     status int64 = 0
     origin playtest-vector-3d = instance playtest-vector-3d;
     stopped playtest-vector-3d = instance playtest-vector-3d;
@@ -65,22 +65,18 @@ private function expect-target throws playtest-error; target int64, tagged bool
 
 private function expect-count throws playtest-error; seen shared ref observation, prefix string
     status = text; seen.status
-    correct bool = rust
-        status.starts_with(prefix.as_str())
-    require; correct, 'Unexpected tag count: ' + status
+    require; (status.contains.start; prefix), 'Unexpected tag count: ' + status
 
 private function expect-feedback throws playtest-error; seen shared ref observation, suffix string
     status = text; seen.status
-    correct bool = rust
-        status.ends_with(suffix.as_str())
-    require; correct, 'Expected ' + suffix + ' feedback, got: ' + status
+    require; (status.contains.end; suffix), 'Expected ' + suffix + ' feedback, got: ' + status
 
 private function expect-idle throws playtest-error; seen shared ref observation, detail string
     require; not (visible-3d; seen.flash) and not (visible-3d; seen.marker), detail
     for bolt in seen.bolts
         require; not (visible-3d; bolt), detail
-    expect-target; seen.amber, false
-    expect-target; seen.blue, false
+    expect-target; seen.diamond, false
+    expect-target; seen.octagon, false
     expect-count; seen, '0 / 2 tagged'
 
 private function start throws playtest-error; seen shared ref observation
@@ -95,18 +91,18 @@ private function start throws playtest-error; seen shared ref observation
     while index < 8
         seen.bolts.append; (child; room, "Bolt{index}")
         index = index + 1
-    seen.amber = child; room, 'Targets/Amber'
-    seen.blue = child; room, 'Targets/Blue'
+    seen.diamond = child; room, 'Targets/Diamond'
+    seen.octagon = child; room, 'Targets/Octagon'
     seen.status = child; room, 'HUD/Status'
     seen.origin = (pose-3d; seen.player).origin
     camera = pose-3d; seen.camera
     pillar = (pose-3d; pillar-id).origin
-    amber = (pose-3d; seen.amber).origin
-    blue = (pose-3d; seen.blue).origin
+    diamond = (pose-3d; seen.diamond).origin
+    octagon = (pose-3d; seen.octagon).origin
     seen.front-z = pillar.z + 0.35
-    require; (nearby; camera.origin.x, pillar.x, 0.02) and (nearby; camera.origin.x, amber.x, 0.02), 'Pillar and first target must be in the spawn sightline'
-    require; (nearby; camera.origin.y, amber.y, 0.025) and camera.origin.z > seen.front-z and pillar.z > amber.z, 'Spawn camera, cover and target are not ordered along the lane'
-    require; camera.basis-z.z > 0.999 and blue.x > pillar.x + 2.0, 'Room must start facing cover with a second target off to the right'
+    require; (nearby; camera.origin.x, pillar.x, 0.02) and (nearby; camera.origin.x, diamond.x, 0.02), 'Pillar and diamond must be in the spawn sightline'
+    require; (nearby; camera.origin.y, diamond.y, 0.025) and camera.origin.z > seen.front-z and pillar.z > diamond.z, 'Spawn camera, cover and diamond are not ordered along the lane'
+    require; camera.basis-z.z > 0.999 and octagon.x > pillar.x + 2.0, 'Room must start facing cover with the octagon off to the right'
     expect-idle; seen, 'Room must start with no pulse or impact'
 
 private function plan-headless; plan mutable ref playtest-timeline, seen shared ref observation
@@ -147,9 +143,9 @@ private function plan-capture; plan mutable ref playtest-timeline, seen shared r
         key; (key-w;), true
     recapture = function;
         camera = pose-3d; seen.camera
-        blue = (pose-3d; seen.blue).origin
-        dx = blue.x - camera.origin.x
-        dz = blue.z - camera.origin.z
+        octagon = (pose-3d; seen.octagon).origin
+        dx = octagon.x - camera.origin.x
+        dz = octagon.z - camera.origin.z
         # The recapture click must be safe even with a clear target under the crosshair.
         require; (nearby; dx * camera.basis-x.x + dz * camera.basis-x.z, 0.0, 0.08) and (nearby; camera.basis-z.y, 0.0, 0.012), 'Released mouse motion changed the aim away from the clear target'
         at = (pose-3d; seen.player).origin
@@ -182,6 +178,7 @@ private function pulse; plan mutable ref playtest-timeline, seen shared ref obse
         return visible-3d; seen.bolts[slot]
     release = function;
         require; (visible-3d; seen.flash), 'Launching a bolt did not flash the pulse tool'
+        expect-feedback; seen, 'Pulse sent'
         mouse-button; false
     plan.action; press
     plan.until; (physics-frame;), 4, sent, "A captured click did not launch Bolt{slot}"
@@ -190,7 +187,7 @@ private function pulse; plan mutable ref playtest-timeline, seen shared ref obse
 private function plan-cover; plan mutable ref playtest-timeline, seen shared ref observation, captures string
     approaching = function;
         require; not (visible-3d; seen.marker), 'Cover reacted before the bolt arrived'
-        expect-target; seen.amber, false
+        expect-target; seen.diamond, false
     reached-cover = function bool;
         return not (visible-3d; seen.bolts[0])
     blocked = function;
@@ -199,20 +196,20 @@ private function plan-cover; plan mutable ref playtest-timeline, seen shared ref
         camera = pose-3d; seen.camera
         require; (nearby; hit.origin.x, camera.origin.x, 0.035) and (nearby; hit.origin.y, camera.origin.y, 0.035), 'Blocked impact strayed from the camera center ray'
         require; (nearby; hit.origin.z, seen.front-z, 0.075) and hit.basis-z.z > 0.98, 'Impact did not lie on and face outward from the pillar front'
-        expect-target; seen.amber, false
+        expect-target; seen.diamond, false
         expect-count; seen, '0 / 2 tagged'
         expect-feedback; seen, 'Cover hit'
     forward = function;
-        key; (key-w;), true
+        key-with-codes; (key-z;), (key-w;), true
     stopped = function;
         at = (pose-3d; seen.player).origin
-        require; at.z > seen.front-z + 0.20 and at.z < seen.front-z + 0.48 and at.z < seen.origin.z - 2.5, 'W did not walk to the pillar front and stop outside it'
+        require; at.z > seen.front-z + 0.20 and at.z < seen.front-z + 0.48 and at.z < seen.origin.z - 2.5, 'Physical W (logical Z) did not walk to the pillar front and stop outside it'
         require; (nearby; at.x, seen.origin.x, 0.025) and (nearby; at.y, seen.origin.y, 0.025), 'Forward floor movement drifted sideways or vertically'
         seen.stopped = move at
     still-stopped = function;
         at = (pose-3d; seen.player).origin
         expect-position; at, seen.stopped.x, seen.stopped.y, seen.stopped.z, 'Holding W pushed through the pillar'
-        key; (key-w;), false
+        key-with-codes; (key-z;), (key-w;), false
         key; (key-s;), true
     back = function bool;
         at = (pose-3d; seen.player).origin
@@ -234,23 +231,22 @@ private function plan-cover; plan mutable ref playtest-timeline, seen shared ref
 
 private function aim-at-diamond throws playtest-error; seen shared ref observation
     camera = pose-3d; seen.camera
-    target = (pose-3d; seen.amber).origin
+    target = (pose-3d; seen.diamond).origin
     x = target.x - camera.origin.x
     z = target.z - camera.origin.z
     right = x * camera.basis-x.x + z * camera.basis-x.z
     forward = 0.0 - x * camera.basis-z.x - z * camera.basis-z.z
-    pixels float64 = rust
-        right.atan2(forward) / 0.0025
+    pixels = (right.arc-tangent-two; forward) / 0.0025
     mouse-motion; pixels, 0.0
 
 private function diamond-offset float64 throws playtest-error; seen shared ref observation
     camera = pose-3d; seen.camera
-    target = (pose-3d; seen.amber).origin
+    target = (pose-3d; seen.diamond).origin
     return (target.x - camera.origin.x) * camera.basis-x.x + (target.z - camera.origin.z) * camera.basis-x.z
 
 private function expect-diamond-tagged throws playtest-error; seen shared ref observation
-    expect-target; seen.amber, true
-    expect-target; seen.blue, false
+    expect-target; seen.diamond, true
+    expect-target; seen.octagon, false
     expect-count; seen, '1 / 2 tagged'
     require; not (visible-3d; seen.impact), 'A clear pulse was treated as a cover impact'
 
@@ -266,12 +262,12 @@ private function plan-tag; plan mutable ref playtest-timeline, seen shared ref o
         aim-at-diamond; seen
     aimed = function;
         require; (nearby; (diamond-offset; seen), 0.0, 0.02), 'The strafe and relative re-aim did not align the camera with the same target'
-        expect-target; seen.amber, false
+        expect-target; seen.diamond, false
         remember-aim; path, seen.camera
     divert = function;
         distance = bolt-distance; seen.bolts[0], path
         require; (nearby; distance, 0.0, 0.012), 'Bolt did not start at the firing camera origin'
-        expect-target; seen.amber, false
+        expect-target; seen.diamond, false
         key; (key-a;), true
         mouse-motion; -100.0, 0.0
     flying = function;
@@ -282,14 +278,15 @@ private function plan-tag; plan mutable ref playtest-timeline, seen shared ref o
         require; (visible-3d; seen.bolts[0]), 'Bolt vanished before the flight capture'
         distance = bolt-distance; seen.bolts[0], path
         require; (nearby; distance, 16.0 * 7.0 / 60.0, 0.025), 'Bolt did not advance along the original ray at 16 units per second'
-        expect-target; seen.amber, false
+        expect-target; seen.diamond, false
         expect-count; seen, '0 / 2 tagged'
+        expect-feedback; seen, 'Pulse sent'
     captured-flight = function;
         require; (visible-3d; seen.bolts[0]), 'The flight screenshot missed the visible bolt'
     reached-diamond = function bool;
         if not (visible-3d; seen.bolts[0])
             return true
-        expect-target; seen.amber, false
+        expect-target; seen.diamond, false
         return false
     first-tag = function;
         require; (diamond-offset; seen) > 0.80, 'Original target tagged only when the crosshair returned to it'
@@ -299,7 +296,6 @@ private function plan-tag; plan mutable ref playtest-timeline, seen shared ref o
         aim-at-diamond; seen
     still-first-tag = function;
         expect-diamond-tagged; seen
-        expect-feedback; seen, 'Diamond tagged'
     repeat-arrived = function bool;
         return not (visible-3d; seen.bolts[0])
     already-tagged = function;
@@ -355,7 +351,7 @@ private function plan-expiry-and-reset; plan mutable ref playtest-timeline, seen
         return distance >= 31.5
     still-traveling = function;
         expect-diamond-tagged; seen
-        expect-feedback; seen, 'Diamond already tagged'
+        expect-feedback; seen, 'Pulse sent'
     expired = function bool;
         return not (visible-3d; seen.bolts[0])
     first-expired = function;
@@ -408,10 +404,12 @@ private function create-plan playtest-timeline; captures string
     if captures == '' and not (has-feature; 'movie')
         plan-headless; timeline, seen
     else
+        plan-external-mouse-mode; timeline, seen
         plan-capture; timeline, seen
         plan-cover; timeline, seen, captures
         plan-tag; timeline, seen, captures
         plan-expiry-and-reset; timeline, seen
+        plan-pointer-interruptions; timeline, seen
     timeline.action; finish
     return move timeline
 

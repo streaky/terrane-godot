@@ -2,8 +2,9 @@ namespace target-room
 
 from /core/collections import list, range
 from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-pointer, scene-text-control, scene-vector-3d
-from /streaky/godot import bind-view-label, bind-view-spatial, cast-world-ray-3d, connect-pointer, connect-raw-key-3d
+from /streaky/godot import bind-view-label, bind-view-spatial, cast-world-ray-3d, connect-pointer, scene-key-bindings
 from /streaky/godot import move-character-and-slide-3d, register-spatial-physics, register-spatial-ready, world-ray-hit-3d
+from /streaky/godot import key-a, key-d, key-escape, key-r, key-s, key-w
 
 private class room-target
     collider-id int64
@@ -84,8 +85,8 @@ private class room-state
     flash scene-node-3d
     bolts list of room-bolt = list;
     impact scene-node-3d
-    amber room-target
-    blue room-target
+    diamond room-target
+    octagon room-target
     status scene-text-control
     pointer scene-pointer|none = none
     forward bool = false
@@ -101,8 +102,8 @@ private class room-state
     requested-pitch float64 = 0.0
     flash-left float64 = 0.0
     impact-left float64 = 0.0
-    amber-tagged bool = false
-    blue-tagged bool = false
+    diamond-tagged bool = false
+    octagon-tagged bool = false
     captured-shown bool = false
     status-dirty bool = true
     feedback string = ''
@@ -120,8 +121,8 @@ private class room-state
             visual = bind-view-spatial; id, 'Bolt' + index
             this.bolts.append; (instance room-bolt; visual)
         this.impact = bind-view-spatial; id, 'Impact'
-        this.amber = instance room-target; id, 'Amber', 'DIAMOND'
-        this.blue = instance room-target; id, 'Blue', 'OCTAGON'
+        this.diamond = instance room-target; id, 'Diamond', 'DIAMOND'
+        this.octagon = instance room-target; id, 'Octagon', 'OCTAGON'
         this.status = bind-view-label; id, 'HUD/Status'
 
     mutable function cancel-bolts throws scene-error;
@@ -142,6 +143,8 @@ private class room-state
         pose = this.camera.world-pose;
         this.flash.set-visible; true
         this.flash-left = 0.09
+        this.feedback = 'Pulse sent'
+        this.status-dirty = true
         for index in (range; first, capacity)
             if this.bolts[index].flight == none
                 this.bolts[index].launch; pose
@@ -161,17 +164,17 @@ private class room-state
                     this.status-dirty = true
 
     mutable function resolve-hit throws scene-error; hit world-ray-hit-3d
-        if hit.collider-id == this.amber.collider-id
-            if not this.amber-tagged
-                this.amber.show; true
-                this.amber-tagged = true
+        if hit.collider-id == this.diamond.collider-id
+            if not this.diamond-tagged
+                this.diamond.show; true
+                this.diamond-tagged = true
                 this.feedback = 'Diamond tagged'
             else
                 this.feedback = 'Diamond already tagged'
-        else if hit.collider-id == this.blue.collider-id
-            if not this.blue-tagged
-                this.blue.show; true
-                this.blue-tagged = true
+        else if hit.collider-id == this.octagon.collider-id
+            if not this.octagon-tagged
+                this.octagon.show; true
+                this.octagon-tagged = true
                 this.feedback = 'Octagon tagged'
             else
                 this.feedback = 'Octagon already tagged'
@@ -204,31 +207,14 @@ private function on-interrupted; room shared ref room-state
     clear-input; room
     room.primary-held = false
 
-private function on-key bool; room shared ref room-state, key int64, pressed bool, echo bool
-    # Do not recreate a held action from a key repeat after interruption.
-    if room.failed or echo or not (captured; room)
-        return false
-    # Physical Godot keycodes: W, S, A, D, R, Escape.
-    if key == 87
-        room.forward = pressed
-    else if key == 83
-        room.back = pressed
-    else if key == 65
-        room.left = pressed
-    else if key == 68
-        room.right = pressed
-    else if key == 82
-        if pressed
-            room.reset-requested = true
-    else if key == 4194305
-        if pressed
-            pointer = room.pointer
-            if pointer != none
-                pointer.release;
-            clear-input; room
-    else
-        return false
-    return true
+private function room-key (function from bool, bool to bool); room shared ref room-state, action function from bool to none
+    handler = function bool; pressed bool, echo bool
+        # Do not recreate a held action from a key repeat after interruption.
+        if room.failed or echo or not (captured; room)
+            return false
+        action; pressed
+        return true
+    return handler
 
 private function on-primary bool; room shared ref room-state, pressed bool
     if room.failed
@@ -258,17 +244,39 @@ private function on-motion bool; room shared ref room-state, x float64, y float6
 
 private function bind-room throws scene-error; run shared ref room-run, root scene-node-3d
     room = shared ref (instance room-state; root)
-    room.amber.show; false
-    room.blue.show; false
-    key = function bool; code int64, pressed bool, echo bool
-        return on-key; room, code, pressed, echo
+    room.diamond.show; false
+    room.octagon.show; false
+    forward = function; pressed bool
+        room.forward = pressed
+    back = function; pressed bool
+        room.back = pressed
+    left = function; pressed bool
+        room.left = pressed
+    right = function; pressed bool
+        room.right = pressed
+    reset = function; pressed bool
+        if pressed
+            room.reset-requested = true
+    escape = function; pressed bool
+        if pressed
+            pointer = room.pointer
+            if pointer != none
+                pointer.release;
+            clear-input; room
+    keyboard = instance scene-key-bindings;
+    keyboard.bind; (key-w;), (room-key; room, forward)
+    keyboard.bind; (key-s;), (room-key; room, back)
+    keyboard.bind; (key-a;), (room-key; room, left)
+    keyboard.bind; (key-d;), (room-key; room, right)
+    keyboard.bind; (key-r;), (room-key; room, reset)
+    keyboard.bind; (key-escape;), (room-key; room, escape)
     motion = function bool; x float64, y float64
         return on-motion; room, x, y
     primary = function bool; pressed bool
         return on-primary; room, pressed
     interrupted = function;
         on-interrupted; room
-    if not (connect-raw-key-3d; root, key, interrupted, true)
+    if not (keyboard.connect; room.root-id, on-interrupted = interrupted, physical = true)
         throw instance scene-error; 'could not connect room keyboard input'
     pointer = connect-pointer; room.root-id, motion, primary, interrupted
     if pointer != none
@@ -287,10 +295,10 @@ private function reset-room throws scene-error; room shared ref room-state
     room.requested-pitch = 0.0
     room.player.set-local-pose; room.spawn
     room.camera.set-local-pose; room.camera-home
-    room.amber-tagged = false
-    room.blue-tagged = false
-    room.amber.show; false
-    room.blue.show; false
+    room.diamond-tagged = false
+    room.octagon-tagged = false
+    room.diamond.show; false
+    room.octagon.show; false
     room.flash-left = 0.0
     room.impact-left = 0.0
     room.flash.set-visible; false
@@ -312,9 +320,9 @@ private function update-status throws scene-error; room shared ref room-state, a
     if not room.status-dirty and active == room.captured-shown
         return
     count = 0
-    if room.amber-tagged
+    if room.diamond-tagged
         count = count + 1
-    if room.blue-tagged
+    if room.octagon-tagged
         count = count + 1
     text = '' + count + ' / 2 tagged'
     if not active

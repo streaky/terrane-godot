@@ -54,8 +54,8 @@ function write-hud; writer ref godot-text-writer
 
     panel; writer, 'Receivers', -245.0, 24.0, 221.0, 107.0, 1.0
     caption; writer, 'Heading', 'HUD/Receivers', 'RECEIVER TELEMETRY', 14.0, 10.0, 193.0, 14, (color; 0.52, 0.79, 0.85)
-    caption; writer, 'Amber', 'HUD', 'DIAMOND  /  AMBER', -231.0, 60.0, 193.0, 16, (color; 0.94, 0.89, 0.79), 1.0
-    caption; writer, 'Blue', 'HUD', 'OCTAGON  /  AMBER', -231.0, 89.0, 193.0, 16, (color; 0.94, 0.89, 0.79), 1.0
+    caption; writer, 'Diamond', 'HUD', 'DIAMOND  /  AMBER', -231.0, 60.0, 193.0, 16, (color; 0.94, 0.89, 0.79), 1.0
+    caption; writer, 'Octagon', 'HUD', 'OCTAGON  /  AMBER', -231.0, 89.0, 193.0, 16, (color; 0.94, 0.89, 0.79), 1.0
 
     panel; writer, 'Controls', 24.0, -91.0, 770.0, 67.0, 0.0, 1.0
     rect; writer, 'Accent', 'HUD/Controls', 0.0, 13.0, 2.0, 41.0, (color; 0.41, 0.79, 0.87)

@@ -54,14 +54,14 @@ private function receiver-shape; writer ref godot-text-writer, name string, path
     writer.property; 'rotation', (vector3; 1.5707963267948966, 0.0, 0.0)
     writer.property; 'shape', (gd-sub; (id + 'Shape'))
 
-private function receiver; writer ref godot-text-writer, name string, form string, x float64, z float64
+private function receiver; writer ref godot-text-writer, name string, x float64, z float64
     writer.node; name, 'StaticBody3D', 'Targets'
     writer.property; 'position', (vector3; x, 1.6, z)
     writer.property; 'collision_layer', (gd-int; 2)
     writer.property; 'collision_mask', (gd-int; 0)
     path = 'Targets/' + name
-    rim = form + 'Rim'
-    face = form + 'Face'
+    rim = name + 'Rim'
+    face = name + 'Face'
     face-depth = 0.128
     receiver-shape; writer, 'RimCollision', path, rim, 0.0
     receiver-shape; writer, 'FaceCollision', path, face, face-depth
@@ -76,5 +76,5 @@ private function receiver; writer ref godot-text-writer, name string, form strin
 
 function write-receivers; writer ref godot-text-writer
     writer.node; 'Targets', 'Node3D', '.'
-    receiver; writer, 'Amber', 'Diamond', 0.0, -5.0
-    receiver; writer, 'Blue', 'Octagon', 2.75, -4.0
+    receiver; writer, 'Diamond', 0.0, -5.0
+    receiver; writer, 'Octagon', 2.75, -4.0
