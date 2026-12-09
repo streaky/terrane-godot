@@ -7,9 +7,12 @@ private class fixture-state
 
 private function probe string throws scene-error; owner scene-node-3d, command string
     switch command
-        case 'prime'
+        case 'blend'
             set-animation-blend; owner, 'Tree', 'Movement', 0.375
+        case 'fire'
             start-animation-one-shot; owner, 'Tree', 'Action'
+        case 'fire-peer'
+            start-animation-one-shot; owner, 'PeerTree', 'Action'
         case 'not-finite'
             amount float64 = rust
                 f64::NAN
@@ -22,6 +25,8 @@ private function probe string throws scene-error; owner scene-node-3d, command s
             start-animation-one-shot; owner, 'Tree', 'Movement'
         case 'missing-parameter'
             set-animation-blend; owner, 'Tree', 'Absent', 0.625
+        case 'three-way-blend'
+            set-animation-blend; owner, 'Tree', 'ThreeWay', 0.625
         case 'wrong-class'
             set-animation-blend; owner, 'NotATree', 'Movement', 0.625
         case 'escaping-path'

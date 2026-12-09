@@ -47,6 +47,31 @@ fn set_parameter(
     if tree.get(&property).get_type() != value.get_type() {
         return Err(format!("AnimationTree '{path}' has no compatible '{property}' parameter"));
     }
+    if field == "blend_amount" && !is_blend_two(&tree, parameter) {
+        return Err(format!(
+            "AnimationTree '{path}' parameter '{parameter}' must name an AnimationNodeBlend2"
+        ));
+    }
     tree.set(&property, &value);
     Ok(())
+}
+
+fn is_blend_two(tree: &Gd<Node>, name: &str) -> bool {
+    let Some(mut graph) = tree
+        .get("tree_root")
+        .try_to::<Gd<Resource>>()
+        .ok()
+        .filter(|graph| graph.is_class("AnimationNodeBlendTree"))
+    else {
+        return false;
+    };
+    let args = [StringName::from(name).to_variant()];
+    graph
+        .try_call("has_node", &args)
+        .is_ok_and(|found| matches!(found.try_to::<bool>(), Ok(true)))
+        && graph
+            .try_call("get_node", &args)
+            .ok()
+            .and_then(|node| node.try_to::<Gd<Resource>>().ok())
+            .is_some_and(|node| node.is_class("AnimationNodeBlend2"))
 }
