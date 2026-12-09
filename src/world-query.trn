@@ -1,0 +1,28 @@
+namespace streaky/godot
+
+# An owned hit sample. collider-id matches scene-node-3d.identity when the
+# collider belongs to a scene node. Position and normal are in world coordinates.
+public class world-ray-hit-3d
+    collider-id int64
+    position scene-vector-3d
+    normal scene-vector-3d
+
+    private function construct; collider-id int64, position scene-vector-3d, normal scene-vector-3d
+        this.collider-id = collider-id
+        this.position = position
+        this.normal = normal
+
+# Find the nearest collision body along the segment in anchor's world, or none.
+# Requires a registered spatial physics callback. The anchor need not be a body.
+public function cast-world-ray-3d world-ray-hit-3d|none throws scene-error; anchor scene-node-3d, from-point scene-vector-3d, to-point scene-vector-3d, mask int64, excluded-body scene-node-3d|none
+    id = anchor.identity;
+    start = to-native-vector-3d; from-point
+    end = to-native-vector-3d; to-point
+    excluded-id int64|none = none
+    if excluded-body != none
+        excluded-id = excluded-body.identity;
+    # World, ray query parameters, and direct-space state are omitted by the minimal bindings.
+    result godot-scene-outcome of (world-ray-hit-3d|none) = rust
+        use crate::scene_runtime::outcome;
+        outcome(crate::rigid_physics::cast_world_ray(id, start, end, mask, excluded_id))
+    return scene-value; move result

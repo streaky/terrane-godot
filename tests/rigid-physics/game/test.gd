@@ -62,6 +62,36 @@ func _add_shape(body: CollisionObject3D, shape: Shape3D) -> void:
 	body.add_child(collider)
 
 
+func _add_world_ray_bodies(controller: Node3D, box: BoxShape3D) -> void:
+	# The ray runs down world Y: first through the area, then the tilted
+	# occluder, then the target, all on the ray's candidate layers.
+	var area := Area3D.new()
+	area.position = Vector3(12.0, 7.5, 1.0)
+	area.collision_layer = 8
+	area.collision_mask = 0
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.2
+	_add_shape(area, sphere)
+	controller.add_child(area)
+
+	var occluder := CharacterBody3D.new()
+	occluder.name = "RayOccluder"
+	occluder.position = Vector3(12.0, 5.0, 1.0)
+	occluder.rotation.z = PI / 6.0
+	occluder.collision_layer = 8
+	occluder.collision_mask = 0
+	_add_shape(occluder, box)
+	controller.add_child(occluder)
+
+	var target := StaticBody3D.new()
+	target.name = "RayTarget"
+	target.position = Vector3(12.0, 1.0, 1.0)
+	target.collision_layer = 1 << 31
+	target.collision_mask = 0
+	_add_shape(target, box)
+	controller.add_child(target)
+
+
 func _add_character(controller: Node3D) -> CharacterBody3D:
 	var frame := Node3D.new()
 	frame.name = "CharacterFrame"
@@ -164,9 +194,11 @@ func _run() -> void:
 	var stale := _body("Stale", Vector3.ZERO, 0)
 	var plain := Node3D.new()
 	plain.name = "Plain"
+	plain.position = Vector3(80.0, 5.0, 0.0)
 	for body in [query, moving, reset_target, detached, stale, plain]:
 		controller.add_child(body)
 	var character := _add_character(controller)
+	_add_world_ray_bodies(controller, box)
 	root.add_child(controller)
 
 	var detached_id := detached.get_instance_id()
@@ -191,6 +223,20 @@ func _run() -> void:
 		"nonfinite": "Rigid-body local point must be finite in Godot coordinates",
 		"negative-mask": "Ray mask must fit 32 unsigned bits",
 		"oversized-mask": "Ray mask must fit 32 unsigned bits",
+		"world-nearest": "ok",
+		"world-mask": "ok",
+		"world-exclusion": "ok",
+		"world-miss": "ok",
+		"world-zero-mask": "ok",
+		"world-detached-anchor": "Node3D %d is not in the scene tree" % detached_id,
+		"world-stale-anchor": "Node3D %d is stale or queued for deletion" % stale_id,
+		"world-wrong-exclusion": "Node3D %d is not a 3D collision body" % plain_id,
+		"world-detached-exclusion": "Node3D %d is not in the scene tree" % detached_id,
+		"world-stale-exclusion": "Node3D %d is stale or queued for deletion" % stale_id,
+		"world-negative-mask": "Ray mask must fit 32 unsigned bits",
+		"world-oversized-mask": "Ray mask must fit 32 unsigned bits",
+		"world-invalid-start": "Ray start must be finite in Godot coordinates",
+		"world-invalid-end": "Ray end must be finite in Godot coordinates",
 		"singular": RESET_ERROR,
 		"scaled": RESET_ERROR,
 		"sheared": RESET_ERROR,
@@ -217,6 +263,8 @@ func _run() -> void:
 		return
 	# The callback guard must not leak after a successful fixed-step probe either.
 	if not _expect_reply("outside", _command("outside"), "Rigid physics operations require a registered spatial physics callback"):
+		return
+	if not _expect_reply("world-outside", _command("world-outside"), "World ray queries require a registered spatial physics callback"):
 		return
 	if not await _character_checks(character, plain):
 		return
