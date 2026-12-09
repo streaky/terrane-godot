@@ -13,7 +13,7 @@ use godot::init::is_editor_hint;
 use godot::obj::EngineEnum;
 use godot::prelude::*;
 
-use crate::{PlaytestOutcome, PlaytestPose3d, PlaytestPosition, PlaytestVector3d};
+use crate::{PlaytestColor, PlaytestOutcome, PlaytestPose3d, PlaytestPosition, PlaytestVector3d};
 
 pub(crate) const PROCESS: i64 = 0;
 pub(crate) const PHYSICS: i64 = 1;
@@ -212,6 +212,31 @@ pub(crate) fn key(code: i64, pressed: bool) {
     send_key(code, 0, pressed);
 }
 
+pub(crate) fn mouse_button(pressed: bool) {
+    require_active().expect("mouse input requires the active Godot scene thread");
+    let mut event = ClassDb::singleton()
+        .instantiate("InputEventMouseButton")
+        .to::<Gd<InputEvent>>();
+    event.set("button_index", &1_i64.to_variant()); // MOUSE_BUTTON_LEFT
+    event.set("pressed", &pressed.to_variant());
+    send_input(&event);
+}
+
+pub(crate) fn mouse_motion(x: f64, y: f64) {
+    require_active().expect("mouse input requires the active Godot scene thread");
+    let mut event = ClassDb::singleton()
+        .instantiate("InputEventMouseMotion")
+        .to::<Gd<InputEvent>>();
+    let relative = Vector2::new(x as f32, y as f32).to_variant();
+    event.set("relative", &relative);
+    event.set("screen_relative", &relative);
+    send_input(&event);
+}
+
+pub(crate) fn mouse_captured() -> bool {
+    Input::singleton().get_mouse_mode() == godot::classes::input::MouseMode::CAPTURED
+}
+
 pub(crate) fn type_text(text: &str) {
     require_active().expect("text input requires the active Godot scene thread");
     for character in text.chars() {
@@ -231,8 +256,12 @@ fn send_key(code: i64, unicode: i64, pressed: bool) {
         event.set("unicode", &unicode.to_variant());
     }
     event.set("pressed", &pressed.to_variant());
+    send_input(&event);
+}
+
+fn send_input(event: &Gd<InputEvent>) {
     let mut input = Input::singleton();
-    input.parse_input_event(&event);
+    input.parse_input_event(event);
     input.flush_buffered_events();
 }
 
@@ -261,6 +290,29 @@ pub(crate) fn pose_3d(id: i64) -> Result<PlaytestPose3d, String> {
         vector_3d(transform.basis.col_b()),
         vector_3d(transform.basis.col_c()),
     ))
+}
+
+pub(crate) fn visible_3d(id: i64) -> Result<bool, String> {
+    Ok(lookup::<Node3D>(id)?.is_visible_in_tree())
+}
+
+pub(crate) fn mesh_emission(id: i64, surface: i64) -> Result<PlaytestColor, String> {
+    let mut mesh = lookup::<Object>(id)?;
+    let material: Gd<Object> = call(&mut mesh, "get_active_material", &[surface.to_variant()])?;
+    let color = material
+        .get("emission")
+        .try_to::<Color>()
+        .map_err(|_| format!("mesh {id} surface {surface} does not have an emission color"))?;
+    let energy = if material.get("emission_enabled").to::<bool>() {
+        material.get("emission_energy_multiplier").to::<f64>()
+    } else {
+        0.0
+    };
+    Ok(PlaytestColor {
+        red: f64::from(color.r) * energy,
+        green: f64::from(color.g) * energy,
+        blue: f64::from(color.b) * energy,
+    })
 }
 
 pub(crate) fn camera_center(id: i64) -> Result<PlaytestPosition, String> {

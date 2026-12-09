@@ -1,0 +1,308 @@
+namespace target-room
+
+from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-pointer, scene-text-control, scene-vector-3d
+from /streaky/godot import bind-view-label, bind-view-spatial, cast-world-ray-3d, connect-pointer, connect-raw-key-3d
+from /streaky/godot import move-character-and-slide-3d, register-spatial-physics, register-spatial-ready, world-ray-hit-3d
+
+private class room-target
+    collider-id int64
+    untagged scene-node-3d
+    tagged scene-node-3d
+    caption scene-text-control
+    name string
+
+    function construct throws scene-error; root int64, node-name string, name string
+        path = 'Targets/' + node-name
+        body = bind-view-spatial; root, path
+        this.collider-id = body.identity;
+        this.untagged = bind-view-spatial; root, path + '/Visual'
+        this.tagged = bind-view-spatial; root, path + '/TaggedVisual'
+        this.caption = bind-view-label; root, 'HUD/' + node-name
+        this.name = name
+
+    function show throws scene-error; tagged bool
+        this.untagged.set-visible; not tagged
+        this.tagged.set-visible; tagged
+        if tagged
+            this.caption.set-text; this.name + '  /  BLUE'
+        else
+            this.caption.set-text; this.name + '  /  AMBER'
+
+private class room-state
+    root-id int64
+    player scene-node-3d
+    camera scene-node-3d
+    spawn scene-pose-3d
+    camera-home scene-pose-3d
+    flash scene-node-3d
+    impact scene-node-3d
+    amber room-target
+    blue room-target
+    status scene-text-control
+    pointer scene-pointer|none = none
+    forward bool = false
+    back bool = false
+    left bool = false
+    right bool = false
+    primary-held bool = false
+    tag-requested bool = false
+    reset-requested bool = false
+    yaw float64 = 0.0
+    pitch float64 = 0.0
+    yaw-delta float64 = 0.0
+    requested-pitch float64 = 0.0
+    flash-left float64 = 0.0
+    impact-left float64 = 0.0
+    amber-tagged bool = false
+    blue-tagged bool = false
+    captured-shown bool = false
+    status-dirty bool = true
+    feedback string = ''
+    failed bool = false
+
+    function construct throws scene-error; root scene-node-3d
+        id = root.identity;
+        this.root-id = id
+        this.player = bind-view-spatial; id, 'Player'
+        this.camera = bind-view-spatial; id, 'Player/Camera3D'
+        this.spawn = this.player.local-pose;
+        this.camera-home = this.camera.local-pose;
+        this.flash = bind-view-spatial; id, 'Player/Camera3D/PulseTool/Flash'
+        this.impact = bind-view-spatial; id, 'Impact'
+        this.amber = instance room-target; id, 'Amber', 'DIAMOND'
+        this.blue = instance room-target; id, 'Blue', 'OCTAGON'
+        this.status = bind-view-label; id, 'HUD/Status'
+
+private class room-run
+    current (shared ref room-state)|none = none
+
+private function captured bool; room shared ref room-state
+    pointer = room.pointer
+    if pointer != none
+        return pointer.captured;
+    return false
+
+private function clear-input; room shared ref room-state
+    room.forward = false
+    room.back = false
+    room.left = false
+    room.right = false
+    room.tag-requested = false
+    room.reset-requested = false
+    room.yaw-delta = 0.0
+    room.requested-pitch = room.pitch
+
+private function on-interrupted; room shared ref room-state
+    clear-input; room
+    room.primary-held = false
+
+private function on-key bool; room shared ref room-state, key int64, pressed bool, echo bool
+    # Do not recreate a held action from a key repeat after interruption.
+    if room.failed or echo or not (captured; room)
+        return false
+    # Physical Godot keycodes: W, S, A, D, R, Escape.
+    if key == 87
+        room.forward = pressed
+    else if key == 83
+        room.back = pressed
+    else if key == 65
+        room.left = pressed
+    else if key == 68
+        room.right = pressed
+    else if key == 82
+        if pressed
+            room.reset-requested = true
+    else if key == 4194305
+        if pressed
+            pointer = room.pointer
+            if pointer != none
+                pointer.release;
+            clear-input; room
+    else
+        return false
+    return true
+
+private function on-primary bool; room shared ref room-state, pressed bool
+    if room.failed
+        return false
+    pointer = room.pointer
+    if pointer != none
+        if not pressed
+            room.primary-held = false
+        else if not room.primary-held
+            room.primary-held = true
+            if pointer.captured;
+                room.tag-requested = true
+            else
+                # Acquiring capture consumes this press without requesting a pulse.
+                pointer.capture;
+        return true
+    return false
+
+private function on-motion bool; room shared ref room-state, x float64, y float64
+    if room.failed
+        return false
+    room.yaw-delta = room.yaw-delta + x * 0.0025
+    pitch = room.requested-pitch - y * 0.0025
+    room.requested-pitch = ((pitch.maximum; -1.48).minimum; 1.48)
+    return true
+
+private function bind-room throws scene-error; run shared ref room-run, root scene-node-3d
+    room = shared ref (instance room-state; root)
+    room.amber.show; false
+    room.blue.show; false
+    key = function bool; code int64, pressed bool, echo bool
+        return on-key; room, code, pressed, echo
+    motion = function bool; x float64, y float64
+        return on-motion; room, x, y
+    primary = function bool; pressed bool
+        return on-primary; room, pressed
+    interrupted = function;
+        on-interrupted; room
+    if not (connect-raw-key-3d; root, key, interrupted, true)
+        throw instance scene-error; 'could not connect room keyboard input'
+    pointer = connect-pointer; room.root-id, motion, primary, interrupted
+    if pointer != none
+        room.pointer = pointer
+        run.current = room
+    else
+        throw instance scene-error; 'could not connect room pointer input'
+
+private function reset-room throws scene-error; room shared ref room-state
+    room.reset-requested = false
+    room.tag-requested = false
+    room.yaw = 0.0
+    room.pitch = 0.0
+    room.yaw-delta = 0.0
+    room.requested-pitch = 0.0
+    room.player.set-local-pose; room.spawn
+    room.camera.set-local-pose; room.camera-home
+    room.amber-tagged = false
+    room.blue-tagged = false
+    room.amber.show; false
+    room.blue.show; false
+    room.flash-left = 0.0
+    room.impact-left = 0.0
+    room.flash.set-visible; false
+    room.impact.set-visible; false
+    room.feedback = 'Room reset'
+    room.status-dirty = true
+
+private function update-feedback throws scene-error; room shared ref room-state, seconds float64
+    if room.flash-left > 0.0
+        room.flash-left = room.flash-left - seconds
+        if room.flash-left <= 0.0
+            room.flash.set-visible; false
+    if room.impact-left > 0.0
+        room.impact-left = room.impact-left - seconds
+        if room.impact-left <= 0.0
+            room.impact.set-visible; false
+
+private function update-status throws scene-error; room shared ref room-state, active bool
+    if not room.status-dirty and active == room.captured-shown
+        return
+    count = 0
+    if room.amber-tagged
+        count = count + 1
+    if room.blue-tagged
+        count = count + 1
+    text = '' + count + ' / 2 tagged'
+    if not active
+        text = text + '  ·  Click to capture'
+    else if count == 2
+        text = text + '  ·  Room cleared! Press R to reset'
+    else if room.feedback != ''
+        text = text + '  ·  ' + room.feedback
+    room.status.set-text; text
+    room.captured-shown = active
+    room.status-dirty = false
+
+private function pulse throws scene-error; room shared ref room-state
+    room.tag-requested = false
+    # The visible camera's current transform is the only aim source.
+    pose = room.camera.world-pose;
+    origin = pose.position
+    back = pose.basis-z
+    end = instance scene-vector-3d; origin.x - 32.0 * back.x, origin.y - 32.0 * back.y, origin.z - 32.0 * back.z
+    hit = cast-world-ray-3d; room.camera, origin, end, 3, room.player
+    room.flash.set-visible; true
+    room.flash-left = 0.09
+    if room.impact-left > 0.0
+        room.impact.set-visible; false
+        room.impact-left = 0.0
+    room.status-dirty = true
+    if hit != none
+        resolve-hit; room, hit
+    else
+        room.feedback = 'No contact'
+
+private function resolve-hit throws scene-error; room shared ref room-state, hit world-ray-hit-3d
+    if hit.collider-id == room.amber.collider-id
+        if not room.amber-tagged
+            room.amber.show; true
+            room.amber-tagged = true
+            room.feedback = 'Diamond tagged'
+        else
+            room.feedback = 'Diamond already tagged'
+    else if hit.collider-id == room.blue.collider-id
+        if not room.blue-tagged
+            room.blue.show; true
+            room.blue-tagged = true
+            room.feedback = 'Octagon tagged'
+        else
+            room.feedback = 'Octagon already tagged'
+    else
+        room.impact.set-world-pose; (impact-pose; hit.position, hit.normal)
+        room.impact.set-visible; true
+        room.impact-left = 0.24
+        room.feedback = 'Cover hit'
+
+private function tick throws scene-error; room shared ref room-state, seconds float64
+    update-feedback; room, seconds
+    active = captured; room
+    if active
+        if room.reset-requested
+            reset-room; room
+        else
+            if room.yaw-delta != 0.0 or room.pitch != room.requested-pitch
+                room.yaw = room.yaw + room.yaw-delta
+                room.yaw-delta = 0.0
+                room.pitch = room.requested-pitch
+                room.camera.set-local-pose; (look-pose; room.camera-home.position, room.yaw, room.pitch)
+            strafe = axis; room.left, room.right
+            advance = axis; room.back, room.forward
+            if strafe != 0.0 or advance != 0.0
+                velocity = walking-velocity; strafe, advance, room.yaw
+                move-character-and-slide-3d; room.player, velocity
+            if room.tag-requested
+                pulse; room
+    update-status; room, active
+
+private function step-room; room shared ref room-state, root scene-node-3d, seconds float64
+    if room.failed or room.root-id != (root.identity;)
+        return
+    try
+        tick; room, seconds
+    catch scene-error as error
+        room.failed = true
+        pointer = room.pointer
+        if pointer != none
+            pointer.release;
+        print; 'Target room: ' + error.message
+
+function main;
+    run = shared ref (instance room-run;)
+    ready = function; root scene-node-3d
+        run.current = none
+        try
+            bind-room; run, root
+        catch scene-error as error
+            print; 'Target room: ' + error.message
+    step = function; root scene-node-3d, seconds float64
+        room = run.current
+        if room != none
+            step-room; room, root, seconds
+    ready-registered = register-spatial-ready; 'target-room', ready
+    physics-registered = register-spatial-physics; 'target-room', step
+    if not (ready-registered and physics-registered)
+        print; 'Target room: could not register scene callbacks'

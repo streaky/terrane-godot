@@ -6,7 +6,7 @@
 
 ## Playable examples
 
-Start with [Signal Run (2D)](#play-signal-run-in-2d) for a pickup-and-delivery round, [Survey Station (3D)](#dispatch-a-survey-in-3d) for navigation and model handoffs, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, the [Observatory](#watch-a-day-at-the-observatory) for sunlight and shadows, or [Courier Handoff](#pass-a-lantern-between-couriers) for animated characters. The [coverage guide](docs/coverage.md) maps their capabilities.
+Start with [Signal Run](#play-signal-run-in-2d) for a 2D pickup-and-delivery round, [Survey Station](#dispatch-a-survey-in-3d) for navigation, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, the [Observatory](#watch-a-day-at-the-observatory) for daylight, [Courier Handoff](#pass-a-lantern-between-couriers) for animated characters, or the [Target Room](#play-the-first-person-target-room) for first-person movement and hit detection. The [coverage guide](docs/coverage.md) maps their capabilities.
 
 The examples build every `.tscn`, `.tres`, `project.godot`, and `.gdextension` they use from [Terrane source](docs/scene-authoring.md). The stages are disposable: edit the generators, not the generated files. Static versions live in regression fixtures, not in the example projects. This is an example policy, not a requirement for games using the library.
 
@@ -87,6 +87,15 @@ godot --path "$project"
 ```
 
 Move up to the waiting courier and start a handoff. Back away before release and the lantern stays in your hand. The [courier guide](docs/courier.md) explains how two instances of one imported character can share clips without sharing a pose.
+
+## Play the first-person Target Room
+
+```sh
+project=$(examples/target-room/build.sh)
+godot --path "$project"
+```
+
+Use the mouse to look and **WASD** to move. Click to pulse a target from amber to blue. A pillar between you and a target catches the pulse: sidestep and aim again to tag the same target. **Escape** releases the mouse. See the [Target Room guide](docs/target-room.md) for controls and playtest instructions.
 
 ## Run the regression checks
 

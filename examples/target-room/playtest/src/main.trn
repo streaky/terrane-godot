@@ -1,0 +1,313 @@
+namespace target-room-playtest
+
+from /core/errors import throwable
+from /streaky/godot-playtest import
+    current-scene, fail, has-feature, key, key-a, key-d, key-escape, key-s, key-w,
+    mesh-emission, mouse-button, mouse-captured, mouse-motion, node, on-frame, physics-frame,
+    playtest-error, playtest-timeline, playtest-vector-3d, pose-3d, quit, text,
+    user-args, visible-3d
+
+private class observation
+    player int64 = 0
+    camera int64 = 0
+    front-z float64 = 0.0
+    impact int64 = 0
+    marker int64 = 0
+    flash int64 = 0
+    amber int64 = 0
+    blue int64 = 0
+    status int64 = 0
+    origin playtest-vector-3d = instance playtest-vector-3d;
+    stopped playtest-vector-3d = instance playtest-vector-3d;
+    aim-pixels float64 = 0.0
+
+private function require throws playtest-error; condition bool, detail string
+    if not condition
+        throw instance playtest-error; detail
+
+private function child int64 throws playtest-error; parent int64, path string
+    id = node; parent, path
+    require; id != 0, 'Missing Target Room node: ' + path
+    return id
+
+private function nearby bool; a float64, b float64, tolerance float64
+    return a > b - tolerance and a < b + tolerance
+
+private function expect-position throws playtest-error; at ref playtest-vector-3d, x float64, y float64, z float64, detail string
+    require; (nearby; at.x, x, 0.012) and (nearby; at.y, y, 0.012) and (nearby; at.z, z, 0.012), detail
+
+private function expect-target throws playtest-error; target int64, tagged bool
+    warm = child; target, 'Visual/Face'
+    cool = child; target, 'TaggedVisual/Face'
+    require; (visible-3d; warm) != tagged and (visible-3d; cool) == tagged, 'Target does not show the expected mesh in the scene'
+    if tagged
+        tint = mesh-emission; cool
+        require; tint.blue > tint.red + 0.3 and tint.blue > tint.green, 'Tagged target must visibly change to blue'
+    else
+        tint = mesh-emission; warm
+        require; tint.red > tint.blue + 0.4 and tint.green > tint.blue, 'Untagged target must visibly remain amber'
+
+private function expect-count throws playtest-error; seen shared ref observation, prefix string
+    status = text; seen.status
+    correct bool = rust
+        status.starts_with(prefix.as_str())
+    require; correct, 'Unexpected tag count: ' + status
+
+private function expect-feedback throws playtest-error; seen shared ref observation, suffix string
+    status = text; seen.status
+    correct bool = rust
+        status.ends_with(suffix.as_str())
+    require; correct, 'Expected ' + suffix + ' feedback, got: ' + status
+
+private function expect-idle throws playtest-error; seen shared ref observation, detail string
+    require; not (visible-3d; seen.flash) and not (visible-3d; seen.marker), detail
+    expect-target; seen.amber, false
+    expect-target; seen.blue, false
+    expect-count; seen, '0 / 2 tagged'
+
+private function start throws playtest-error; seen shared ref observation
+    room = current-scene;
+    seen.player = child; room, 'Player'
+    seen.camera = child; seen.player, 'Camera3D'
+    pillar-id = child; room, 'Room/Pillar'
+    seen.impact = child; room, 'Impact'
+    seen.marker = child; seen.impact, 'Marker'
+    seen.flash = child; seen.camera, 'PulseTool/Flash'
+    seen.amber = child; room, 'Targets/Amber'
+    seen.blue = child; room, 'Targets/Blue'
+    seen.status = child; room, 'HUD/Status'
+    seen.origin = (pose-3d; seen.player).origin
+    camera = pose-3d; seen.camera
+    pillar = (pose-3d; pillar-id).origin
+    amber = (pose-3d; seen.amber).origin
+    blue = (pose-3d; seen.blue).origin
+    seen.front-z = pillar.z + 0.35
+    require; (nearby; camera.origin.x, pillar.x, 0.02) and (nearby; camera.origin.x, amber.x, 0.02), 'Pillar and first target must be in the spawn sightline'
+    require; (nearby; camera.origin.y, amber.y, 0.025) and camera.origin.z > seen.front-z and pillar.z > amber.z, 'Spawn camera, cover and target are not ordered along the lane'
+    require; camera.basis-z.z > 0.999 and blue.x > pillar.x + 2.0, 'Room must start facing cover with a second target off to the right'
+    expect-idle; seen, 'Room must start with no pulse or impact'
+
+private function plan-headless; plan mutable ref playtest-timeline, seen shared ref observation
+    attempt = function;
+        require; not (mouse-captured;), 'Headless Godot must not claim to have captured an OS pointer'
+        mouse-button; true
+        mouse-motion; 132.0, -36.0
+        key; (key-w;), true
+    check = function;
+        require; not (mouse-captured;), 'A failed headless capture unexpectedly claimed the pointer'
+        camera = pose-3d; seen.camera
+        require; camera.basis-z.z > 0.999, 'Look moved without an OS capture'
+        at = (pose-3d; seen.player).origin
+        expect-position; at, seen.origin.x, seen.origin.y, seen.origin.z, 'Walking moved without an OS capture'
+        expect-idle; seen, 'Failed headless capture activated the pulse tool'
+        key; (key-w;), false
+        mouse-button; false
+    plan.action; attempt
+    plan.physics; 4
+    plan.action; check
+
+private function plan-capture; plan mutable ref playtest-timeline, seen shared ref observation
+    acquire = function;
+        require; not (mouse-captured;), 'Room captured the pointer before the player clicked'
+        mouse-button; true
+    look = function;
+        require; (mouse-captured;), 'First click did not capture the pointer'
+        expect-idle; seen, 'First click fired while acquiring the pointer'
+        mouse-button; false
+        mouse-motion; 132.0, -36.0
+    look-moved = function;
+        camera = pose-3d; seen.camera
+        require; camera.basis-z.x < -0.27 and camera.basis-z.y < -0.065, 'Relative mouse motion did not turn right and look up'
+        mouse-motion; 0.0, 36.0
+    released = function;
+        require; not (mouse-captured;), 'Escape did not release the OS pointer'
+        mouse-motion; -132.0, 160.0
+        key; (key-w;), true
+    recapture = function;
+        camera = pose-3d; seen.camera
+        blue = (pose-3d; seen.blue).origin
+        dx = blue.x - camera.origin.x
+        dz = blue.z - camera.origin.z
+        # The recapture click must be safe even with a clear target under the crosshair.
+        require; (nearby; dx * camera.basis-x.x + dz * camera.basis-x.z, 0.0, 0.08) and (nearby; camera.basis-z.y, 0.0, 0.012), 'Released mouse motion changed the aim away from the clear target'
+        at = (pose-3d; seen.player).origin
+        expect-position; at, seen.origin.x, seen.origin.y, seen.origin.z, 'Walking while the pointer was released moved the player'
+        key; (key-w;), false
+        mouse-button; true
+    recaptured = function;
+        require; (mouse-captured;), 'Click did not reacquire the OS pointer'
+        expect-idle; seen, 'Recapture clicked through into a pulse'
+        mouse-button; false
+        mouse-motion; -132.0, 0.0
+    plan.action; acquire
+    plan.physics; 2
+    plan.action; look
+    plan.physics; 2
+    plan.action; look-moved
+    plan.physics; 2
+    plan.tap; (key-escape;)
+    plan.action; released
+    plan.physics; 4
+    plan.action; recapture
+    plan.physics; 2
+    plan.action; recaptured
+    plan.physics; 2
+
+private function pulse; plan mutable ref playtest-timeline, seen shared ref observation
+    press = function;
+        mouse-button; true
+    sent = function bool;
+        return visible-3d; seen.flash
+    release = function;
+        mouse-button; false
+    plan.action; press
+    plan.until; (physics-frame;), 4, sent, 'A captured click did not fire the pulse tool'
+    plan.action; release
+
+private function plan-cover; plan mutable ref playtest-timeline, seen shared ref observation, captures string
+    blocked = function;
+        require; (visible-3d; seen.marker), 'A blocked pulse did not show its impact marker'
+        hit = pose-3d; seen.impact
+        camera = pose-3d; seen.camera
+        require; (nearby; hit.origin.x, camera.origin.x, 0.035) and (nearby; hit.origin.y, camera.origin.y, 0.035), 'Blocked impact strayed from the camera center ray'
+        require; (nearby; hit.origin.z, seen.front-z, 0.075) and hit.basis-z.z > 0.98, 'Impact did not lie on and face outward from the pillar front'
+        expect-target; seen.amber, false
+        expect-count; seen, '0 / 2 tagged'
+    forward = function;
+        key; (key-w;), true
+    stopped = function;
+        at = (pose-3d; seen.player).origin
+        require; at.z > seen.front-z + 0.20 and at.z < seen.front-z + 0.48 and at.z < seen.origin.z - 2.5, 'W did not walk to the pillar front and stop outside it'
+        require; (nearby; at.x, seen.origin.x, 0.025) and (nearby; at.y, seen.origin.y, 0.025), 'Forward floor movement drifted sideways or vertically'
+        seen.stopped = move at
+    still-stopped = function;
+        at = (pose-3d; seen.player).origin
+        expect-position; at, seen.stopped.x, seen.stopped.y, seen.stopped.z, 'Holding W pushed through the pillar'
+        key; (key-w;), false
+        key; (key-s;), true
+    back = function bool;
+        at = (pose-3d; seen.player).origin
+        return at.z > seen.stopped.z + 0.65
+    stop-back = function;
+        key; (key-s;), false
+    pulse; plan, seen
+    plan.action; blocked
+    plan.screenshot; captures, 'blocked'
+    plan.action; forward
+    plan.physics; 54
+    plan.action; stopped
+    plan.physics; 10
+    plan.action; still-stopped
+    plan.until; (physics-frame;), 20, back, 'S did not walk away from the pillar'
+    plan.action; stop-back
+
+private function plan-tag; plan mutable ref playtest-timeline, seen shared ref observation, captures string
+    strafe = function;
+        key; (key-a;), true
+    clear = function bool;
+        at = (pose-3d; seen.player).origin
+        return at.x < seen.origin.x - 1.45
+    aim = function;
+        key; (key-a;), false
+        origin = (pose-3d; seen.camera).origin
+        target = (pose-3d; seen.amber).origin
+        x = target.x - origin.x
+        z = origin.z - target.z
+        seen.aim-pixels = rust
+            (x / z).atan() / 0.0025
+        mouse-motion; seen.aim-pixels, 0.0
+    aimed = function;
+        camera = pose-3d; seen.camera
+        target = (pose-3d; seen.amber).origin
+        x = target.x - camera.origin.x
+        z = target.z - camera.origin.z
+        require; (nearby; x * camera.basis-x.x + z * camera.basis-x.z, 0.0, 0.02), 'The strafe and relative re-aim did not align the camera with the same target'
+        expect-target; seen.amber, false
+    tagged = function;
+        expect-target; seen.amber, true
+        expect-target; seen.blue, false
+        expect-count; seen, '1 / 2 tagged'
+        require; not (visible-3d; seen.impact), 'A clear target pulse was treated as a cover impact'
+    first-tag = function;
+        tagged;
+        expect-feedback; seen, 'Diamond tagged'
+    already-tagged = function;
+        tagged;
+        expect-feedback; seen, 'Diamond already tagged'
+    look-up = function;
+        mouse-motion; 0.0, -240.0
+    clear-sky = function;
+        camera = pose-3d; seen.camera
+        require; camera.basis-z.y < -0.5, 'Miss probe did not aim into the open sky'
+    missed = function;
+        tagged;
+        expect-feedback; seen, 'No contact'
+    look-down = function;
+        mouse-motion; 0.0, 240.0
+    step-right = function;
+        mouse-motion; -seen.aim-pixels, 0.0
+        key; (key-d;), true
+    right = function bool;
+        at = (pose-3d; seen.player).origin
+        return at.x > seen.origin.x - 0.90
+    stop-right = function;
+        key; (key-d;), false
+    plan.action; strafe
+    plan.until; (physics-frame;), 36, clear, 'A did not strafe around the pillar'
+    plan.action; aim
+    plan.physics; 2
+    plan.action; aimed
+    plan.screenshot; captures, 'exposed'
+    pulse; plan, seen
+    plan.action; first-tag
+    plan.screenshot; captures, 'tagged'
+    plan.physics; 18
+    plan.action; look-up
+    plan.physics; 2
+    plan.action; clear-sky
+    pulse; plan, seen
+    plan.action; missed
+    plan.physics; 18
+    plan.action; look-down
+    plan.physics; 2
+    # A new pulse on the same aligned target must not count it twice.
+    pulse; plan, seen
+    plan.action; already-tagged
+    plan.action; step-right
+    plan.until; (physics-frame;), 20, right, 'D did not strafe back to the right'
+    plan.action; stop-right
+
+private function create-plan playtest-timeline; captures string
+    timeline = instance playtest-timeline;
+    seen = shared ref (instance observation;)
+    begin = function;
+        start; seen
+    finish = function;
+        print; 'Target Room playtest passed.'
+        quit; 0
+    timeline.scene; 'res://target-room.tscn'
+    timeline.physics; 12
+    timeline.action; begin
+    if captures == '' and not (has-feature; 'movie')
+        plan-headless; timeline, seen
+    else
+        plan-capture; timeline, seen
+        plan-cover; timeline, seen, captures
+        plan-tag; timeline, seen, captures
+    timeline.action; finish
+    return move timeline
+
+private function run; timeline shared ref playtest-timeline
+    tick = function; frame int64
+        try
+            timeline.advance; frame
+        catch throwable as error
+            fail; (error.render;)
+    on-frame; tick
+
+function main;
+    args = user-args;
+    if args.length != 2
+        fail; 'Target Room playtest requires a descriptor and an output directory (empty for headless)'
+        return
+    run; (shared ref (create-plan; args[1]))

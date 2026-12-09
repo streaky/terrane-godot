@@ -1,0 +1,68 @@
+namespace target-room-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-float, gd-int, gd-string, gd-sub
+
+function hud-resources; writer ref godot-text-writer
+    writer.subresource; 'StyleBoxFlat', 'HUDPlate'
+    writer.property; 'bg_color', (color; 0.028, 0.045, 0.070, 0.95)
+    writer.property; 'border_color', (color; 0.25, 0.39, 0.49)
+    for side in (list; 'left', 'right', 'top', 'bottom')
+        writer.property; ('border_width_' + side), (gd-int; 1)
+    for corner in (list; 'top_left', 'top_right', 'bottom_left', 'bottom_right')
+        writer.property; ('corner_radius_' + corner), (gd-int; 5)
+
+private function bounds; writer ref godot-text-writer, x float64, y float64, width float64, height float64, horizontal float64 = 0.0, vertical float64 = 0.0
+    writer.property; 'anchor_left', (gd-float; horizontal)
+    writer.property; 'anchor_right', (gd-float; horizontal)
+    writer.property; 'anchor_top', (gd-float; vertical)
+    writer.property; 'anchor_bottom', (gd-float; vertical)
+    writer.property; 'offset_left', (gd-float; x)
+    writer.property; 'offset_top', (gd-float; y)
+    writer.property; 'offset_right', (gd-float; x + width)
+    writer.property; 'offset_bottom', (gd-float; y + height)
+    writer.property; 'mouse_filter', (gd-int; 2)
+
+private function panel; writer ref godot-text-writer, name string, x float64, y float64, width float64, height float64, horizontal float64 = 0.0, vertical float64 = 0.0
+    writer.node; name, 'Panel', 'HUD'
+    bounds; writer, x, y, width, height, horizontal, vertical
+    writer.property; 'theme_override_styles/panel', (gd-sub; 'HUDPlate')
+
+private function caption; writer ref godot-text-writer, name string, parent string, words string, x float64, y float64, width float64, points int64, ink godot-value, horizontal float64 = 0.0, vertical float64 = 0.0
+    writer.node; name, 'Label', parent
+    bounds; writer, x, y, width, 24.0, horizontal, vertical
+    writer.property; 'text', (gd-string; words)
+    writer.property; 'theme_override_font_sizes/font_size', (gd-int; points)
+    writer.property; 'theme_override_colors/font_color', move ink
+
+private function rect; writer ref godot-text-writer, name string, parent string, x float64, y float64, width float64, height float64, ink godot-value, anchor float64 = 0.0
+    writer.node; name, 'ColorRect', parent
+    bounds; writer, x, y, width, height, anchor, anchor
+    writer.property; 'color', move ink
+
+private function reticle-mark; writer ref godot-text-writer, name string, x float64, y float64, width float64, height float64
+    rect; writer, (name + 'Edge'), 'HUD', (x - 1.0), (y - 1.0), (width + 2.0), (height + 2.0), (color; 0.04, 0.08, 0.13, 0.9), 0.5
+    rect; writer, name, 'HUD', x, y, width, height, (color; 0.84, 0.96, 0.98, 0.95), 0.5
+
+function write-hud; writer ref godot-text-writer
+    writer.node; 'HUD', 'CanvasLayer', '.'
+    panel; writer, 'Identity', 24.0, 24.0, 306.0, 102.0
+    rect; writer, 'Accent', 'HUD/Identity', 0.0, 15.0, 2.0, 68.0, (color; 0.41, 0.79, 0.87)
+    caption; writer, 'Index', 'HUD/Identity', 'OPTICS LAB   /   BAY 07', 17.0, 9.0, 250.0, 14, (color; 0.52, 0.79, 0.85)
+    caption; writer, 'Title', 'HUD/Identity', 'Light Relay', 16.0, 28.0, 270.0, 30, (color; 0.91, 0.97, 1.0)
+    caption; writer, 'Objective', 'HUD/Identity', 'Turn both receivers blue.', 17.0, 70.0, 270.0, 17, (color; 0.67, 0.78, 0.84)
+
+    panel; writer, 'Receivers', -245.0, 24.0, 221.0, 107.0, 1.0
+    caption; writer, 'Heading', 'HUD/Receivers', 'RECEIVER TELEMETRY', 14.0, 10.0, 193.0, 14, (color; 0.52, 0.79, 0.85)
+    caption; writer, 'Amber', 'HUD', 'DIAMOND  /  AMBER', -231.0, 60.0, 193.0, 16, (color; 0.94, 0.89, 0.79), 1.0
+    caption; writer, 'Blue', 'HUD', 'OCTAGON  /  AMBER', -231.0, 89.0, 193.0, 16, (color; 0.94, 0.89, 0.79), 1.0
+
+    panel; writer, 'Controls', 24.0, -91.0, 770.0, 67.0, 0.0, 1.0
+    rect; writer, 'Accent', 'HUD/Controls', 0.0, 13.0, 2.0, 41.0, (color; 0.41, 0.79, 0.87)
+    caption; writer, 'Status', 'HUD', 'Click to link with the pulse emitter.', 42.0, -83.0, 734.0, 18, (color; 0.88, 0.95, 0.97), 0.0, 1.0
+    caption; writer, 'Keys', 'HUD/Controls', 'WASD  Move     •     Mouse  Aim     •     Click  Pulse     •     R  Reset     •     Esc  Release', 18.0, 34.0, 734.0, 15, (color; 0.60, 0.73, 0.81)
+    reticle-mark; writer, 'North', -1.0, -16.0, 2.0, 8.0
+    reticle-mark; writer, 'South', -1.0, 8.0, 2.0, 8.0
+    reticle-mark; writer, 'West', -16.0, -1.0, 8.0, 2.0
+    reticle-mark; writer, 'East', 8.0, -1.0, 8.0, 2.0
+    reticle-mark; writer, 'Dot', -1.0, -1.0, 2.0, 2.0

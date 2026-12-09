@@ -65,4 +65,6 @@ run examples/observatory/playtest/test.sh "$observatory"
 run bash tests/animation-tree/test.sh
 courier=$(run examples/courier/build.sh)
 run examples/courier/playtest/test.sh "$courier"
+room=$(run examples/target-room/build.sh)
+run examples/target-room/playtest/test.sh "$room"
 printf '\nHeadless checks passed. Skipped (display required): playthrough captures and movies, shader pixel comparisons, station camera pixels, and the visible editor capture.\n'

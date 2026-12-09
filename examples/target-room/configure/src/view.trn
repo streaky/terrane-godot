@@ -1,0 +1,80 @@
+namespace target-room-configure
+
+from /streaky/godot-authoring import godot-text-writer, gd-bool, gd-float, gd-int, gd-sub
+
+private function ring; writer ref godot-text-writer, id string, material string, inner float64, outer float64
+    writer.subresource; 'TorusMesh', id
+    writer.property; 'material', (gd-sub; material)
+    writer.property; 'inner_radius', (gd-float; inner)
+    writer.property; 'outer_radius', (gd-float; outer)
+    writer.property; 'rings', (gd-int; 32)
+    writer.property; 'ring_segments', (gd-int; 8)
+
+function view-resources; writer ref godot-text-writer
+    writer.subresource; 'Environment', 'Night'
+    writer.property; 'background_mode', (gd-int; 1)
+    writer.property; 'background_color', (color; 0.024, 0.034, 0.055)
+    writer.property; 'ambient_light_source', (gd-int; 2)
+    writer.property; 'ambient_light_sky_contribution', (gd-float; 0.0)
+    writer.property; 'ambient_light_color', (color; 0.82, 0.90, 1.0)
+    writer.property; 'ambient_light_energy', (gd-float; 0.55)
+    writer.subresource; 'CapsuleShape3D', 'PlayerCapsule'
+    writer.property; 'radius', (gd-float; 0.29)
+    writer.property; 'height', (gd-float; 1.74)
+
+    paint; writer, 'EmitterBodyPaint', (color; 0.12, 0.17, 0.21)
+    paint; writer, 'EmitterRailPaint', (color; 0.45, 0.54, 0.59), 0.24
+    glow; writer, 'EmitterInsetPaint', 0.33, 0.73, 0.76, 0.72
+    glow; writer, 'PulseLight', 0.65, 0.95, 1.0, 1.6
+    box; writer, 'EmitterBody', 'EmitterBodyPaint', 0.26, 0.13, 0.40
+    box; writer, 'EmitterRail', 'EmitterRailPaint', 0.038, 0.10, 0.45
+    box; writer, 'EmitterLight', 'EmitterInsetPaint', 0.115, 0.012, 0.23
+    ring; writer, 'EmitterAperture', 'EmitterInsetPaint', 0.070, 0.090
+    ring; writer, 'FlashRing', 'PulseLight', 0.11, 0.16
+    ring; writer, 'ImpactRing', 'PulseLight', 0.058, 0.080
+
+private function emitter-part; writer ref godot-text-writer, name string, id string, x float64, y float64, z float64
+    mesh; writer, name, 'Player/Camera3D/PulseTool', id, x, y, z
+    writer.property; 'cast_shadow', (gd-int; 0)
+
+function write-view; writer ref godot-text-writer
+    writer.node; 'WorldEnvironment', 'WorldEnvironment', '.'
+    writer.property; 'environment', (gd-sub; 'Night')
+    writer.node; 'KeyLight', 'DirectionalLight3D', '.'
+    writer.property; 'rotation', (vector3; -0.97, -0.50, 0.0)
+    writer.property; 'light_energy', (gd-float; 1.10)
+    writer.property; 'shadow_enabled', (gd-bool; true)
+    writer.node; 'FillLight', 'DirectionalLight3D', '.'
+    writer.property; 'rotation', (vector3; -0.34, 2.50, 0.0)
+    writer.property; 'light_color', (color; 0.66, 0.82, 1.0)
+    writer.property; 'light_energy', (gd-float; 0.52)
+    writer.node; 'Player', 'CharacterBody3D', '.'
+    writer.property; 'position', (vector3; 0.0, 0.0, 4.0)
+    writer.property; 'motion_mode', (gd-int; 1)
+    writer.property; 'collision_layer', (gd-int; 4)
+    writer.property; 'collision_mask', (gd-int; 3)
+    writer.node; 'Collision', 'CollisionShape3D', 'Player'
+    writer.property; 'position', (vector3; 0.0, 0.89, 0.0)
+    writer.property; 'shape', (gd-sub; 'PlayerCapsule')
+    writer.node; 'Camera3D', 'Camera3D', 'Player'
+    writer.property; 'position', (vector3; 0.0, 1.6, 0.0)
+    writer.property; 'current', (gd-bool; true)
+    writer.property; 'fov', (gd-float; 70.0)
+    writer.node; 'PulseTool', 'Node3D', 'Player/Camera3D'
+    writer.property; 'position', (vector3; 0.46, -0.31, -0.73)
+    writer.property; 'rotation', (vector3; -0.10, 0.17, -0.14)
+    emitter-part; writer, 'Housing', 'EmitterBody', 0.0, 0.0, 0.03
+    emitter-part; writer, 'LeftYoke', 'EmitterRail', -0.128, 0.015, -0.04
+    emitter-part; writer, 'RightYoke', 'EmitterRail', 0.128, 0.015, -0.04
+    emitter-part; writer, 'ChargeStrip', 'EmitterLight', 0.0, 0.068, 0.02
+    emitter-part; writer, 'Aperture', 'EmitterAperture', 0.0, 0.025, -0.245
+    writer.property; 'rotation', (vector3; 1.5707963267948966, 0.0, 0.0)
+    emitter-part; writer, 'Flash', 'FlashRing', 0.0, 0.025, -0.295
+    writer.property; 'rotation', (vector3; 1.5707963267948966, 0.0, 0.0)
+    writer.property; 'visible', (gd-bool; false)
+
+    writer.node; 'Impact', 'Node3D', '.'
+    writer.property; 'visible', (gd-bool; false)
+    mesh; writer, 'Marker', 'Impact', 'ImpactRing', 0.0, 0.0, 0.0
+    writer.property; 'rotation', (vector3; 1.5707963267948966, 0.0, 0.0)
+    writer.property; 'cast_shadow', (gd-int; 0)
