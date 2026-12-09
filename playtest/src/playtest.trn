@@ -85,9 +85,12 @@ public function paused bool;
         crate::playtest_bridge::paused()
 
 public function key; code int64, pressed bool
+    key-with-codes; code, code, pressed
+
+public function key-with-codes; logical int64, physical int64, pressed bool, echo bool = false
     # Send ordinary InputEventKey events through Godot's input pipeline.
     rust
-        crate::playtest_bridge::key(code, pressed);
+        crate::playtest_bridge::key(logical, physical, pressed, echo);
 
 public function mouse-button; pressed bool
     # Send an ordinary primary button event through Godot's input pipeline.
@@ -147,6 +150,10 @@ public function key-s int64;
 public function key-w int64;
     return rust
         crate::playtest_bridge::key_code(::godot::global::Key::W)
+
+public function key-z int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::Z)
 
 public function key-space int64;
     return rust

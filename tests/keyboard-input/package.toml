@@ -1,0 +1,12 @@
+package = "keyboard-input-test"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+keyboard-input-test = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot]
+path = "../.."

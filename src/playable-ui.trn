@@ -1,5 +1,6 @@
 namespace streaky/godot
 
+from /core/collections import unordered-map
 from /deps/godot/classes import CanvasItem as native-ui-canvas-item, SceneTree as native-ui-scene-tree
 
 # A non-owning identity for one Button (including subclasses), not its path.
@@ -85,6 +86,59 @@ public function connect-unhandled-key bool; owner scene-node-2d, callback functi
 public function connect-raw-key-3d bool; owner scene-node-3d, callback function from int64, bool, bool to bool, on-interrupted (function to none)|none = none, physical bool = false
     return rust
         crate::playable_ui::connect_key(owner.id, false, physical, callback, on_interrupted)
+
+public class scene-key-bindings
+    private bindings unordered-map of int64, function from bool, bool to bool = unordered-map;
+
+    public mutable function bind; code int64, handler function from bool, bool to bool
+        this.bindings.set; code, handler
+
+    public function connect bool; owner-id int64, fallback (function from int64, bool, bool to bool)|none = none, on-interrupted (function to none)|none = none, physical bool = false
+        bindings = this.bindings
+        dispatch = function bool; code int64, pressed bool, echo bool
+            handler = bindings.get.checked; code
+            if handler != none
+                return handler; pressed, echo
+            if fallback != none
+                return fallback; code, pressed, echo
+            return false
+        return rust
+            crate::playable_ui::connect_key(owner_id, false, physical, dispatch, on_interrupted)
+
+public function key-a int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::A.ord())
+
+public function key-d int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::D.ord())
+
+public function key-r int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::R.ord())
+
+public function key-s int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::S.ord())
+
+public function key-w int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::W.ord())
+
+public function key-z int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::Z.ord())
+
+public function key-escape int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::ESCAPE.ord())
 
 public class scene-pointer
     private id int64

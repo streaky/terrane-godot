@@ -207,9 +207,9 @@ pub(crate) fn key_code(key: Key) -> i64 {
     i64::from(key.ord())
 }
 
-pub(crate) fn key(code: i64, pressed: bool) {
+pub(crate) fn key(logical: i64, physical: i64, pressed: bool, echo: bool) {
     require_active().expect("keyboard input requires the active Godot scene thread");
-    send_key(code, 0, pressed);
+    send_key(logical, physical, 0, pressed, echo);
 }
 
 pub(crate) fn mouse_button(pressed: bool) {
@@ -241,21 +241,22 @@ pub(crate) fn type_text(text: &str) {
     require_active().expect("text input requires the active Godot scene thread");
     for character in text.chars() {
         let unicode = i64::from(u32::from(character));
-        send_key(0, unicode, true);
-        send_key(0, unicode, false);
+        send_key(0, 0, unicode, true, false);
+        send_key(0, 0, unicode, false, false);
     }
 }
 
-fn send_key(code: i64, unicode: i64, pressed: bool) {
+fn send_key(logical: i64, physical: i64, unicode: i64, pressed: bool, echo: bool) {
     let mut event = ClassDb::singleton()
         .instantiate("InputEventKey")
         .to::<Gd<InputEvent>>();
-    event.set("keycode", &code.to_variant());
-    event.set("physical_keycode", &code.to_variant());
+    event.set("keycode", &logical.to_variant());
+    event.set("physical_keycode", &physical.to_variant());
     if unicode != 0 {
         event.set("unicode", &unicode.to_variant());
     }
     event.set("pressed", &pressed.to_variant());
+    event.set("echo", &echo.to_variant());
     send_input(&event);
 }
 
