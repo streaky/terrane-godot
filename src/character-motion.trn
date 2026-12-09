@@ -1,0 +1,37 @@
+namespace streaky/godot
+
+# Set a CharacterBody3D's world-space velocity (units per second), run one
+# collision-resolving physics step, and return its actual world displacement.
+# Call from a spatial physics callback; the scene owns the body's motion mode.
+public function move-character-and-slide-3d scene-vector-3d throws scene-error; body scene-node-3d, velocity scene-vector-3d
+    id = body.identity;
+    direction = to-native-vector-3d; velocity
+    # CharacterBody3D is omitted by the minimal Godot bindings.
+    result godot-scene-outcome of scene-vector-3d = rust
+        use godot::builtin::Vector3;
+        use godot::classes::Engine;
+        use godot::meta::ToGodot;
+        use godot::obj::Singleton;
+        use crate::scene_runtime::outcome;
+        outcome((|| -> Result<_, String> {
+            let mut node = crate::spatial::resolve_in_tree(id)?;
+            if !Engine::singleton().is_in_physics_frame() {
+                return Err("Character movement requires a physics frame".into());
+            }
+            if !node.is_class("CharacterBody3D") {
+                return Err(format!("Node3D {id} is not a CharacterBody3D"));
+            }
+            if !direction.is_finite() {
+                return Err("Character velocity must be finite in Godot coordinates".into());
+            }
+            node.try_call("set_velocity", &[direction.to_variant()])
+                .map_err(|error| format!("set_velocity: {error}"))?;
+            node.try_call("move_and_slide", &[])
+                .map_err(|error| format!("move_and_slide: {error}"))?;
+            let displacement = node.try_call("get_position_delta", &[])
+                .map_err(|error| format!("get_position_delta: {error}"))?
+                .try_to::<Vector3>()
+                .map_err(|error| format!("get_position_delta returned an unexpected value: {error}"))?;
+            Ok(crate::from_native_vector_3d(displacement))
+        })())
+    return scene-value; move result
