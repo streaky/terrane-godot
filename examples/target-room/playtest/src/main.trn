@@ -1,8 +1,9 @@
 namespace target-room-playtest
 
+from /core/collections import list
 from /core/errors import throwable
 from /streaky/godot-playtest import
-    current-scene, fail, has-feature, key, key-a, key-d, key-escape, key-s, key-w,
+    current-scene, fail, has-feature, key, key-a, key-d, key-escape, key-r, key-s, key-w,
     mesh-emission, mouse-button, mouse-captured, mouse-motion, node, on-frame, physics-frame,
     playtest-error, playtest-timeline, playtest-vector-3d, pose-3d, quit, text,
     user-args, visible-3d
@@ -14,12 +15,16 @@ private class observation
     impact int64 = 0
     marker int64 = 0
     flash int64 = 0
+    bolts list of int64 = list;
     amber int64 = 0
     blue int64 = 0
     status int64 = 0
     origin playtest-vector-3d = instance playtest-vector-3d;
     stopped playtest-vector-3d = instance playtest-vector-3d;
-    aim-pixels float64 = 0.0
+
+private class flight-path
+    origin playtest-vector-3d = instance playtest-vector-3d;
+    back playtest-vector-3d = instance playtest-vector-3d;
 
 private function require throws playtest-error; condition bool, detail string
     if not condition
@@ -35,6 +40,17 @@ private function nearby bool; a float64, b float64, tolerance float64
 
 private function expect-position throws playtest-error; at ref playtest-vector-3d, x float64, y float64, z float64, detail string
     require; (nearby; at.x, x, 0.012) and (nearby; at.y, y, 0.012) and (nearby; at.z, z, 0.012), detail
+
+private function remember-aim throws playtest-error; path shared ref flight-path, camera-id int64
+    camera = pose-3d; camera-id
+    path.origin = camera.origin
+    path.back = camera.basis-z
+
+private function bolt-distance float64 throws playtest-error; bolt int64, path shared ref flight-path
+    at = (pose-3d; bolt).origin
+    distance = (path.origin.x - at.x) * path.back.x + (path.origin.y - at.y) * path.back.y + (path.origin.z - at.z) * path.back.z
+    expect-position; at, path.origin.x - distance * path.back.x, path.origin.y - distance * path.back.y, path.origin.z - distance * path.back.z, 'Bolt world position departed from its launch ray'
+    return distance
 
 private function expect-target throws playtest-error; target int64, tagged bool
     warm = child; target, 'Visual/Face'
@@ -61,6 +77,8 @@ private function expect-feedback throws playtest-error; seen shared ref observat
 
 private function expect-idle throws playtest-error; seen shared ref observation, detail string
     require; not (visible-3d; seen.flash) and not (visible-3d; seen.marker), detail
+    for bolt in seen.bolts
+        require; not (visible-3d; bolt), detail
     expect-target; seen.amber, false
     expect-target; seen.blue, false
     expect-count; seen, '0 / 2 tagged'
@@ -73,6 +91,10 @@ private function start throws playtest-error; seen shared ref observation
     seen.impact = child; room, 'Impact'
     seen.marker = child; seen.impact, 'Marker'
     seen.flash = child; seen.camera, 'PulseTool/Flash'
+    index int64 = 0
+    while index < 8
+        seen.bolts.append; (child; room, "Bolt{index}")
+        index = index + 1
     seen.amber = child; room, 'Targets/Amber'
     seen.blue = child; room, 'Targets/Blue'
     seen.status = child; room, 'HUD/Status'
@@ -153,18 +175,24 @@ private function plan-capture; plan mutable ref playtest-timeline, seen shared r
     plan.action; recaptured
     plan.physics; 2
 
-private function pulse; plan mutable ref playtest-timeline, seen shared ref observation
+private function pulse; plan mutable ref playtest-timeline, seen shared ref observation, slot int
     press = function;
         mouse-button; true
     sent = function bool;
-        return visible-3d; seen.flash
+        return visible-3d; seen.bolts[slot]
     release = function;
+        require; (visible-3d; seen.flash), 'Launching a bolt did not flash the pulse tool'
         mouse-button; false
     plan.action; press
-    plan.until; (physics-frame;), 4, sent, 'A captured click did not fire the pulse tool'
+    plan.until; (physics-frame;), 4, sent, "A captured click did not launch Bolt{slot}"
     plan.action; release
 
 private function plan-cover; plan mutable ref playtest-timeline, seen shared ref observation, captures string
+    approaching = function;
+        require; not (visible-3d; seen.marker), 'Cover reacted before the bolt arrived'
+        expect-target; seen.amber, false
+    reached-cover = function bool;
+        return not (visible-3d; seen.bolts[0])
     blocked = function;
         require; (visible-3d; seen.marker), 'A blocked pulse did not show its impact marker'
         hit = pose-3d; seen.impact
@@ -173,6 +201,7 @@ private function plan-cover; plan mutable ref playtest-timeline, seen shared ref
         require; (nearby; hit.origin.z, seen.front-z, 0.075) and hit.basis-z.z > 0.98, 'Impact did not lie on and face outward from the pillar front'
         expect-target; seen.amber, false
         expect-count; seen, '0 / 2 tagged'
+        expect-feedback; seen, 'Cover hit'
     forward = function;
         key; (key-w;), true
     stopped = function;
@@ -190,7 +219,9 @@ private function plan-cover; plan mutable ref playtest-timeline, seen shared ref
         return at.z > seen.stopped.z + 0.65
     stop-back = function;
         key; (key-s;), false
-    pulse; plan, seen
+    pulse; plan, seen, 0
+    plan.action; approaching
+    plan.until; (physics-frame;), 22, reached-cover, 'The bolt did not reach the pillar'
     plan.action; blocked
     plan.screenshot; captures, 'blocked'
     plan.action; forward
@@ -201,7 +232,30 @@ private function plan-cover; plan mutable ref playtest-timeline, seen shared ref
     plan.until; (physics-frame;), 20, back, 'S did not walk away from the pillar'
     plan.action; stop-back
 
+private function aim-at-diamond throws playtest-error; seen shared ref observation
+    camera = pose-3d; seen.camera
+    target = (pose-3d; seen.amber).origin
+    x = target.x - camera.origin.x
+    z = target.z - camera.origin.z
+    right = x * camera.basis-x.x + z * camera.basis-x.z
+    forward = 0.0 - x * camera.basis-z.x - z * camera.basis-z.z
+    pixels float64 = rust
+        right.atan2(forward) / 0.0025
+    mouse-motion; pixels, 0.0
+
+private function diamond-offset float64 throws playtest-error; seen shared ref observation
+    camera = pose-3d; seen.camera
+    target = (pose-3d; seen.amber).origin
+    return (target.x - camera.origin.x) * camera.basis-x.x + (target.z - camera.origin.z) * camera.basis-x.z
+
+private function expect-diamond-tagged throws playtest-error; seen shared ref observation
+    expect-target; seen.amber, true
+    expect-target; seen.blue, false
+    expect-count; seen, '1 / 2 tagged'
+    require; not (visible-3d; seen.impact), 'A clear pulse was treated as a cover impact'
+
 private function plan-tag; plan mutable ref playtest-timeline, seen shared ref observation, captures string
+    path = shared ref (instance flight-path;)
     strafe = function;
         key; (key-a;), true
     clear = function bool;
@@ -209,43 +263,49 @@ private function plan-tag; plan mutable ref playtest-timeline, seen shared ref o
         return at.x < seen.origin.x - 1.45
     aim = function;
         key; (key-a;), false
-        origin = (pose-3d; seen.camera).origin
-        target = (pose-3d; seen.amber).origin
-        x = target.x - origin.x
-        z = origin.z - target.z
-        seen.aim-pixels = rust
-            (x / z).atan() / 0.0025
-        mouse-motion; seen.aim-pixels, 0.0
+        aim-at-diamond; seen
     aimed = function;
-        camera = pose-3d; seen.camera
-        target = (pose-3d; seen.amber).origin
-        x = target.x - camera.origin.x
-        z = target.z - camera.origin.z
-        require; (nearby; x * camera.basis-x.x + z * camera.basis-x.z, 0.0, 0.02), 'The strafe and relative re-aim did not align the camera with the same target'
+        require; (nearby; (diamond-offset; seen), 0.0, 0.02), 'The strafe and relative re-aim did not align the camera with the same target'
         expect-target; seen.amber, false
-    tagged = function;
-        expect-target; seen.amber, true
-        expect-target; seen.blue, false
-        expect-count; seen, '1 / 2 tagged'
-        require; not (visible-3d; seen.impact), 'A clear target pulse was treated as a cover impact'
-    first-tag = function;
-        tagged;
-        expect-feedback; seen, 'Diamond tagged'
-    already-tagged = function;
-        tagged;
-        expect-feedback; seen, 'Diamond already tagged'
-    look-up = function;
-        mouse-motion; 0.0, -240.0
-    clear-sky = function;
+        remember-aim; path, seen.camera
+    divert = function;
+        distance = bolt-distance; seen.bolts[0], path
+        require; (nearby; distance, 0.0, 0.012), 'Bolt did not start at the firing camera origin'
+        expect-target; seen.amber, false
+        key; (key-a;), true
+        mouse-motion; -100.0, 0.0
+    flying = function;
+        key; (key-a;), false
         camera = pose-3d; seen.camera
-        require; camera.basis-z.y < -0.5, 'Miss probe did not aim into the open sky'
-    missed = function;
-        tagged;
-        expect-feedback; seen, 'No contact'
-    look-down = function;
-        mouse-motion; 0.0, 240.0
+        require; camera.origin.x < path.origin.x - 0.40, 'Player did not strafe after the pulse was launched'
+        require; (diamond-offset; seen) > 0.80, 'Crosshair did not turn away from the original target'
+        require; (visible-3d; seen.bolts[0]), 'Bolt vanished before the flight capture'
+        distance = bolt-distance; seen.bolts[0], path
+        require; (nearby; distance, 16.0 * 7.0 / 60.0, 0.025), 'Bolt did not advance along the original ray at 16 units per second'
+        expect-target; seen.amber, false
+        expect-count; seen, '0 / 2 tagged'
+    captured-flight = function;
+        require; (visible-3d; seen.bolts[0]), 'The flight screenshot missed the visible bolt'
+    reached-diamond = function bool;
+        if not (visible-3d; seen.bolts[0])
+            return true
+        expect-target; seen.amber, false
+        return false
+    first-tag = function;
+        require; (diamond-offset; seen) > 0.80, 'Original target tagged only when the crosshair returned to it'
+        expect-diamond-tagged; seen
+        expect-feedback; seen, 'Diamond tagged'
+    realign = function;
+        aim-at-diamond; seen
+    still-first-tag = function;
+        expect-diamond-tagged; seen
+        expect-feedback; seen, 'Diamond tagged'
+    repeat-arrived = function bool;
+        return not (visible-3d; seen.bolts[0])
+    already-tagged = function;
+        expect-diamond-tagged; seen
+        expect-feedback; seen, 'Diamond already tagged'
     step-right = function;
-        mouse-motion; -seen.aim-pixels, 0.0
         key; (key-d;), true
     right = function bool;
         at = (pose-3d; seen.player).origin
@@ -258,24 +318,81 @@ private function plan-tag; plan mutable ref playtest-timeline, seen shared ref o
     plan.physics; 2
     plan.action; aimed
     plan.screenshot; captures, 'exposed'
-    pulse; plan, seen
+    pulse; plan, seen, 0
+    plan.action; divert
+    plan.physics; 7
+    plan.action; flying
+    plan.screenshot; captures, 'flight'
+    plan.action; captured-flight
+    plan.until; (physics-frame;), 32, reached-diamond, 'The initial bolt did not reach the diamond'
     plan.action; first-tag
     plan.screenshot; captures, 'tagged'
-    plan.physics; 18
-    plan.action; look-up
+    plan.action; realign
     plan.physics; 2
-    plan.action; clear-sky
-    pulse; plan, seen
-    plan.action; missed
-    plan.physics; 18
-    plan.action; look-down
-    plan.physics; 2
-    # A new pulse on the same aligned target must not count it twice.
-    pulse; plan, seen
+    pulse; plan, seen, 0
+    plan.action; still-first-tag
+    plan.until; (physics-frame;), 36, repeat-arrived, 'The repeat bolt did not reach the diamond'
     plan.action; already-tagged
     plan.action; step-right
     plan.until; (physics-frame;), 20, right, 'D did not strafe back to the right'
     plan.action; stop-right
+
+private function plan-expiry-and-reset; plan mutable ref playtest-timeline, seen shared ref observation
+    path = shared ref (instance flight-path;)
+    look-up = function;
+        mouse-motion; 0.0, -560.0
+    clear-sky = function;
+        remember-aim; path, seen.camera
+        require; path.back.y < -0.98, 'Expiry probe did not aim above the cover into open sky'
+    overlapping = function;
+        require; (visible-3d; seen.bolts[0]), 'Launching a second bolt replaced the first'
+        lead = bolt-distance; seen.bolts[0], path
+        trail = bolt-distance; seen.bolts[1], path
+        require; lead > 1.80 and (nearby; trail, 0.0, 0.012), 'Concurrent bolts did not retain independent world positions'
+    near-limit = function bool;
+        require; (visible-3d; seen.bolts[0]) and (visible-3d; seen.bolts[1]), 'An open-sky bolt disappeared before reaching its range'
+        distance = bolt-distance; seen.bolts[0], path
+        return distance >= 31.5
+    still-traveling = function;
+        expect-diamond-tagged; seen
+        expect-feedback; seen, 'Diamond already tagged'
+    expired = function bool;
+        return not (visible-3d; seen.bolts[0])
+    first-expired = function;
+        expect-diamond-tagged; seen
+        expect-feedback; seen, 'No contact'
+        require; (visible-3d; seen.bolts[1]), 'Expiring the first bolt also removed the younger bolt'
+        distance = bolt-distance; seen.bolts[1], path
+        require; distance > 28.0 and distance < 31.0, 'The younger bolt did not continue traveling independently'
+    reused = function;
+        require; (visible-3d; seen.bolts[1]), 'Reusing an inactive slot removed the younger bolt'
+        distance = bolt-distance; seen.bolts[0], path
+        require; (nearby; distance, 0.0, 0.012), 'The recycled bolt did not relaunch from the camera'
+    reset = function;
+        expect-idle; seen, 'Reset left a bolt, pulse flash, or impact visible'
+        expect-feedback; seen, 'Room reset'
+        at = (pose-3d; seen.player).origin
+        expect-position; at, seen.origin.x, seen.origin.y, seen.origin.z, 'Reset did not restore the player spawn'
+        camera = pose-3d; seen.camera
+        require; camera.basis-z.z > 0.999, 'Reset did not restore the camera aim'
+    plan.action; look-up
+    plan.physics; 2
+    plan.action; clear-sky
+    pulse; plan, seen, 0
+    plan.physics; 8
+    pulse; plan, seen, 1
+    plan.action; overlapping
+    plan.until; (physics-frame;), 115, near-limit, 'The open-sky bolt did not approach its 32-unit range'
+    plan.action; still-traveling
+    plan.until; (physics-frame;), 4, expired, 'The open-sky bolt flew beyond its 32-unit range'
+    plan.action; first-expired
+    pulse; plan, seen, 0
+    plan.action; reused
+    plan.tap; (key-r;)
+    plan.action; reset
+    # Canceled shots must not reappear or publish a delayed No contact.
+    plan.physics; 122
+    plan.action; reset
 
 private function create-plan playtest-timeline; captures string
     timeline = instance playtest-timeline;
@@ -294,6 +411,7 @@ private function create-plan playtest-timeline; captures string
         plan-capture; timeline, seen
         plan-cover; timeline, seen, captures
         plan-tag; timeline, seen, captures
+        plan-expiry-and-reset; timeline, seen
     timeline.action; finish
     return move timeline
 

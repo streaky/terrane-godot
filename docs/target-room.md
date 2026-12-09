@@ -1,6 +1,6 @@
 # First-person Target Room
 
-![The diamond receiver turns blue after the player steps clear of the pillar.](../examples/target-room/screenshots/tagged.png)
+![A bolt continues toward the amber diamond after the player has strafed and turned the crosshair away.](../examples/target-room/screenshots/flight.png)
 
 From the `terrane-godot` package root:
 
@@ -9,13 +9,14 @@ project=$(examples/target-room/build.sh)
 godot --path "$project"
 ```
 
-
 The first click captures the pointer without firing. Press **R** while captured to reset the room.
 Use **WASD** to move, move the mouse to look, and **left-click** to send a pulse. **Escape** releases the pointer; click once to capture it again without firing. Tag the amber panels to turn them blue. Try tagging the panel behind the pillar from the starting position, then step sideways and aim again. The exposed edge of a panel and the cover in front of its center belong to different collision bodies.
 
 ## What counts as a hit?
 
-The [game](../examples/target-room/src/) queries a segment starting at the camera and pointing through the crosshair. It excludes the player body. The [world ray API](world-query.md) returns the nearest hit in the selected collision layers, including its position and surface normal. Cover participates in the same query as the panels; the game never asks which target is closest in screen space. A pulse into open space tags nothing. The camera-mounted pulse tool is visual feedback, not a second aiming origin.
+The [game](../examples/target-room/src/) launches a visible bolt along the crosshair. Try firing at an exposed receiver, then strafing and turning before the bolt arrives. The bolt keeps its launch direction in the room; only your next shot uses the new aim. Several bolts can be in flight together.
+
+Each physics tick, the bolt travels at 16 world units per second and checks only the segment it crosses that tick. The [world ray API](world-query.md) finds the nearest panel or piece of cover on that segment, excluding the player. The receiver changes color on contact, not on click. A bolt that travels 32 units without contact disappears; resetting the room clears any bolts still in flight.
 
 Mouse capture, relative movement, character collision and ray queries are reusable engine operations. The [scene generator](../examples/target-room/configure/) owns the room layout and targets. Which hits change color, how to aim and when to count a tag are all ordinary Terrane game rules.
 

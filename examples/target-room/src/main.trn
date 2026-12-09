@@ -1,5 +1,6 @@
 namespace target-room
 
+from /core/collections import list, range
 from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-pointer, scene-text-control, scene-vector-3d
 from /streaky/godot import bind-view-label, bind-view-spatial, cast-world-ray-3d, connect-pointer, connect-raw-key-3d
 from /streaky/godot import move-character-and-slide-3d, register-spatial-physics, register-spatial-ready, world-ray-hit-3d
@@ -28,6 +29,52 @@ private class room-target
         else
             this.caption.set-text; this.name + '  /  AMBER'
 
+private class bolt-flight
+    pose scene-pose-3d
+    remaining float64 = 32.0
+
+    function construct; pose scene-pose-3d
+        this.pose = move pose
+
+private class room-bolt
+    visual scene-node-3d
+    flight bolt-flight|none = none
+
+    function construct; visual scene-node-3d
+        this.visual = visual
+
+    mutable function launch throws scene-error; pose scene-pose-3d
+        this.visual.set-world-pose; pose
+        this.visual.set-visible; true
+        this.flight = instance bolt-flight; move pose
+
+    mutable function stop throws scene-error;
+        this.visual.set-visible; false
+        this.flight = none
+
+    mutable function advance world-ray-hit-3d|none throws scene-error; seconds float64, anchor scene-node-3d, player scene-node-3d
+        flight = this.flight
+        if flight != none
+            pose = flight.pose
+            distance = (16.0 * seconds).minimum; flight.remaining
+            origin = pose.position
+            back = pose.basis-z
+            end = instance scene-vector-3d; origin.x - distance * back.x, origin.y - distance * back.y, origin.z - distance * back.z
+            hit = cast-world-ray-3d; anchor, origin, end, 3, player
+            if hit != none
+                this.stop;
+                return hit
+            remaining = flight.remaining - distance
+            if remaining == 0.0
+                this.stop;
+            else
+                pose.position = end
+                this.visual.set-world-pose; pose
+                flight.pose = move pose
+                flight.remaining = remaining
+                this.flight = move flight
+        return none
+
 private class room-state
     root-id int64
     player scene-node-3d
@@ -35,6 +82,7 @@ private class room-state
     spawn scene-pose-3d
     camera-home scene-pose-3d
     flash scene-node-3d
+    bolts list of room-bolt = list;
     impact scene-node-3d
     amber room-target
     blue room-target
@@ -45,7 +93,7 @@ private class room-state
     left bool = false
     right bool = false
     primary-held bool = false
-    tag-requested bool = false
+    shots-requested int = 0
     reset-requested bool = false
     yaw float64 = 0.0
     pitch float64 = 0.0
@@ -68,10 +116,70 @@ private class room-state
         this.spawn = this.player.local-pose;
         this.camera-home = this.camera.local-pose;
         this.flash = bind-view-spatial; id, 'Player/Camera3D/PulseTool/Flash'
+        for index in (range; 0, 8)
+            visual = bind-view-spatial; id, 'Bolt' + index
+            this.bolts.append; (instance room-bolt; visual)
         this.impact = bind-view-spatial; id, 'Impact'
         this.amber = instance room-target; id, 'Amber', 'DIAMOND'
         this.blue = instance room-target; id, 'Blue', 'OCTAGON'
         this.status = bind-view-label; id, 'HUD/Status'
+
+    mutable function cancel-bolts throws scene-error;
+        for index in (range; 0, this.bolts.length)
+            if this.bolts[index].flight != none
+                this.bolts[index].stop;
+
+    mutable function launch-bolts throws scene-error;
+        remaining = this.shots-requested
+        this.shots-requested = 0
+        capacity = this.bolts.length
+        first = 0
+        while first < capacity and this.bolts[first].flight != none
+            first = first + 1
+        if first == capacity
+            return
+        # Capture the visible camera's aim after this tick's look and movement.
+        pose = this.camera.world-pose;
+        this.flash.set-visible; true
+        this.flash-left = 0.09
+        for index in (range; first, capacity)
+            if this.bolts[index].flight == none
+                this.bolts[index].launch; pose
+                remaining = remaining - 1
+                if remaining == 0
+                    return
+
+    mutable function advance-bolts throws scene-error; seconds float64
+        for index in (range; 0, this.bolts.length)
+            if this.bolts[index].flight != none
+                hit = this.bolts[index].advance; seconds, this.camera, this.player
+                if this.bolts[index].flight == none
+                    if hit != none
+                        this.resolve-hit; hit
+                    else
+                        this.feedback = 'No contact'
+                    this.status-dirty = true
+
+    mutable function resolve-hit throws scene-error; hit world-ray-hit-3d
+        if hit.collider-id == this.amber.collider-id
+            if not this.amber-tagged
+                this.amber.show; true
+                this.amber-tagged = true
+                this.feedback = 'Diamond tagged'
+            else
+                this.feedback = 'Diamond already tagged'
+        else if hit.collider-id == this.blue.collider-id
+            if not this.blue-tagged
+                this.blue.show; true
+                this.blue-tagged = true
+                this.feedback = 'Octagon tagged'
+            else
+                this.feedback = 'Octagon already tagged'
+        else
+            this.impact.set-world-pose; (impact-pose; hit.position, hit.normal)
+            this.impact.set-visible; true
+            this.impact-left = 0.24
+            this.feedback = 'Cover hit'
 
 private class room-run
     current (shared ref room-state)|none = none
@@ -87,7 +195,7 @@ private function clear-input; room shared ref room-state
     room.back = false
     room.left = false
     room.right = false
-    room.tag-requested = false
+    room.shots-requested = 0
     room.reset-requested = false
     room.yaw-delta = 0.0
     room.requested-pitch = room.pitch
@@ -132,7 +240,8 @@ private function on-primary bool; room shared ref room-state, pressed bool
         else if not room.primary-held
             room.primary-held = true
             if pointer.captured;
-                room.tag-requested = true
+                if room.shots-requested < room.bolts.length
+                    room.shots-requested = room.shots-requested + 1
             else
                 # Acquiring capture consumes this press without requesting a pulse.
                 pointer.capture;
@@ -170,9 +279,10 @@ private function bind-room throws scene-error; run shared ref room-run, root sce
 
 private function reset-room throws scene-error; room shared ref room-state
     room.reset-requested = false
-    room.tag-requested = false
+    room.shots-requested = 0
     room.yaw = 0.0
     room.pitch = 0.0
+    room.cancel-bolts;
     room.yaw-delta = 0.0
     room.requested-pitch = 0.0
     room.player.set-local-pose; room.spawn
@@ -217,53 +327,15 @@ private function update-status throws scene-error; room shared ref room-state, a
     room.captured-shown = active
     room.status-dirty = false
 
-private function pulse throws scene-error; room shared ref room-state
-    room.tag-requested = false
-    # The visible camera's current transform is the only aim source.
-    pose = room.camera.world-pose;
-    origin = pose.position
-    back = pose.basis-z
-    end = instance scene-vector-3d; origin.x - 32.0 * back.x, origin.y - 32.0 * back.y, origin.z - 32.0 * back.z
-    hit = cast-world-ray-3d; room.camera, origin, end, 3, room.player
-    room.flash.set-visible; true
-    room.flash-left = 0.09
-    if room.impact-left > 0.0
-        room.impact.set-visible; false
-        room.impact-left = 0.0
-    room.status-dirty = true
-    if hit != none
-        resolve-hit; room, hit
-    else
-        room.feedback = 'No contact'
-
-private function resolve-hit throws scene-error; room shared ref room-state, hit world-ray-hit-3d
-    if hit.collider-id == room.amber.collider-id
-        if not room.amber-tagged
-            room.amber.show; true
-            room.amber-tagged = true
-            room.feedback = 'Diamond tagged'
-        else
-            room.feedback = 'Diamond already tagged'
-    else if hit.collider-id == room.blue.collider-id
-        if not room.blue-tagged
-            room.blue.show; true
-            room.blue-tagged = true
-            room.feedback = 'Octagon tagged'
-        else
-            room.feedback = 'Octagon already tagged'
-    else
-        room.impact.set-world-pose; (impact-pose; hit.position, hit.normal)
-        room.impact.set-visible; true
-        room.impact-left = 0.24
-        room.feedback = 'Cover hit'
-
 private function tick throws scene-error; room shared ref room-state, seconds float64
     update-feedback; room, seconds
     active = captured; room
-    if active
-        if room.reset-requested
-            reset-room; room
-        else
+    if active and room.reset-requested
+        reset-room; room
+    else
+        # Only a reset cancels flight; movement, turning and loss of capture do not.
+        room.advance-bolts; seconds
+        if active
             if room.yaw-delta != 0.0 or room.pitch != room.requested-pitch
                 room.yaw = room.yaw + room.yaw-delta
                 room.yaw-delta = 0.0
@@ -274,8 +346,8 @@ private function tick throws scene-error; room shared ref room-state, seconds fl
             if strafe != 0.0 or advance != 0.0
                 velocity = walking-velocity; strafe, advance, room.yaw
                 move-character-and-slide-3d; room.player, velocity
-            if room.tag-requested
-                pulse; room
+            if room.shots-requested > 0
+                room.launch-bolts;
     update-status; room, active
 
 private function step-room; room shared ref room-state, root scene-node-3d, seconds float64

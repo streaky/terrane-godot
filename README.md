@@ -95,7 +95,7 @@ project=$(examples/target-room/build.sh)
 godot --path "$project"
 ```
 
-Use the mouse to look and **WASD** to move. Click to pulse a target from amber to blue. A pillar between you and a target catches the pulse: sidestep and aim again to tag the same target. **Escape** releases the mouse. See the [Target Room guide](docs/target-room.md) for controls and playtest instructions.
+Click to capture the mouse, use **WASD** to move, and click again to launch a pulse. Step clear of the pillar, aim at the amber panel, and fire. You can turn away while the bolt travels; the panel turns blue when the bolt arrives. **Escape** releases the mouse. See the [Target Room guide](docs/target-room.md) for controls and playtest instructions.
 
 ## Run the regression checks
 

@@ -32,6 +32,7 @@ function view-resources; writer ref godot-text-writer
     ring; writer, 'EmitterAperture', 'EmitterInsetPaint', 0.070, 0.090
     ring; writer, 'FlashRing', 'PulseLight', 0.11, 0.16
     ring; writer, 'ImpactRing', 'PulseLight', 0.058, 0.080
+    box; writer, 'BoltMesh', 'PulseLight', 0.085, 0.085, 0.55
 
 private function emitter-part; writer ref godot-text-writer, name string, id string, x float64, y float64, z float64
     mesh; writer, name, 'Player/Camera3D/PulseTool', id, x, y, z
@@ -78,3 +79,10 @@ function write-view; writer ref godot-text-writer
     mesh; writer, 'Marker', 'Impact', 'ImpactRing', 0.0, 0.0, 0.0
     writer.property; 'rotation', (vector3; 1.5707963267948966, 0.0, 0.0)
     writer.property; 'cast_shadow', (gd-int; 0)
+
+    slot = 0
+    while slot < 8
+        mesh; writer, "Bolt{slot}", '.', 'BoltMesh', 0.0, 0.0, 0.0
+        writer.property; 'cast_shadow', (gd-int; 0)
+        writer.property; 'visible', (gd-bool; false)
+        slot = slot + 1
