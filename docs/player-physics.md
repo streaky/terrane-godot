@@ -49,3 +49,19 @@ The [Signal Run game logic](../examples/round/runtime/src/game.trn) combines sol
 ## Native boundary
 
 `rust/playable_physics.rs` owns the GDExtension lifecycle and input/physics virtual hooks, including the per-instance held input and the callback reference. It releases both on tree exit and clears the named registry on extension shutdown. The pinned minimal bindings omit `InputMap`, `PhysicsBody2D`, `KinematicCollision2D`, and `Area2D`; calls to these classes use checked dynamic dispatch on the scene thread. Terrane constructs the motion vector using the projected `Vector2` constructor. The native bridge can go away when Terrane can declare engine virtual hooks and hold their instance state and the needed engine methods are projected without requiring full bindings.
+
+## Move a 3D character
+
+Author a `CharacterBody3D` with a collision shape and set its collision layers, mask, and `motion_mode` in the scene. In a [spatial physics callback](spatial.md#ready-and-physics-callbacks), pass the body handle and desired world-space velocity to `move-character-and-slide-3d`. The velocity is a `scene-vector-3d` in world units per second. Do not multiply it by the timestep; Godot applies it during the move.
+
+```terrane
+from /streaky/godot import move-character-and-slide-3d, scene-node-3d, scene-vector-3d, scene-error
+
+function advance scene-vector-3d throws scene-error; body scene-node-3d
+    velocity = instance scene-vector-3d; 3.0, 0.0, 1.0
+    return move-character-and-slide-3d; body, velocity
+```
+
+The returned `scene-vector-3d` is the body's actual world-space displacement for that call, including any slide along obstacles. Use it to drive effects such as walk animation from distance traveled, rather than from the requested velocity. The call sets the body's velocity and lets Godot resolve the motion; it does not change the scene's `motion_mode`.
+
+Call only on the active scene thread during a physics frame. A wrong-class, detached, stale, or queued-for-deletion handle, a call outside a physics frame, or a velocity with a component that is not finite in Godot's coordinate precision raises `scene-error` before changing the body's velocity or position.
