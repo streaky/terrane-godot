@@ -12,6 +12,30 @@ enum handoff-state
     interrupted
     delivered
 
+private function key-a int64;
+    return 65
+
+private function key-d int64;
+    return 68
+
+private function key-s int64;
+    return 83
+
+private function key-w int64;
+    return 87
+
+private function key-left int64;
+    return 4194319
+
+private function key-up int64;
+    return 4194320
+
+private function key-right int64;
+    return 4194321
+
+private function key-down int64;
+    return 4194322
+
 private function reaching bool; state handoff-state
     match state
         case handoff-state::reaching
@@ -86,24 +110,31 @@ private class courier-game
         this.receiver-position = receiver.world-position;
         mark = require-node; root, 'HandoffMark'
         this.mark = mark.world-position;
+        # Identity in grip space: the lantern attachment matches the wrist grip.
         this.grip-pose = upright-pose; 0.0, -1.0, (zero-vector;)
 
 private function place-lantern throws scene-error; game shared ref courier-game, grip scene-node-3d
     game.lantern.reparent; grip, scene-reparent-mode::keep-world
     game.lantern.set-local-pose; game.grip-pose
 
+private function clear-held-keys; game shared ref courier-game
+    if game.held.length != 0
+        game.held = unordered-set;
+
 private function on-key bool; game shared ref courier-game, key int64, pressed bool, echo bool
     if game.failed
         return false
-    if key == 32
+    key-space int64 = 32
+    key-r int64 = 82
+    if key == key-space
         if pressed and not echo
             game.reach-requested = true
         return true
-    if key == 82
+    if key == key-r
         if pressed and not echo
             game.reset-requested = true
         return true
-    if key == 65 or key == 68 or key == 83 or key == 87 or (key >= 4194319 and key <= 4194322)
+    if key == (key-a;) or key == (key-d;) or key == (key-s;) or key == (key-w;) or (key >= (key-left;) and key <= (key-down;))
         if not echo
             if pressed
                 game.held.add; key
@@ -115,13 +146,13 @@ private function on-key bool; game shared ref courier-game, key int64, pressed b
 private function directed-velocity scene-vector-3d|none; game shared ref courier-game
     x float64 = 0.0
     z float64 = 0.0
-    if (game.held.contains; 65) or (game.held.contains; 4194319)
+    if (game.held.contains; (key-a;)) or (game.held.contains; (key-left;))
         x = x - 1.0
-    if (game.held.contains; 68) or (game.held.contains; 4194321)
+    if (game.held.contains; (key-d;)) or (game.held.contains; (key-right;))
         x = x + 1.0
-    if (game.held.contains; 87) or (game.held.contains; 4194320)
+    if (game.held.contains; (key-w;)) or (game.held.contains; (key-up;))
         z = z - 1.0
-    if (game.held.contains; 83) or (game.held.contains; 4194322)
+    if (game.held.contains; (key-s;)) or (game.held.contains; (key-down;))
         z = z + 1.0
     if x == 0.0 and z == 0.0
         return none
@@ -149,8 +180,12 @@ private function plant-velocity scene-vector-3d|none; game shared ref courier-ga
 private function grips-aligned bool throws scene-error; game shared ref courier-game
     giving = game.giver-grip.world-position;
     receiving = game.receiver-grip.world-position;
-    horizontal = (giving.x - receiving.x).hypotenuse; (giving.z - receiving.z)
-    return (horizontal.hypotenuse; (giving.y - receiving.y)) <= 0.13
+    x = giving.x - receiving.x
+    y = giving.y - receiving.y
+    z = giving.z - receiving.z
+    # Keep this limit in sync with the courier playtest's transfer check.
+    max-distance = 0.13
+    return x * x + y * y + z * z <= max-distance * max-distance
 
 private function interrupt-reach throws scene-error; game shared ref courier-game
     cancel-animation-one-shot; game.giver, 'AnimationTree', 'Reach'
@@ -212,17 +247,18 @@ private function show-hud throws scene-error; game shared ref courier-game, dist
         game.hud-blocked = blocked
 
 private function reset throws scene-error; game shared ref courier-game
-    has-delivered = delivered; game.state
-    if (reaching; game.state) or has-delivered
-        cancel-animation-one-shot; game.giver, 'AnimationTree', 'Reach'
-    if has-delivered
+    cancel-animation-one-shot; game.giver, 'AnimationTree', 'Reach'
+    cancel-animation-one-shot; game.receiver, 'AnimationTree', 'Reach'
+    if delivered; game.state
         place-lantern; game, game.giver-grip
     game.giver.set-world-pose; game.giver-home
     game.facing-x = 1.0
     game.facing-z = 0.0
+    clear-held-keys; game
     game.reach-requested = false
-    game.held = unordered-set;
     game.reset-requested = false
+    game.reach-time = 0.0
+    game.receiver-time-left = 0.0
     game.state = handoff-state::carrying
 
 private function tick-game throws scene-error; game shared ref courier-game, seconds float64
@@ -297,7 +333,9 @@ private class active-games
         place-lantern; game, game.giver-grip
         handler = function bool; key int64, pressed bool, echo bool
             return on-key; game, key, pressed, echo
-        if not (connect-raw-key; game.hud, handler)
+        interrupted = function;
+            clear-held-keys; game
+        if not (connect-raw-key; game.hud, handler, interrupted)
             throw instance scene-error; 'could not connect courier keyboard controls'
         this.by-root.set; (root.identity;), (instance game-entry; root, game)
 
@@ -315,6 +353,8 @@ private class active-games
 
 function main;
     games = shared ref (instance active-games;)
+    # Raw keys need a Node2D owner; the HUD's ready behavior must be registered
+    # even though the spatial root wires its controls.
     hud-ready = function; hud scene-node-2d
         return
     ready = function; root scene-node-3d

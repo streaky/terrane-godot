@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use godot::classes::notify::NodeNotification;
 use godot::classes::node::ProcessMode;
 use godot::classes::{CanvasItem, INode, INode2D, InputEvent, Node, Node2D};
 use godot::global::Error;
@@ -75,7 +76,12 @@ impl INode2D for TerraneUiNode2D {
     }
 }
 
-pub(crate) fn connect_key(owner: i64, unhandled: bool, callback: KeyHook) -> bool {
+pub(crate) fn connect_key(
+    owner: i64,
+    unhandled: bool,
+    callback: KeyHook,
+    on_interrupted: Option<VoidHook>,
+) -> bool {
     let Ok(mut parent) = resolve(owner) else {
         return false;
     };
@@ -84,6 +90,7 @@ pub(crate) fn connect_key(owner: i64, unhandled: bool, callback: KeyHook) -> boo
         owner,
         unhandled,
         callback,
+        on_interrupted,
     });
     // The listener inherits the owner's process mode and is freed with it.
     parent.add_child(&listener);
@@ -101,6 +108,7 @@ struct TerraneKeyboardListener {
     owner: i64,
     unhandled: bool,
     callback: KeyHook,
+    on_interrupted: Option<VoidHook>,
 }
 
 #[godot_api]
@@ -117,6 +125,23 @@ impl INode for TerraneKeyboardListener {
 
     fn unhandled_input(&mut self, event: Gd<InputEvent>) {
         self.deliver(event);
+    }
+
+    fn on_notification(&mut self, what: NodeNotification) {
+        use NodeNotification as Notice;
+        if matches!(
+            what,
+            Notice::PAUSED
+                | Notice::DISABLED
+                | Notice::WM_WINDOW_FOCUS_OUT
+                | Notice::APPLICATION_FOCUS_OUT
+        ) && let Some(callback) = &self.on_interrupted
+            && require_scene_thread().is_ok()
+        {
+            let callback = Arc::clone(callback);
+            let _guard = self.base_mut();
+            callback();
+        }
     }
 }
 

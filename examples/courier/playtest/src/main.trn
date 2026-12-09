@@ -25,6 +25,7 @@ private class observation
     blocked-animated bool = false
     reach-start playtest-vector-3d = instance playtest-vector-3d;
     reach-body playtest-vector-3d = instance playtest-vector-3d;
+    input-position playtest-vector-3d = instance playtest-vector-3d;
 
 private function require throws playtest-error; condition bool, detail string
     if not condition
@@ -102,6 +103,52 @@ private function receiver-excursion float64 throws playtest-error; seen shared r
 
 private function expect-receiver-idle throws playtest-error; seen shared ref observation
     require; (receiver-excursion; seen) < seen.receiver-excursion + 0.0025, 'The receiver left its idle pose without a handoff gesture'
+
+private function application-focus-out; scene int64
+    # Deliver the normal Godot notification without requiring a window manager.
+    rust
+        use ::godot::{classes::Node, obj::{Gd, InstanceId}};
+        const APPLICATION_FOCUS_OUT: i32 = 2017; // Node.NOTIFICATION_APPLICATION_FOCUS_OUT
+        let mut root = Gd::<Node>::try_from_instance_id(InstanceId::from_i64(scene)).unwrap();
+        root.propagate_notification(APPLICATION_FOCUS_OUT);
+
+private function set-tree-paused; scene int64, paused bool
+    rust
+        use ::godot::{classes::Node, obj::{Gd, InstanceId}};
+        let root = Gd::<Node>::try_from_instance_id(InstanceId::from_i64(scene)).unwrap();
+        root.get_tree().set_pause(paused);
+
+private function plan-input-interruption; plan mutable ref playtest-timeline, seen shared ref observation, pause-tree bool
+    reason = ' after focus loss'
+    if pause-tree
+        reason = ' after unpausing'
+    press = function;
+        seen.input-position = (pose-3d; seen.giver).origin
+        key; (key-left;), true
+    suspend = function;
+        body = (pose-3d; seen.giver).origin
+        require; body.x < seen.input-position.x - 0.1, 'The held key did not start movement before interruption'
+        seen.input-position = move body
+        if pause-tree
+            set-tree-paused; seen.scene, true
+        else
+            application-focus-out; seen.scene
+    resume = function;
+        if pause-tree
+            set-tree-paused; seen.scene, false
+    stopped = function;
+        body = (pose-3d; seen.giver).origin
+        displacement = drift-from; body, seen.input-position.x, seen.input-position.y, seen.input-position.z
+        require; displacement < 0.000001, 'The giver kept moving without a new key press' + reason
+        # Withhold the release until after observing movement, as it can be lost.
+        key; (key-left;), false
+    plan.action; press
+    plan.physics; 6
+    plan.action; suspend
+    plan.physics; 4
+    plan.action; resume
+    plan.physics; 8
+    plan.action; stopped
 
 private function plan-block; plan mutable ref playtest-timeline, seen shared ref observation, captures string
     sample = function bool;
@@ -236,6 +283,49 @@ private function plan-interrupt; plan mutable ref playtest-timeline, seen shared
     move-to; plan, seen, (key-right;), 0.82, 'The giver could not walk back to retry the handoff'
     plan.physics; 26
 
+private function expect-reset throws playtest-error; seen shared ref observation
+    home = (pose-3d; seen.giver).origin
+    require; (current-scene;) == seen.scene, 'Replay unexpectedly replaced the game scene'
+    travel = drift-from; home, seen.home.x, seen.home.y, seen.home.z
+    require; travel < 0.0001, 'Reset did not return the giver to its original position'
+    expect-hold; seen, seen.giver-grip, 'the giver grip after reset'
+
+private function expect-giver-idle throws playtest-error; seen shared ref observation
+    hand = grip-offset; seen
+    movement = drift-from; hand, seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
+    require; movement < seen.idle-excursion + 0.0025, 'The giver reach did not fade back to idle'
+
+private function reposition-for-retry; giver int64, x float64, y float64, z float64
+    # Bypass the walk from spawn so the retry probes the still-unexpired lockout.
+    rust
+        use ::godot::{builtin::Vector3, classes::Node3D, obj::{Gd, InstanceId}};
+        let mut body = Gd::<Node3D>::try_from_instance_id(InstanceId::from_i64(giver)).unwrap();
+        body.set_global_position(Vector3::new(x as f32, y as f32, z as f32));
+
+private function plan-reset-reach; plan mutable ref playtest-timeline, seen shared ref observation, after-interrupt bool
+    expect-reaching = function;
+        expect-hold; seen, seen.giver-grip, 'the giver grip just before reset'
+        require; (receiver-excursion; seen) > seen.receiver-excursion + 0.0225, 'Reset must start while the receiver is still reaching'
+        if after-interrupt
+            expect-giver-idle; seen
+    check-reset = function;
+        expect-reset; seen
+        expect-giver-idle; seen
+        expect-receiver-idle; seen
+        position = seen.reach-body
+        reposition-for-retry; seen.giver, position.x, position.y, position.z
+    if after-interrupt
+        plan.tap; (key-left;)
+        # Let the giver fade out, while the receiver continues its reach.
+        plan.physics; 13
+    plan.action; expect-reaching
+    plan.tap; (key-r;)
+    # Both graphs have a 0.19 s fade-out, shorter than the retry lockout.
+    plan.physics; 14
+    plan.action; check-reset
+    # The hanging cage updates its world transform after the grip moves.
+    plan.physics; 1
+
 private function plan-transfer; plan mutable ref playtest-timeline, seen shared ref observation, captures string
     transferred = function bool;
         if not (held-by; seen, seen.receiver-grip)
@@ -245,7 +335,9 @@ private function plan-transfer; plan mutable ref playtest-timeline, seen shared 
         require; (receiver-excursion; seen) > seen.receiver-excursion + 0.0225, 'The lantern arrived while the receiver was not reaching'
         giver = (pose-3d; seen.giver-grip).origin
         receiver = (pose-3d; seen.receiver-grip).origin
-        require; (drift; giver, receiver) < 0.015625, 'The handoff snapped the lantern between grips more than 12.5 cm apart'
+        # Match the game's inclusive gap limit at the moment of transfer.
+        max-distance = 0.13
+        require; (drift; giver, receiver) <= max-distance * max-distance, 'The handoff snapped the lantern between grips more than 13 cm apart'
         return true
     stays-held = function bool;
         expect-hold; seen, seen.receiver-grip, 'the receiver grip after the handoff'
@@ -265,20 +357,24 @@ private function plan-courier playtest-timeline; captures string
     start-test = function;
         start; seen
     reset = function;
-        home = (pose-3d; seen.giver).origin
-        require; (current-scene;) == seen.scene, 'Replay unexpectedly replaced the game scene'
-        travel = drift-from; home, seen.home.x, seen.home.y, seen.home.z
-        require; travel < 0.0001, 'Reset did not return the giver to its original position'
-        expect-hold; seen, seen.giver-grip, 'the giver grip after reset'
+        expect-reset; seen
     finish = function;
         print; 'Courier playtest passed.'
         quit; 0
     plan.scene; 'res://courier.tscn'
     plan.physics; 12
     plan.action; start-test
+    plan-input-interruption; plan, seen, false
+    plan-input-interruption; plan, seen, true
+    plan.tap; (key-r;)
+    plan.action; reset
     plan-block; plan, seen, captures
     approach; plan, seen
     plan-interrupt; plan, seen, captures
+    begin-reach; plan, seen
+    plan-reset-reach; plan, seen, false
+    begin-reach; plan, seen
+    plan-reset-reach; plan, seen, true
     plan-transfer; plan, seen, captures
     plan.tap; (key-r;)
     plan.physics; 26
