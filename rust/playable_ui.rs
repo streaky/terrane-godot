@@ -240,19 +240,20 @@ pub(crate) fn capture_pointer(id: i64) -> bool {
         return false;
     }
     POINTER_CAPTURE.with(|slot| {
-        if let Some(capture) = slot.get() {
-            return capture.listener == id && mouse_is_captured();
-        }
         let mut input = Input::singleton();
-        let previous = input.get_mouse_mode();
-        if previous == MouseMode::CAPTURED {
-            return false; // Do not take ownership from a non-Terrane caller.
-        }
+        let mode = input.get_mouse_mode();
+        let capture = match slot.get() {
+            Some(capture) if capture.listener != id => return false,
+            Some(_) if mode == MouseMode::CAPTURED => return true,
+            Some(capture) => capture, // Re-enter capture without losing the original mode.
+            None if mode == MouseMode::CAPTURED => return false, // A non-Terrane owner.
+            None => PointerCapture { listener: id, previous: mode },
+        };
         input.set_mouse_mode(MouseMode::CAPTURED);
         if input.get_mouse_mode() != MouseMode::CAPTURED {
             return false;
         }
-        slot.set(Some(PointerCapture { listener: id, previous }));
+        slot.set(Some(capture));
         true
     })
 }
