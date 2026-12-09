@@ -21,8 +21,11 @@ def files_in(directory):
 
 
 def test_staging(work):
-    checkout = work / 'suspension checkout'
-    checkout.mkdir()
+    checkout = work / 'examples/suspension checkout'
+    checkout.mkdir(parents=True)
+    shared = work / 'tools'
+    shared.mkdir()
+    shutil.copy2(BUILD.parents[2] / 'tools/stage-single-scene.sh', shared)
     shutil.copy2(BUILD, checkout / 'build.sh')
     parent = checkout / '.trn'
     stage = parent / 'game'

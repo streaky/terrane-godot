@@ -20,6 +20,14 @@ A [named scene view](scene-authoring.md#named-scene-views) exposes `scene-button
 
 `scene-button.focus` throws `scene-error` if the button does not take focus. A detached, hidden, or non-focusable button is not eligible. Reparenting a live button does not require rebinding it: after attaching it to a visible, focusable location, use the same handle. `scene-button.set-visible` changes visibility without changing identity.
 
+## Read and write bound control text
+
+Use `bind-view-line-edit; root-id, path` to read a `LineEdit` from a 2D or 3D scene. Pass the scene root's `.identity;` and the relative descendant path. `scene-text-control.text` returns the current contents, including an empty string; it does not submit the field or change its focus. Validate and apply the value in the game. Use `bind-view-label` for a `Label`; `scene-text-control.set-text` updates either bound control, and `scene-button.set-text` changes the caption of a bound `Button`.
+
+On a bound `LineEdit`, `set-placeholder` changes the hint shown when the field is empty. It does not change the editable text. Calling it on a `Label` throws `scene-error`.
+
+Bindings throw `scene-error` for missing paths or nodes of the wrong class. Bound controls are non-owning: they follow the original node through reparenting, not a replacement at the old path. Calls throw `scene-error` off the active scene thread, after the target or an ancestor is queued for deletion, or when the engine rejects the call. Text setters reject embedded NUL characters.
+
 ## Pause, timers, and scene changes
 
 - `set-paused; owner, paused` sets the owner's `SceneTree` pause state. Author process modes on the nodes that should keep processing when paused or stop independently of their parent. Signals themselves are not disabled by pausing.
@@ -31,4 +39,4 @@ The path-based operations return `false` if the owner or target is unavailable, 
 
 ## Native boundary
 
-`rust/playable_ui.rs` registers the lifecycle and input virtuals, resolves checked instance IDs and descendants, and marks the current input in its viewport. The minimal Godot bindings do not include `InputEventKey`, `Control`, `BaseButton`, or `Timer`; the bridge checks the engine class before calling class-specific methods or connecting built-in signals. Geometry-independent visibility and tree pause use projected calls on checked engine bases. Scene change uses native path conversion and the `Error` result. The shared receiver-linked callable in `rust/scene_signals.rs` handles reentrant delivery and engine-owned cleanup for both button and timer connections. No game policy or action names are registered by either bridge.
+`rust/playable_ui.rs` registers the lifecycle and input virtuals, resolves checked instance IDs and descendants, and marks the current input in its viewport. The minimal Godot bindings do not include `InputEventKey`, `Control`, `BaseButton`, `LineEdit`, `Label`, or `Timer`; the bridge checks the engine class before calling class-specific methods or connecting built-in signals. Geometry-independent visibility and tree pause use projected calls on checked engine bases. Scene change uses native path conversion and the `Error` result. The shared receiver-linked callable in `rust/scene_signals.rs` handles reentrant delivery and engine-owned cleanup for both button and timer connections. No game policy or action names are registered by either bridge.

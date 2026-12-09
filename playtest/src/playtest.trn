@@ -84,6 +84,15 @@ public function key; code int64, pressed bool
     rust
         crate::playtest_bridge::key(code, pressed);
 
+public function type-text; characters string
+    # Type text into the focused control through ordinary Unicode key events.
+    rust
+        crate::playtest_bridge::type_text(&characters);
+
+public function key-tab int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::TAB)
+
 public function key-left int64;
     return rust
         crate::playtest_bridge::key_code(::godot::global::Key::LEFT)

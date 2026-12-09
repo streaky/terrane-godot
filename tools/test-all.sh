@@ -19,6 +19,8 @@ run terrane test authoring
 run bash tests/scene-views/test.sh
 run terrane test examples/round/rules
 run terrane test examples/suspension/model
+run terrane test examples/observatory/model
+run bash tests/rendering/test.sh
 run bash tests/rigid-physics/test.sh
 run python3 tests/game-authoring/suspension-staging.py
 run python3 tests/motion/tests/generation.py
@@ -58,4 +60,6 @@ expect 'both handoffs' godot --headless --fixed-fps 60 --path "$station" --scrip
 expect 'without false arrival' godot --headless --fixed-fps 60 --path "$station" --script res://tests/navigation.gd
 rig=$(run examples/suspension/build.sh)
 run examples/suspension/playtest/test.sh "$rig"
+observatory=$(run examples/observatory/build.sh)
+run examples/observatory/playtest/test.sh "$observatory"
 printf '\nHeadless checks passed. Skipped (display required): playthrough captures and movies, shader pixel comparisons, station camera pixels, and the visible editor capture.\n'

@@ -1,0 +1,231 @@
+namespace observatory-playtest
+
+from /core/errors import throwable
+from /streaky/godot-playtest import
+    current-scene, fail, focus-owner, has-feature, key, key-space, key-tab, node,
+    on-frame, physics-frame, playtest-error, playtest-timeline, playtest-vector-3d, pose-3d,
+    quit, text, type-text, user-args
+
+private class observation
+    controls int64 = 0
+    sun int64 = 0
+    moon int64 = 0
+    ticks int64 = 0
+    before-cycle playtest-vector-3d = instance playtest-vector-3d;
+
+private function require throws playtest-error; condition bool, detail string
+    if not condition
+        throw instance playtest-error; detail
+
+private function press-key; code int64
+    key; code, true
+    key; code, false
+
+private function control int64 throws playtest-error; seen shared ref observation, name string
+    id = node; seen.controls, name
+    require; id != 0, 'Missing console control: ' + name
+    return id
+
+private function tab-to int64 throws playtest-error; seen shared ref observation, name string
+    target = control; seen, name
+    tabs = 0
+    while (focus-owner;) != target and tabs < 8
+        press-key; (key-tab;)
+        tabs = tabs + 1
+    require; (focus-owner;) == target, 'Tab did not reach ' + name
+    return target
+
+private function enter-value throws playtest-error; seen shared ref observation, name string, value string
+    target = tab-to; seen, name
+    type-text; value
+    actual = text; target
+    require; actual == value, "Typing {value} into {name} produced {actual}"
+
+private function activate throws playtest-error; seen shared ref observation, name string
+    tab-to; seen, name
+    press-key; (key-space;)
+
+private function readout string throws playtest-error; seen shared ref observation
+    return text; (control; seen, 'Status')
+
+private function expect-readout throws playtest-error; seen shared ref observation, expected string
+    actual = readout; seen
+    require; (actual.contains; expected), "Expected clock to show {expected}; saw {actual}"
+
+private function aim playtest-vector-3d throws playtest-error; seen shared ref observation
+    # DirectionalLight3D emits along -Z, so its +Z basis points toward the sun.
+    sun = (pose-3d; seen.sun).basis-z
+    moon = (pose-3d; seen.moon).basis-z
+    alignment = sun.x * moon.x + sun.y * moon.y + sun.z * moon.z
+    require; alignment < -0.99999, 'The Moon did not stay opposite the Sun'
+    return sun
+
+private function direction-drift float64; before playtest-vector-3d, after playtest-vector-3d
+    x = after.x - before.x
+    y = after.y - before.y
+    z = after.z - before.z
+    return x * x + y * y + z * z
+
+private function check-longitude-change throws playtest-error; seen shared ref observation
+    before = aim; seen
+    paused = readout; seen
+    enter-value; seen, 'Longitude', '90'
+    activate; seen, 'Apply'
+    require; (readout; seen) == paused, 'Longitude-only Apply changed the paused clock readout'
+    require; (direction-drift; before, (aim; seen)) > 1.0, 'Changing longitude did not turn the Sun'
+    enter-value; seen, 'Longitude', '0'
+    activate; seen, 'Apply'
+    require; (direction-drift; before, (aim; seen)) < 0.000000000001, 'Longitude-only Apply changed the paused instant within the displayed minute'
+
+private function set-clock throws playtest-error; seen shared ref observation, hour string, minute string
+    enter-value; seen, 'Hour', hour
+    enter-value; seen, 'Minute', minute
+    activate; seen, 'Apply'
+
+private function plan-cycle; plan mutable ref playtest-timeline, seen shared ref observation
+    resume = function;
+        seen.before-cycle = aim; seen
+        activate; seen, 'Pause'
+        expect-readout; seen, 'RUNNING'
+    watch = function bool;
+        seen.ticks = seen.ticks + 1
+        if seen.ticks == 1800
+            direction = aim; seen
+            require; direction.y < -0.30, 'The Sun did not travel below the horizon after half of a 60-second day'
+        return seen.ticks == 3600
+    rollover = function;
+        activate; seen, 'Pause'
+        expect-readout; seen, 'YEAR 28  ·  DAY 1  ·  00:'
+        status = readout; seen
+        require; (status.contains; '00:29') or (status.contains; '00:30') or (status.contains; '00:31'), 'The clock did not return to the same minute after 3600 fixed frames: ' + status
+        after = aim; seen
+        require; (direction-drift; seen.before-cycle, after) < 0.0004, 'The Sun did not return to approximately the same direction after one mean solar day'
+    plan.action; resume
+    plan.until; (physics-frame;), 3600, watch, 'Did not complete the 3600-frame solar day'
+    plan.action; rollover
+
+private function plan-observatory playtest-timeline; capture-dir string
+    plan = instance playtest-timeline;
+    seen = shared ref (instance observation;)
+    start = function;
+        scene = current-scene;
+        seen.controls = node; scene, 'HUD/Panel/Margin/Rows'
+        seen.sun = node; scene, 'Sun'
+        seen.moon = node; scene, 'Sun/Moon'
+        require; seen.moon != 0, 'The staged Observatory lacks its Moon'
+        require; seen.controls != 0 and seen.sun != 0, 'The staged Observatory lacks its console or sun'
+        expect-readout; seen, 'RUNNING'
+        expect-readout; seen, '09:'
+        enter-value; seen, 'Hour', '08'
+        activate; seen, 'Apply'
+        expect-readout; seen, '08:'
+        set-clock; seen, '10', '00'
+    running-apply = function;
+        expect-readout; seen, '10:'
+        require; not ((readout; seen).contains; '10:00'), 'Live minute did not advance before editing'
+        set-clock; seen, '11', '00'
+        expect-readout; seen, '11:00  /  RUNNING'
+        enter-value; seen, 'Hour', '19'
+    pause-and-check = function;
+        activate; seen, 'Pause'
+        require; (text; (control; seen, 'Pause')) == 'Resume', 'Pause did not offer Resume'
+        require; (text; (control; seen, 'Hour')) == '19', 'Running or pausing the clock erased the hour draft'
+        require; (text; (control; seen, 'Minute')) == '', 'Pausing created a minute draft'
+        enter-value; seen, 'Hour', '11'
+        check-longitude-change; seen
+        activate; seen, 'Pause'
+    set-noon = function;
+        activate; seen, 'Pause'
+        # One physics tick advances 0.4 solar minutes: at least one of the
+        # two longitude round trips must observe a fractional minute.
+        check-longitude-change; seen
+        enter-value; seen, 'Latitude', '35'
+        set-clock; seen, '12', '00'
+    noon = function;
+        expect-readout; seen, 'YEAR 1  ·  DAY 1  ·  12:00  /  PAUSED'
+        direction = aim; seen
+        require; direction.y > 0.79 and direction.y < 0.85 and direction.z > 0.55, 'The midday sun did not stand high to the south'
+    set-evening = function;
+        noon;
+        set-clock; seen, '17', '00'
+    evening = function;
+        expect-readout; seen, 'YEAR 1  ·  DAY 1  ·  17:00  /  PAUSED'
+        direction = aim; seen
+        require; direction.y > 0.17 and direction.y < 0.26 and direction.x < -0.92, 'The evening Sun did not drop low in the west'
+    set-midnight = function;
+        set-clock; seen, '00', '00'
+    midnight = function;
+        expect-readout; seen, 'YEAR 1  ·  DAY 1  ·  00:00  /  PAUSED'
+        direction = aim; seen
+        require; direction.y < -0.79 and direction.z < -0.55, 'The midnight Sun did not travel below the north horizon'
+    polar-moon = function;
+        enter-value; seen, 'Latitude', '-75'
+        activate; seen, 'Apply'
+        direction = aim; seen
+        require; direction.y < -0.25 and direction.y > -0.27 and direction.z > 0.96, 'Expected the Moon low over the northern ridge'
+    restore-site = function;
+        enter-value; seen, 'Latitude', '35'
+        activate; seen, 'Apply'
+    set-arbitrary = function;
+        enter-value; seen, 'Year', '27'
+        enter-value; seen, 'Day', '361'
+        enter-value; seen, 'Minute', '30'
+        enter-value; seen, 'Latitude', '-35.5'
+        enter-value; seen, 'Longitude', '-127.25'
+        activate; seen, 'Apply'
+        expect-readout; seen, 'Day must be 1–360'
+        midnight;
+        enter-value; seen, 'Day', '360'
+        activate; seen, 'Apply'
+        expect-readout; seen, 'YEAR 27  ·  DAY 360  ·  00:30  /  PAUSED'
+        direction = aim; seen
+        require; direction.y > 0.36 and direction.y < 0.45 and direction.x < -0.82 and direction.z < -0.24, 'The signed fractional coordinates did not move the Sun to the expected western position'
+    finish = function;
+        print; 'Observatory playtest passed.'
+        quit; 0
+
+    plan.scene; 'res://observatory.tscn'
+    plan.physics; 173
+    plan.action; start
+    plan.physics; 73
+    plan.action; running-apply
+    plan.physics; 73
+    plan.action; pause-and-check
+    plan.physics; 1
+    plan.action; set-noon
+    plan.physics; 4
+    plan.action; noon
+    plan.screenshot; capture-dir, 'noon'
+    plan.physics; 60
+    plan.action; set-evening
+    plan.physics; 4
+    plan.action; evening
+    plan.screenshot; capture-dir, 'evening'
+    plan.action; set-midnight
+    plan.physics; 4
+    plan.action; midnight
+    plan.screenshot; capture-dir, 'midnight'
+    plan.action; polar-moon
+    plan.physics; 4
+    plan.screenshot; capture-dir, 'polar-moon'
+    plan.action; restore-site
+    plan.action; set-arbitrary
+    if capture-dir == '' and not (has-feature; 'movie')
+        plan-cycle; plan, seen
+    plan.action; finish
+    return move plan
+
+private function run; timeline shared ref playtest-timeline
+    tick = function; frame int64
+        try
+            timeline.advance; frame
+        catch throwable as error
+            fail; (error.render;)
+    on-frame; tick
+
+function main;
+    args = user-args;
+    if args.length != 2
+        fail; 'Observatory playtest requires a descriptor and an output directory (empty for headless)'
+        return
+    run; (shared ref (plan-observatory; args[1]))

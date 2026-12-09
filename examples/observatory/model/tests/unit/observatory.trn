@@ -1,0 +1,137 @@
+namespace example/observatory-model
+
+from /core/testing import assert-equal-bool, assert-equal-int, assert-near, test-failure
+from /example/observatory-model import observatory-clock, observer-site, advance, make-clock, make-site, solar-direction
+
+private function date observatory-clock; year int64, day int64, fraction float64
+    value = make-clock; year, day, fraction
+    if value != none
+        return value
+    throw instance test-failure; 'Valid clock was rejected'
+
+private function location observer-site; latitude float64, longitude float64
+    value = make-site; latitude, longitude
+    if value != none
+        return value
+    throw instance test-failure; 'Valid site was rejected'
+
+function test-equatorial-observers-half-a-world-apart-see-noon-and-midnight;
+    time = date; 1, 1, 0.0
+    origin = location; 0.0, 0.0
+    antipode = location; 0.0, 180.0
+    prime = solar-direction; time, origin
+    opposite = solar-direction; time, antipode
+    assert-near; prime.up, -1.0, 0.000000000001
+    assert-near; opposite.up, 1.0, 0.000000000001
+
+    east-site = location; 0.0, 90.0
+    west-site = location; 0.0, -90.0
+    morning = solar-direction; time, east-site
+    afternoon = solar-direction; time, west-site
+    assert-near; morning.east, 1.0, 0.000000000001
+    assert-near; afternoon.east, -1.0, 0.000000000001
+
+    solstice = date; 1, 91, 0.0
+    solstice-noon = solar-direction; solstice, antipode
+    assert-near; solstice-noon.up, 0.9174771405, 0.000000001
+    assert-near; solstice-noon.north, 0.3977885074, 0.000000001
+
+function test-polar-seasons-reverse-between-hemispheres;
+    north-pole = location; 90.0, 36.0
+    south-pole = location; -90.0, 36.0
+    north-summer = date; 1, 91, 0.0
+    south-summer = date; 1, 271, 0.0
+    north-day = solar-direction; north-summer, north-pole
+    south-night = solar-direction; north-summer, south-pole
+    north-night = solar-direction; south-summer, north-pole
+    south-day = solar-direction; south-summer, south-pole
+    assert-near; north-day.up, 0.3977885074, 0.000000001
+    assert-near; south-night.up, -0.3977885074, 0.000000001
+    assert-near; north-night.up, -0.3977885074, 0.000000001
+    assert-near; south-day.up, 0.3977885074, 0.000000001
+
+function test-sixty-real-seconds-advance-one-mean-solar-day;
+    midnight = date; 3, 89, 0.0
+    sunrise = advance; midnight, 15.0
+    assert-equal-int; sunrise.day, 89
+    assert-near; sunrise.fraction, 0.25, 0.000000000001
+    tomorrow = advance; sunrise, 45.0
+    assert-equal-int; tomorrow.year, 3
+    assert-equal-int; tomorrow.day, 90
+    assert-near; tomorrow.fraction, 0.0, 0.000000000001
+
+function test-direct-jump-and-stepping-agree-across-midnight;
+    stepped = date; 212, 119, 0.875
+    count = 0
+    while count < 50
+        stepped = advance; stepped, 0.25
+        count = count + 1
+    direct = date; 212, 120, 5.0 / 60.0
+    assert-equal-int; stepped.year, direct.year
+    assert-equal-int; stepped.day, direct.day
+    assert-near; stepped.fraction, direct.fraction, 0.000000000001
+
+    site = location; -37.0, 115.0
+    actual = solar-direction; stepped, site
+    expected = solar-direction; direct, site
+    assert-near; actual.east, expected.east, 0.000000000001
+    assert-near; actual.up, expected.up, 0.000000000001
+    assert-near; actual.north, expected.north, 0.000000000001
+    length-squared = actual.east * actual.east + actual.up * actual.up + actual.north * actual.north
+    assert-near; length-squared, 1.0, 0.000000000001
+
+function test-stepping-through-the-end-of-a-year-starts-the-next-year;
+    clock = date; 12, 360, 0.0
+    count = 0
+    while count < 60
+        clock = advance; clock, 1.0
+        count = count + 1
+    assert-equal-int; clock.year, 13
+    assert-equal-int; clock.day, 1
+    assert-near; clock.fraction, 0.0, 0.000000000001
+
+    far = advance; clock, 360.0 * 60.0 * 5.0 + 60.0 + 15.0
+    assert-equal-int; far.year, 18
+    assert-equal-int; far.day, 2
+    assert-near; far.fraction, 0.25, 0.000000000001
+
+function test-invalid-calendar-and-site-inputs-are-rejected;
+    assert-equal-bool; (make-clock; 0, 1, 0.0) == none, true
+    assert-equal-bool; (make-clock; 9007199254740992, 1, 0.0) == none, true
+    assert-equal-bool; (make-clock; 1, 0, 0.0) == none, true
+    assert-equal-bool; (make-clock; 1, 361, 0.0) == none, true
+    assert-equal-bool; (make-clock; 1, 1, -0.001) == none, true
+    assert-equal-bool; (make-clock; 1, 1, 1.0) == none, true
+    assert-equal-bool; (make-site; -90.001, 0.0) == none, true
+    assert-equal-bool; (make-site; 90.0, 180.001) == none, true
+
+private function ratio float64; numerator float64, denominator float64
+    return numerator / denominator
+
+function test-nonfinite-inputs-are-rejected-without-advancing-time;
+    nan-value = ratio; 0.0, 0.0
+    infinity = ratio; 1.0, 0.0
+    assert-equal-bool; (make-clock; 1, 1, nan-value) == none, true
+    assert-equal-bool; (make-site; nan-value, 0.0) == none, true
+    assert-equal-bool; (make-site; 0.0, infinity) == none, true
+
+    clock = date; 7, 20, 0.75
+    clock = advance; clock, -60.0
+    clock = advance; clock, infinity
+    clock = advance; clock, nan-value
+    assert-equal-int; clock.year, 7
+    assert-equal-int; clock.day, 20
+    assert-near; clock.fraction, 0.75, 0.000000000001
+
+function test-clock-stops-at-the-end-of-the-calendar;
+    initial = date; 9007199254740991, 360, 0.75
+    limit = advance; initial, 60.0
+    assert-equal-int; limit.year, 9007199254740991
+    assert-equal-int; limit.day, 360
+    assert-equal-bool; limit.fraction > 0.75 and limit.fraction < 1.0, true
+
+    distant = date; 1, 1, 0.0
+    same-limit = advance; distant, 1_000_000_000_000_000_000_000.0
+    assert-equal-int; same-limit.year, limit.year
+    assert-equal-int; same-limit.day, limit.day
+    assert-equal-bool; same-limit.fraction == limit.fraction, true

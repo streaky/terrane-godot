@@ -14,6 +14,8 @@ Use `streaky/godot-playtest` (namespace `/streaky/godot-playtest`) from a test-o
 
 Use `action` for input and assertions, `physics` for simulated ticks (including while paused), `until` for bounded condition polling, and `scene` to wait for a scene path. `tap` presses and releases an ordinary Godot key event with physics waits between the edges. Call `quit; 0` after the last assertion. Test code runs on the scene thread; Godot frees the callback with its root driver at shutdown. Drivers that need finer control can use the primitive API directly and compare the callback's `int64` with `process-frame`, `physics-frame`, and `draw-frame`.
 
+Use `type-text` to enter characters in the focused control. It sends a press and release for each Unicode character with keycode zero; it neither chooses a target nor clears its text. The [Observatory playtest](../examples/observatory/playtest/src/main.trn) tabs to a `LineEdit` whose scene sets `select_all_on_focus`, so typing replaces the selected contents. Use `key` or `tap` for physical keys such as Tab and Space.
+
 Tick limits count only the requested frame kind. Keep a wall-clock watchdog on the engine process too: a renderer that never sends a draw notification cannot advance a draw-frame deadline.
 
 Scene, node, focus, and active 2D camera identities do not keep engine objects alive. `0` means none; use `is-live` to check whether a previous object still exists. `audio-playback` similarly returns an identity so a test can wait for a mixer voice to be released after leaving a scene. Use `monotonic-ms` for mixer deadlines independent of simulated time.

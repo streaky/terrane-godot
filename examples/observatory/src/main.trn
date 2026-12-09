@@ -1,0 +1,149 @@
+namespace observatory
+
+from /core/errors import throwable
+from /example/observatory-model import observatory-clock, observer-site, advance, make-clock, make-site, solar-direction
+from /streaky/godot import scene-error, scene-button, scene-node-3d, scene-vector-3d, scene-text-control, scene-world-environment
+from /streaky/godot import bind-view-button, bind-view-label, bind-view-spatial, bind-view-world-environment, register-spatial-ready, register-spatial-physics
+
+private class observatory-state
+    root-id int64
+    sun scene-node-3d
+    moon scene-node-3d
+    sun-origin scene-vector-3d
+    environment scene-world-environment
+    controls observation-controls
+    status scene-text-control
+    pause-button scene-button
+    clock observatory-clock
+    site observer-site
+    paused bool = false
+    failed bool = false
+    shown-minute int64 = -1
+    notice string = ''
+
+    function construct throws scene-error; root-id int64, controls-path string, clock observatory-clock, site observer-site
+        this.root-id = root-id
+        this.sun = bind-view-spatial; root-id, 'Sun'
+        this.moon = bind-view-spatial; root-id, 'Sun/Moon'
+        this.sun-origin = this.sun.world-position;
+        this.environment = bind-view-world-environment; root-id, 'WorldEnvironment'
+        this.controls = instance observation-controls; root-id, controls-path
+        this.status = bind-view-label; root-id, controls-path + 'Status'
+        this.pause-button = bind-view-button; root-id, controls-path + 'Pause'
+        this.clock = clock
+        this.site = site
+
+private class observatory-run
+    current (shared ref observatory-state)|none = none
+
+private function update-sky throws scene-error; state shared ref observatory-state
+    clock observatory-clock = state.clock
+    site observer-site = state.site
+    direction = solar-direction; clock, site
+    show-sky; state.sun, state.moon, state.sun-origin, state.environment, direction
+
+private function update-status; state shared ref observatory-state, refresh bool
+    minute = minute-of-day; state.clock
+    if not refresh and minute == state.shown-minute
+        return
+    time = minute.div-rem; 60
+    stamp = 'YEAR ' + state.clock.year + '  ·  DAY ' + state.clock.day + '  ·  ' + (two-digits; time.quotient) + ':' + (two-digits; time.remainder)
+    mode = 'RUNNING'
+    if state.paused
+        mode = 'PAUSED'
+    text = stamp + '  /  ' + mode + '  ·  60 s/day'
+    if state.notice != ''
+        text = text + '  /  ' + state.notice
+    state.status.set-text; text
+    state.shown-minute = minute
+
+private function report-failure; state shared ref observatory-state, error throwable
+    state.failed = true
+    print; 'Observatory: ' + (error.render;)
+
+private function apply-observation; state shared ref observatory-state
+    if state.failed
+        return
+    try
+        try
+            clock = state.controls.read-clock; state.clock
+            site = state.controls.read-site;
+            # Commit the clock and site together only after validating all fields.
+            state.clock = clock
+            state.site = site
+            state.controls.show-clock; clock, false
+            state.notice = ''
+            update-sky; state
+        catch input-error as error
+            state.notice = error.message
+        update-status; state, true
+    catch throwable as error
+        report-failure; state, error
+
+private function toggle-pause; state shared ref observatory-state
+    if state.failed
+        return
+    try
+        state.paused = not state.paused
+        if state.paused
+            state.pause-button.set-text; 'Resume'
+            state.controls.show-clock; state.clock, true
+        else
+            state.pause-button.set-text; 'Pause'
+        update-status; state, true
+    catch throwable as error
+        report-failure; state, error
+
+private function ready; run shared ref observatory-run, root scene-node-3d
+    clock = make-clock; 1, 1, 8.0 / 24.0
+    # The equinox moon crosses the north-facing camera at this polar site.
+    site = make-site; -75.0, 0.0
+    if clock != none
+        if site != none
+            bind-observatory; run, root, clock, site
+            return
+    throw instance scene-error; 'could not initialize the default observation'
+
+private function bind-observatory; run shared ref observatory-run, root scene-node-3d, clock observatory-clock, site observer-site
+    root-id = root.identity;
+    controls-path = 'HUD/Panel/Margin/Rows/'
+    state = shared ref (instance observatory-state; root-id, controls-path, clock, site)
+    state.controls.set-observation; clock, site
+    update-sky; state
+    update-status; state, true
+    apply = bind-view-button; root-id, controls-path + 'Apply'
+    submit = function;
+        apply-observation; state
+    toggle = function;
+        toggle-pause; state
+    apply.connect-pressed; submit
+    state.pause-button.connect-pressed; toggle
+    run.current = state
+    state.pause-button.focus;
+
+private function tick; state shared ref observatory-state, root scene-node-3d, seconds float64
+    if state.paused or state.failed or (root.identity;) != state.root-id
+        return
+    try
+        state.clock = advance; state.clock, seconds
+        update-sky; state
+        update-status; state, false
+    catch throwable as error
+        report-failure; state, error
+
+function main;
+    run = shared ref (instance observatory-run;)
+    register-ready = function; root scene-node-3d
+        run.current = none
+        try
+            ready; run, root
+        catch throwable as error
+            print; 'Observatory: ' + (error.render;)
+    register-physics = function; root scene-node-3d, seconds float64
+        state = run.current
+        if state != none
+            tick; state, root, seconds
+    ready-registered = register-spatial-ready; 'observatory', register-ready
+    physics-registered = register-spatial-physics; 'observatory', register-physics
+    if not (ready-registered and physics-registered)
+        print; 'Observatory: could not register both scene callbacks'

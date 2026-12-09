@@ -1,0 +1,55 @@
+namespace observatory
+
+from /example/observatory-model import sun-direction
+from /streaky/godot import scene-error, scene-node-3d, scene-vector-3d, scene-pose-3d, render-color, scene-world-environment
+from /streaky/godot import set-directional-light-color, set-directional-light-energy
+from /streaky/godot import set-environment-ambient-color, set-environment-ambient-energy, set-environment-background-color, set-environment-background-energy
+
+private function smooth float64; value float64
+    if value <= 0.0
+        return 0.0
+    if value >= 1.0
+        return 1.0
+    return value * value * (3.0 - 2.0 * value)
+
+private function aim-sun throws scene-error; sun scene-node-3d, origin scene-vector-3d, direction sun-direction
+    x = direction.east
+    y = direction.up
+    z = -direction.north
+    # DirectionalLight3D emits along local -Z, so its +Z axis points
+    # toward the sun. Pick a different tangent near the zenith/nadir.
+    side-x = z
+    side-y = 0.0
+    side-z = -x
+    if y < -0.95 or y > 0.95
+        side-x = y
+        side-y = -x
+        side-z = 0.0
+    length = (side-x * side-x + side-y * side-y + side-z * side-z).square-root;
+    side-x = side-x / length
+    side-y = side-y / length
+    side-z = side-z / length
+    right = instance scene-vector-3d; side-x, side-y, side-z
+    up = instance scene-vector-3d; y * side-z - z * side-y, z * side-x - x * side-z, x * side-y - y * side-x
+    back = instance scene-vector-3d; x, y, z
+    sun.set-world-pose; (instance scene-pose-3d; right, up, back, origin)
+
+function show-sky throws scene-error; sun scene-node-3d, moon scene-node-3d, origin scene-vector-3d, environment scene-world-environment, direction sun-direction
+    aim-sun; sun, origin, direction
+    # Below the horizon the sky and bounce light fade through twilight;
+    # only a sun above the horizon can cast a direct shadow.
+    twilight = smooth; (direction.up + 0.19) / 0.19
+    day = smooth; direction.up / 0.34
+    direct = smooth; direction.up / 0.22
+    sun-color = instance render-color; 1.0, 0.48 + 0.48 * day, 0.23 + 0.64 * day
+    sky = instance render-color; 0.035 + 0.56 * twilight - 0.16 * day, 0.055 + 0.21 * twilight + 0.37 * day, 0.14 + 0.22 * twilight + 0.46 * day
+    ambient = instance render-color; 0.32 + 0.66 * twilight - 0.24 * day, 0.45 + 0.14 * twilight + 0.28 * day, 0.82 - 0.34 * twilight + 0.52 * day
+    set-directional-light-color; sun, sun-color
+    set-directional-light-energy; sun, 2.25 * direct
+    moon-up = -direction.up
+    moon.set-visible; moon-up > 0.0
+    set-directional-light-energy; moon, 0.11 * (smooth; moon-up / 0.22)
+    set-environment-background-color; environment, sky
+    set-environment-background-energy; environment, 0.65 + 0.20 * twilight + 0.15 * day
+    set-environment-ambient-color; environment, ambient
+    set-environment-ambient-energy; environment, 0.27 + 0.15 * twilight + 0.18 * day

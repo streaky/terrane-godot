@@ -1,0 +1,164 @@
+namespace observatory
+
+from /core/errors import throwable, coercion-error
+from /example/observatory-model import observatory-clock, observer-site, days-per-year, make-clock, make-site
+from /streaky/godot import scene-error, scene-text-control, bind-view-line-edit
+
+private function clock-minutes-per-day float64;
+    return 1440.0
+
+class input-error implements throwable
+    message string
+
+    function construct; message string
+        this.message = message
+
+    function render string;
+        return this.message
+
+# The clock value is a hint, never editable text. An empty entry follows
+# the live clock; any entered value is a draft, even if it matches the hint.
+private class clock-entry
+    control scene-text-control
+
+    function construct; control scene-text-control
+        this.control = control
+
+    mutable function show; value string, keep-draft bool
+        this.control.set-placeholder; value
+        if not keep-draft
+            this.control.set-text; ''
+
+    function read int64; current int64, name string
+        draft = this.control.text;
+        if draft == ''
+            return current
+        return read-whole; draft, name
+
+class observation-controls
+    year clock-entry
+    day clock-entry
+    hour clock-entry
+    minute clock-entry
+    latitude scene-text-control
+    longitude scene-text-control
+
+    function construct throws scene-error; root-id int64, path string
+        this.year = instance clock-entry; (bind-view-line-edit; root-id, path + 'Year')
+        this.day = instance clock-entry; (bind-view-line-edit; root-id, path + 'Day')
+        this.hour = instance clock-entry; (bind-view-line-edit; root-id, path + 'Hour')
+        this.minute = instance clock-entry; (bind-view-line-edit; root-id, path + 'Minute')
+        this.latitude = bind-view-line-edit; root-id, path + 'Latitude'
+        this.longitude = bind-view-line-edit; root-id, path + 'Longitude'
+
+    mutable function show-clock; clock observatory-clock, keep-draft bool
+        minute = minute-of-day; clock
+        time = minute.div-rem; 60
+        this.year.show; (clock.year.to-string;), keep-draft
+        this.day.show; (clock.day.to-string;), keep-draft
+        this.hour.show; (two-digits; time.quotient), keep-draft
+        this.minute.show; (two-digits; time.remainder), keep-draft
+
+    mutable function set-observation; clock observatory-clock, site observer-site
+        this.show-clock; clock, false
+        this.latitude.set-text; (site.latitude.to-string;)
+        this.longitude.set-text; (site.longitude.to-string;)
+
+    function read-clock observatory-clock; current observatory-clock
+        time = (minute-of-day; current).div-rem; 60
+        year = this.year.read; current.year, 'Year'
+        day = this.day.read; current.day, 'Day'
+        hour = this.hour.read; time.quotient, 'Hour'
+        minute = this.minute.read; time.remainder, 'Minute'
+        same-time = hour == time.quotient and minute == time.remainder
+        if year == current.year and day == current.day and same-time
+            return current
+        year-length = days-per-year;
+        if day < 1 or day > year-length
+            throw instance input-error; ('Day must be 1–' + year-length)
+        if hour < 0 or hour > 23
+            throw instance input-error; 'Hour must be 00–23'
+        if minute < 0 or minute > 59
+            throw instance input-error; 'Minute must be 00–59'
+        fraction = current.fraction
+        if not same-time
+            minutes float64 = hour * 60 + minute
+            fraction = minutes / (clock-minutes-per-day;)
+        clock = make-clock; year, day, fraction
+        if clock != none
+            return clock
+        throw instance input-error; 'Year is outside the supported calendar'
+
+    function read-site observer-site;
+        latitude = read-coordinate; this.latitude, 'Latitude', 90.0
+        longitude = read-coordinate; this.longitude, 'Longitude', 180.0
+        site = make-site; latitude, longitude
+        if site != none
+            return site
+        throw instance input-error; 'Coordinates are out of range'
+
+private function read-whole int64; draft string, name string
+    text = draft.trim;
+    try
+        parsed int = text.radix; 10
+        value = parsed.coerce.checked; int64
+        if value != none
+            return value
+    catch coercion-error
+        throw instance input-error; (name + ' must be a whole number')
+    throw instance input-error; (name + ' exceeds the supported range')
+
+# The form accepts ordinary signed decimal degrees, including .5 and 35.0.
+private function decimal-degrees float64|none; text string, limit float64
+    digits = (text.trim;).encode; utf8
+    if digits.length == 0
+        return none
+    index int = 0
+    negative = digits[0] == 45
+    if negative or digits[0] == 43
+        index = 1
+    fractional = false
+    saw-digit = false
+    value = 0.0
+    scale = 1.0
+    while index < digits.length
+        byte = digits[index]
+        if byte == 46 and not fractional
+            fractional = true
+        else if byte >= 48 and byte <= 57
+            saw-digit = true
+            digit float64 = byte - 48
+            if fractional
+                scale = scale * 0.1
+                value = value + digit * scale
+            else
+                value = value * 10.0 + digit
+            if value > limit
+                return none
+        else
+            return none
+        index = index + 1
+    if not saw-digit
+        return none
+    if negative
+        return -value
+    return value
+
+private function read-coordinate float64; field scene-text-control, name string, limit float64
+    value = decimal-degrees; (field.text;), limit
+    if value != none
+        return value
+    throw instance input-error; (name + ' must be within ±' + limit + '°')
+
+function minute-of-day int64; clock observatory-clock
+    # Round off arithmetic noise from a freshly entered integral minute,
+    # without ever displaying 24:00 before the date actually rolls over.
+    minute int64 = (clock.fraction * (clock-minutes-per-day;) + 0.000000001).floor;
+    if minute >= 1440
+        return 1439
+    return minute
+
+function two-digits string; value int64
+    if value < 10
+        return '0' + value
+    return value.to-string;

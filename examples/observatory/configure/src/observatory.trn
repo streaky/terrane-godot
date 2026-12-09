@@ -1,0 +1,170 @@
+namespace observatory-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-int, gd-name, gd-sub
+
+private function vector3 godot-value; x float64, y float64, z float64
+    return gd-call; 'Vector3', (list; (gd-float; x), (gd-float; y), (gd-float; z))
+
+function color godot-value; red float64, green float64, blue float64, alpha float64 = 1.0
+    return gd-call; 'Color', (list; (gd-float; red), (gd-float; green), (gd-float; blue), (gd-float; alpha))
+
+private function paint; writer ref godot-text-writer, id string, tint godot-value
+    writer.subresource; 'StandardMaterial3D', id
+    writer.property; 'albedo_color', move tint
+    writer.property; 'roughness', (gd-float; 0.92)
+
+private function box; writer ref godot-text-writer, id string, material string, width float64, height float64, depth float64
+    writer.subresource; 'BoxMesh', id
+    writer.property; 'material', (gd-sub; material)
+    writer.property; 'size', (vector3; width, height, depth)
+
+private function cylinder; writer ref godot-text-writer, id string, material string, top float64, base float64, height float64, segments int64
+    writer.subresource; 'CylinderMesh', id
+    writer.property; 'material', (gd-sub; material)
+    writer.property; 'top_radius', (gd-float; top)
+    writer.property; 'bottom_radius', (gd-float; base)
+    writer.property; 'height', (gd-float; height)
+    writer.property; 'radial_segments', (gd-int; segments)
+    writer.property; 'rings', (gd-int; 0)
+
+private function mesh-resources; writer ref godot-text-writer
+    paint; writer, 'Steppe', (color; 0.36, 0.32, 0.23)
+    paint; writer, 'Salt', (color; 0.35, 0.32, 0.26)
+    paint; writer, 'Basalt', (color; 0.17, 0.225, 0.245)
+    paint; writer, 'Copper', (color; 0.74, 0.29, 0.115)
+    paint; writer, 'Brass', (color; 0.98, 0.72, 0.33)
+    paint; writer, 'DistantStone', (color; 0.255, 0.31, 0.35)
+    paint; writer, 'NearStone', (color; 0.34, 0.315, 0.29)
+    paint; writer, 'TrailStone', (color; 0.44, 0.37, 0.28)
+    box; writer, 'Plain', 'Steppe', 300.0, 0.4, 300.0
+    box; writer, 'Terrace', 'Salt', 22.0, 0.20, 12.0
+    box; writer, 'TerraceEdge', 'Basalt', 22.16, 0.14, 12.16
+    box; writer, 'Step', 'TrailStone', 4.0, 0.14, 0.80
+    box; writer, 'Meridian', 'Basalt', 0.045, 0.012, 7.1
+    box; writer, 'Crossline', 'Basalt', 16.0, 0.012, 0.045
+    box; writer, 'Tick', 'Basalt', 0.032, 0.012, 0.30
+    box; writer, 'MajorTick', 'Brass', 0.065, 0.012, 0.54
+    box; writer, 'CornerBollard', 'Basalt', 0.32, 0.64, 0.32
+    box; writer, 'BollardCap', 'Brass', 0.35, 0.08, 0.35
+    cylinder; writer, 'Foot', 'Basalt', 0.51, 0.61, 0.32, 8
+    cylinder; writer, 'Band', 'Brass', 0.34, 0.34, 0.10, 8
+    cylinder; writer, 'Gnomon', 'Copper', 0.15, 0.25, 1.55, 8
+    cylinder; writer, 'Finial', 'Brass', 0.0, 0.27, 0.22, 8
+    cylinder; writer, 'HighRidge', 'DistantStone', 0.08, 1.0, 1.0, 7
+    cylinder; writer, 'LowRidge', 'NearStone', 0.32, 1.0, 1.0, 7
+    cylinder; writer, 'Rock', 'TrailStone', 0.45, 1.0, 1.0, 5
+
+private function lighting-resources; writer ref godot-text-writer
+    writer.subresource; 'StandardMaterial3D', 'MoonFace'
+    writer.property; 'shading_mode', (gd-int; 0)
+    writer.property; 'albedo_color', (color; 0.82, 0.87, 0.96)
+    writer.subresource; 'SphereMesh', 'LunarDisc'
+    writer.property; 'material', (gd-sub; 'MoonFace')
+    writer.property; 'radius', (gd-float; 2.8)
+    writer.property; 'height', (gd-float; 5.6)
+    writer.subresource; 'Environment', 'Outlook'
+    writer.property; 'background_mode', (gd-int; 1)
+    writer.property; 'background_color', (color; 0.40, 0.57, 0.78)
+    writer.property; 'ambient_light_source', (gd-int; 2)
+    writer.property; 'ambient_light_sky_contribution', (gd-float; 0.0)
+    writer.property; 'ambient_light_color', (color; 0.76, 0.85, 1.0)
+    writer.property; 'ambient_light_energy', (gd-float; 0.26)
+
+private function mesh; writer ref godot-text-writer, name string, parent string, resource string, x float64, y float64, z float64
+    writer.node; name, 'MeshInstance3D', parent
+    writer.property; 'mesh', (gd-sub; resource)
+    writer.property; 'position', (vector3; x, y, z)
+
+private function ridge; writer ref godot-text-writer, name string, resource string, x float64, z float64, width float64, height float64, depth float64, yaw float64
+    mesh; writer, name, 'Horizon', resource, x, (height * 0.36), z
+    writer.property; 'scale', (vector3; width, height, depth)
+    writer.property; 'rotation', (vector3; 0.0, yaw, 0.0)
+    writer.property; 'cast_shadow', (gd-int; 0)
+
+private function write-horizon; writer ref godot-text-writer
+    writer.node; 'Horizon', 'Node3D', '.'
+    ridge; writer, 'WestSpur', 'HighRidge', -71.0, -101.0, 28.0, 18.0, 22.0, 0.31
+    ridge; writer, 'WestCrown', 'HighRidge', -49.0, -106.0, 27.5, 24.5, 21.0, 0.85
+    ridge; writer, 'Notch', 'HighRidge', -26.0, -105.0, 22.0, 14.0, 18.0, 0.42
+    ridge; writer, 'NorthPoint', 'HighRidge', 0.0, -117.0, 29.0, 25.0, 23.0, 0.22
+    ridge; writer, 'NorthShoulder', 'HighRidge', 22.0, -112.0, 25.0, 18.0, 20.0, 0.64
+    ridge; writer, 'EastCrown', 'HighRidge', 58.0, -114.0, 35.0, 29.0, 24.0, 0.38
+    ridge; writer, 'EastSpur', 'HighRidge', 89.0, -105.0, 32.0, 20.0, 24.0, 0.16
+    ridge; writer, 'WestMesa', 'LowRidge', -38.0, -58.0, 29.0, 8.0, 16.0, 0.32
+    ridge; writer, 'CreekShelf', 'LowRidge', -15.0, -68.0, 28.0, 6.0, 12.0, 0.12
+    ridge; writer, 'EastMesa', 'LowRidge', 41.0, -62.0, 31.0, 9.5, 15.0, 0.84
+    ridge; writer, 'WestOutcrop', 'Rock', -11.0, -20.0, 3.8, 1.65, 2.0, 0.53
+    ridge; writer, 'WestScree', 'Rock', -16.0, -27.0, 5.1, 0.92, 2.2, 0.08
+    ridge; writer, 'EastOutcrop', 'Rock', 14.0, -19.0, 3.7, 1.1, 1.9, 0.14
+    ridge; writer, 'EastScree', 'Rock', 18.0, -24.0, 6.2, 1.28, 2.5, 0.67
+
+private function write-terrace; writer ref godot-text-writer
+    mesh; writer, 'Plain', '.', 'Plain', 0.0, -0.2, -55.0
+    writer.node; 'SurveyTerrace', 'Node3D', '.'
+    mesh; writer, 'Foundation', 'SurveyTerrace', 'TerraceEdge', 0.0, 0.07, -1.0
+    mesh; writer, 'SaltDeck', 'SurveyTerrace', 'Terrace', 0.0, 0.24, -1.0
+    mesh; writer, 'Step', 'SurveyTerrace', 'Step', 0.0, 0.07, 5.46
+    # Keep the north–south reference alongside, not under, the equinox noon shadow.
+    mesh; writer, 'SurveyMeridian', 'SurveyTerrace', 'Meridian', -2.1, 0.348, -1.0
+    mesh; writer, 'SurveyBaseline', 'SurveyTerrace', 'Crossline', -0.1, 0.348, -0.25
+    tick int64 = 0
+    offset = -8.1
+    while tick <= 16
+        resource = 'Tick'
+        if tick % 4 == 0
+            resource = 'MajorTick'
+        mesh; writer, "BaselineTick{tick}", 'SurveyTerrace', resource, offset, 0.35, -0.25
+        tick = tick + 1
+        offset = offset + 1.0
+    mesh; writer, 'WestBollard', 'SurveyTerrace', 'CornerBollard', -8.8, 0.66, -4.8
+    mesh; writer, 'WestCap', 'SurveyTerrace', 'BollardCap', -8.8, 1.02, -4.8
+    mesh; writer, 'EastBollard', 'SurveyTerrace', 'CornerBollard', 8.8, 0.66, -4.8
+    mesh; writer, 'EastCap', 'SurveyTerrace', 'BollardCap', 8.8, 1.02, -4.8
+    writer.node; 'SurveyPost', 'Node3D', '.'
+    writer.property; 'position', (vector3; -1.0, 0.34, -0.25)
+    mesh; writer, 'Plinth', 'SurveyPost', 'Foot', 0.0, 0.16, 0.0
+    mesh; writer, 'LowerBand', 'SurveyPost', 'Band', 0.0, 0.37, 0.0
+    mesh; writer, 'Gnomon', 'SurveyPost', 'Gnomon', 0.0, 1.185, 0.0
+    mesh; writer, 'Cap', 'SurveyPost', 'Finial', 0.0, 2.06, 0.0
+
+private function write-view; writer ref godot-text-writer
+    writer.node; 'WorldEnvironment', 'WorldEnvironment', '.'
+    writer.property; 'environment', (gd-sub; 'Outlook')
+    writer.node; 'Sun', 'DirectionalLight3D', '.'
+    # Center the celestial directions at the fixed observer's camera position.
+    writer.property; 'position', (vector3; 0.0, 4.1, 10.7)
+    writer.property; 'rotation', (vector3; -0.62, -1.03, 0.0)
+    writer.property; 'light_energy', (gd-float; 0.9)
+    writer.property; 'shadow_enabled', (gd-bool; true)
+    writer.property; 'directional_shadow_mode', (gd-int; 0)
+    writer.property; 'directional_shadow_max_distance', (gd-float; 30.0)
+    # A half turn in the Sun's frame keeps Moon +Z exactly opposite Sun +Z.
+    writer.node; 'Moon', 'DirectionalLight3D', 'Sun'
+    writer.property; 'rotation', (vector3; 0.0, 3.141592653589793, 0.0)
+    writer.property; 'light_color', (color; 0.63, 0.76, 1.0)
+    writer.property; 'light_energy', (gd-float; 0.0)
+    writer.property; 'shadow_enabled', (gd-bool; true)
+    writer.property; 'directional_shadow_mode', (gd-int; 0)
+    writer.property; 'directional_shadow_max_distance', (gd-float; 30.0)
+    mesh; writer, 'Disc', 'Sun/Moon', 'LunarDisc', 0.0, 0.0, 190.0
+    writer.property; 'cast_shadow', (gd-int; 0)
+    writer.node; 'Camera3D', 'Camera3D', '.'
+    writer.property; 'position', (vector3; 0.0, 4.1, 10.7)
+    writer.property; 'rotation', (vector3; -0.18, 0.0, 0.0)
+    writer.property; 'fov', (gd-float; 56.0)
+    writer.property; 'far', (gd-float; 220.0)
+    writer.property; 'current', (gd-bool; true)
+
+function write-observatory; writer ref godot-text-writer
+    writer.scene;
+    mesh-resources; writer
+    lighting-resources; writer
+    hud-resources; writer
+    writer.node; 'Observatory', 'TerraneSpatialController'
+    writer.property; 'ready_key', (gd-name; 'observatory')
+    writer.property; 'physics_key', (gd-name; 'observatory')
+    write-view; writer
+    write-horizon; writer
+    write-terrace; writer
+    write-hud; writer
