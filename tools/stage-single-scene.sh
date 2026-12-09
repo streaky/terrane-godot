@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Invoked by single-scene example build scripts, from their own package root.
+# From the example's package root: stage-single-scene.sh NAME SCENE [RELATIVE_ASSET ...]
 set -euo pipefail
 name=$1
 scene=$2
 exec {lock}<"$PWD"
 flock "$lock"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
+shift 2
+for asset in "$@"; do
+    [[ -n $asset && $asset != /* && /$asset/ != */../* ]] || fail "Expected a relative asset path without '..': $asset"
+done
 
 parent=$PWD/.trn
 [[ ! -L $parent ]] || fail "Refusing symlink $name stage parent: $parent"
@@ -38,7 +42,6 @@ mkdir -p "$project/.godot" "$project/bin"
 "$configure" project > "$project/project.godot"
 "$configure" extension > "$project/$name.gdextension"
 "$configure" "$scene" > "$project/$scene.tscn"
-shift 2
 for asset in "$@"; do
     install -D -m 644 -- "$asset" "$project/$asset"
 done
