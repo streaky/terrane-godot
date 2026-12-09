@@ -1,0 +1,12 @@
+package = "animation-tree-test"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+animation-tree-test = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot]
+path = "../.."

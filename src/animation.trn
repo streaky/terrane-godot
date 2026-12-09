@@ -14,3 +14,21 @@ public function stop-animation-clip bool throws scene-error; owner scene-node-2d
         use crate::scene_runtime::outcome;
         outcome(crate::animation::stop(owner.id, &player_path))
     return scene-value; move result
+
+# Set the normalized coordinate of a scene-authored blend. Does not start or seek clips.
+public function set-animation-blend throws scene-error; owner scene-node-3d, tree-path string, parameter string, amount float64
+    failure string|none = rust
+        crate::animation_tree::set_blend(owner.id, &tree_path, &parameter, amount).err()
+    check-scene-failure; failure
+
+# Schedule a one-shot on this tree's next update.
+public function start-animation-one-shot throws scene-error; owner scene-node-3d, tree-path string, parameter string
+    failure string|none = rust
+        crate::animation_tree::start_one_shot(owner.id, &tree_path, &parameter).err()
+    check-scene-failure; failure
+
+# Interrupt a one-shot using its scene-authored fade-out.
+public function cancel-animation-one-shot throws scene-error; owner scene-node-3d, tree-path string, parameter string
+    failure string|none = rust
+        crate::animation_tree::cancel_one_shot(owner.id, &tree_path, &parameter).err()
+    check-scene-failure; failure

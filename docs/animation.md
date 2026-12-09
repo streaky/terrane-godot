@@ -23,3 +23,17 @@ The native boundary is retained because the minimal projection does not include 
 ## Signal Run
 
 The scanner begins a finite four-second scan when the room opens. Picking up the signal replaces it with a 0.42-second receipt pulse. An interrupted scan leaves an amber lamp; a naturally finished scan leaves a mint lamp. The receipt writes `RECEIPT CONFIRMED` only after its own natural finish.
+
+## Blending and live attachments
+
+Give each animated actor its own active `AnimationTree`, pointing at its `AnimationPlayer` and the same animation root as that player. Use a `BlendTree` with an `AnimationNodeBlend2` for locomotion, then connect the locomotion output to the base input of an `AnimationNodeOneShot`. The scene owns the graph, clip keys, blend filters, and fade times. Author idle and walk as looping clips and reach as a finite clip without autorestart. For an imported model, check the clip keys and loop modes on the imported player: a glTF channel does not specify loop behavior. Keep locomotion in place if game code moves the actor.
+
+Pass a live `scene-node-3d` owner and a relative descendant path to its `AnimationTree`. `parameter` is the graph node name (for example, `Locomotion`), not a property path.
+
+- `set-animation-blend; owner, tree-path, parameter, amount` sets a normalized `blend_amount` in `[0, 1]`, from the first to the second input of `Blend2`. Convert measured movement speed to this range in game code. Intermediate values blend the two inputs without seeking or starting either clip.
+- `start-animation-one-shot; owner, tree-path, parameter` requests the shot. `cancel-animation-one-shot; owner, tree-path, parameter` fades it out using the authored duration without changing the base blend. The engine consumes the last request written before it next evaluates the tree. These calls do not report completion; keep handoff timing and eligibility in game code.
+- Invalid, missing, detached or queued-for-deletion targets and incompatible parameter names raise `scene-error` without writing a parameter. Clip and graph wiring fall under scene authoring; these calls neither activate a tree nor modify any graph resource. Sharing clips and graph resources does not share the blend or shot state between tree instances.
+
+For a held object, author a `BoneAttachment3D` on the hand with pose override disabled, and a child `Node3D` for its grip offset. With an instanced rig, the attachment may live in the actor scene and reference the imported `Skeleton3D` using an external skeleton path. Bind the grip and prop as `scene-node-3d` handles. To transfer the same live prop, call `prop.reparent; grip, scene-reparent-mode::keep-world` to preserve its world pose at the transfer, then use `prop.set-local-pose` for the authored gripping offset. As a child of the grip it follows the evaluated hand, not a sampled copy of the pose. Keep the prop handle across the move; its old relative path is no longer valid.
+
+The minimal projection omits `AnimationTree` and its animation graph classes. The native bridge only resolves a checked live tree and validates and writes the typed values of its instance parameter properties. Scene authoring configures the attachment; projected `Node3D` transform methods perform pose operations, and the existing checked spatial reparent boundary moves the prop. There is no native animation clock, bone transform cache, or handoff policy.
