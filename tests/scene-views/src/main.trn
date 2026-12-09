@@ -68,6 +68,10 @@ private function update-text string throws scene-error; text-control scene-text-
             text-control.set-text; ''
         else if command == 'nul-text'
             text-control.set-text; "invalid\0suffix"
+        else if command == 'write-placeholder'
+            text-control.set-placeholder; 'Enter a date'
+        else if command == 'nul-placeholder'
+            text-control.set-placeholder; "invalid\0suffix"
         else
             text-control.set-text; 'Observatory 雪'
         return 'ok'
@@ -82,6 +86,8 @@ private function update string throws scene-error; state shared ref fixture-stat
         state.text-control = bind-text-control; state.root, command
         return 'ok'
     if command == 'read-text' or command == 'write-text' or command == 'clear-text' or command == 'nul-text'
+        return update-text; state.text-control, command
+    if command == 'write-placeholder' or command == 'nul-placeholder'
         return update-text; state.text-control, command
     if command == 'write-caption' or command == 'nul-caption'
         active = require-view; state.active

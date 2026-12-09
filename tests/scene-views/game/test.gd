@@ -162,7 +162,17 @@ func _check_text_control(scene: PackedScene, class_name_: String, bind: String) 
 	if control is LineEdit and not _expect(control.has_focus() and submissions.is_empty(),
 			"reading LineEdit text changed focus or submitted the field"):
 		return false
-	if not _expect_off_thread([bind, "read-text", "write-text"]):
+	if not _expect_off_thread([bind, "read-text", "write-text", "write-placeholder"]):
+		return false
+	if control is LineEdit:
+		if not _expect_command("write-placeholder") or not _expect(
+				control.placeholder_text == "Enter a date" and control.text == "native text",
+				"setting the placeholder must change the hint, not the editable text"):
+			return false
+		if not _expect_command("nul-placeholder", "placeholder text contains NUL") or not _expect(
+				control.placeholder_text == "Enter a date", "a rejected placeholder replaced the previous hint"):
+			return false
+	elif not _expect_command("write-placeholder", "text control %s is not a LineEdit" % control.get_instance_id()):
 		return false
 	if not _expect_command("nul-text", NUL_ERROR) or not _expect(control.text == "native text",
 			"a failed %s write changed the text" % class_name_):
@@ -194,6 +204,8 @@ func _check_text_control(scene: PackedScene, class_name_: String, bind: String) 
 			return false
 	if not _expect_command("read-text", stale) or not _expect_command("clear-text", stale):
 		return false
+	if not _expect_command("write-placeholder", stale):
+		return false
 	if not _expect(control.text == "Observatory 雪", "a failed write changed the queued %s" % class_name_):
 		return false
 	await process_frame
@@ -201,6 +213,8 @@ func _check_text_control(scene: PackedScene, class_name_: String, bind: String) 
 	if not _expect(not is_instance_valid(control), "the original %s was not freed" % class_name_):
 		return false
 	if not _expect_command("read-text", stale) or not _expect_command("clear-text", stale):
+		return false
+	if not _expect_command("write-placeholder", stale):
 		return false
 	if not _expect_command(bind) or not _expect_command("read-text", "replacement text"):
 		return false
