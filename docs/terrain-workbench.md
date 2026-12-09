@@ -33,3 +33,5 @@ examples/terrain/playtest/test.sh "$project"
 # Include a rendered frame on a graphical display:
 examples/terrain/playtest/test.sh "$project" --capture /tmp/terrain-frames
 ```
+
+The playtest deliberately uses fixed world positions and expected overlay records rather than deriving its expectations from the model. If the authored lattice changes, revisit the drive measurement windows and the expected ridge file together. The restart checks exercise `user-data-directory` through the actual profile files; they do not exercise the `none` case for an unavailable absolute path.
