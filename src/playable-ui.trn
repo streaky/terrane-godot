@@ -74,13 +74,13 @@ public function register-scene-ready bool; name string, callback function from s
     return rust
         crate::playable_ui::register_ready(&name, callback)
 
-public function connect-raw-key bool; owner scene-node-2d, callback function from int64, bool, bool to bool
+public function connect-raw-key bool; owner scene-node-2d, callback function from int64, bool, bool to bool, on-interrupted (function to none)|none = none
     return rust
-        crate::playable_ui::connect_key(owner.id, false, callback)
+        crate::playable_ui::connect_key(owner.id, false, callback, on_interrupted)
 
 public function connect-unhandled-key bool; owner scene-node-2d, callback function from int64, bool, bool to bool
     return rust
-        crate::playable_ui::connect_key(owner.id, true, callback)
+        crate::playable_ui::connect_key(owner.id, true, callback, None)
 
 public function connect-button-pressed bool; owner scene-node-2d, path string, callback function to none
     return rust

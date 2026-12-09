@@ -1,0 +1,12 @@
+package = "courier-playtest"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+courier-playtest = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot-playtest]
+path = "../../../playtest"

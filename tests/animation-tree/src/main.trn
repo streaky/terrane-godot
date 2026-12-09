@@ -1,0 +1,57 @@
+namespace animation-tree-test
+
+from /streaky/godot import cancel-animation-one-shot, register-editor-behavior, register-spatial-ready, scene-error, scene-node-3d, set-animation-blend, start-animation-one-shot
+
+private class fixture-state
+    owner scene-node-3d|none = none
+
+private function probe string throws scene-error; owner scene-node-3d, command string
+    switch command
+        case 'blend'
+            set-animation-blend; owner, 'Tree', 'Movement', 0.375
+        case 'fire'
+            start-animation-one-shot; owner, 'Tree', 'Action'
+        case 'fire-peer'
+            start-animation-one-shot; owner, 'PeerTree', 'Action'
+        case 'not-finite'
+            amount float64 = rust
+                f64::NAN
+            set-animation-blend; owner, 'Tree', 'Movement', amount
+        case 'outside-range'
+            set-animation-blend; owner, 'Tree', 'Movement', 1.25
+        case 'invalid-name'
+            cancel-animation-one-shot; owner, 'Tree', 'parameters/Action/request'
+        case 'wrong-parameter'
+            start-animation-one-shot; owner, 'Tree', 'Movement'
+        case 'missing-parameter'
+            set-animation-blend; owner, 'Tree', 'Absent', 0.625
+        case 'three-way-blend'
+            set-animation-blend; owner, 'Tree', 'ThreeWay', 0.625
+        case 'wrong-class'
+            set-animation-blend; owner, 'NotATree', 'Movement', 0.625
+        case 'escaping-path'
+            set-animation-blend; owner, '../Tree', 'Movement', 0.625
+        case 'missing-tree'
+            cancel-animation-one-shot; owner, 'Absent', 'Action'
+        case 'cancel'
+            cancel-animation-one-shot; owner, 'Tree', 'Action'
+        case else
+            return 'Unknown animation fixture command: ' + command
+    return 'ok'
+
+function main;
+    state = shared ref (instance fixture-state;)
+    ready = function; owner scene-node-3d
+        state.owner = owner
+    dispatch = function string; command string
+        owner = state.owner
+        if owner != none
+            try
+                return probe; owner, command
+            catch scene-error as error
+                return error.message
+        return 'Fixture owner not captured'
+    ready-registered = register-spatial-ready; 'animation-tree-test', ready
+    dispatch-registered = register-editor-behavior; 'animation-tree-test', dispatch
+    if not (ready-registered and dispatch-registered)
+        print; 'Could not register the animation tree fixture'

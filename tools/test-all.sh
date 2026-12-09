@@ -62,4 +62,7 @@ rig=$(run examples/suspension/build.sh)
 run examples/suspension/playtest/test.sh "$rig"
 observatory=$(run examples/observatory/build.sh)
 run examples/observatory/playtest/test.sh "$observatory"
+run bash tests/animation-tree/test.sh
+courier=$(run examples/courier/build.sh)
+run examples/courier/playtest/test.sh "$courier"
 printf '\nHeadless checks passed. Skipped (display required): playthrough captures and movies, shader pixel comparisons, station camera pixels, and the visible editor capture.\n'

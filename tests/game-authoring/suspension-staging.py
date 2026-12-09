@@ -91,6 +91,14 @@ exec "$REAL_MV" "$@"
     (stage / 'playground.tscn').write_text('local edit\n')
     before = files_in(stage)
 
+    helper = shared / 'stage-single-scene.sh'
+    for asset in (str(tools / 'extension artifact'), '../outside', 'nested/../outside', 'nested/..'):
+        rejected = subprocess.run(['bash', helper, 'suspension', 'playground', asset],
+                                  cwd=checkout, env=dict(env, MODE='first'),
+                                  text=True, capture_output=True, timeout=5)
+        assert rejected.returncode and 'Expected a relative asset path' in rejected.stderr, rejected
+        assert files_in(stage) == before
+
     for mode, code in [('import', 22), ('logged', 1), ('publish', 23), ('interrupt-between', 129)]:
         result = run(mode)
         assert (result.returncode, result.stdout) == (code, ''), result

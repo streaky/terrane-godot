@@ -1,0 +1,135 @@
+namespace courier-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-array, gd-bool, gd-call, gd-float, gd-int, gd-name, gd-string, gd-sub
+
+private function path godot-value; text string
+    return gd-call; 'NodePath', (list; (gd-string; text))
+
+private function graph-node; writer ref godot-text-writer, name string, x float64, y float64
+    writer.property; ('nodes/' + name + '/node'), (gd-sub; name)
+    writer.property; ('nodes/' + name + '/position'), (gd-call; 'Vector2', (list; (gd-float; x), (gd-float; y)))
+
+private function animation-resources; writer ref godot-text-writer
+    for clip in (list; 'idle', 'walk', 'reach')
+        writer.subresource; 'AnimationNodeAnimation', clip
+        writer.property; 'animation', (gd-name; clip)
+    writer.subresource; 'AnimationNodeBlend2', 'Locomotion'
+    writer.property; 'sync', (gd-bool; true)
+    writer.subresource; 'AnimationNodeOneShot', 'Reach'
+    writer.property; 'sync', (gd-bool; true)
+    writer.property; 'fadein_time', (gd-float; 0.13)
+    writer.property; 'fadeout_time', (gd-float; 0.19)
+    writer.property; 'filter_enabled', (gd-bool; true)
+    writer.property; 'filters', (gd-array; (list;
+        (path; 'Skeleton3D:Chest'), (path; 'Skeleton3D:Head'),
+        (path; 'Skeleton3D:Shoulder.R'), (path; 'Skeleton3D:Elbow.R'), (path; 'Skeleton3D:Hand.R'),
+        (path; 'Skeleton3D:Shoulder.L')))
+    writer.subresource; 'AnimationNodeBlendTree', 'CourierBlend'
+    graph-node; writer, 'idle', 0.0, 0.0
+    graph-node; writer, 'walk', 0.0, 155.0
+    graph-node; writer, 'reach', 205.0, 250.0
+    graph-node; writer, 'Locomotion', 205.0, 30.0
+    graph-node; writer, 'Reach', 424.0, 80.0
+    writer.property; 'nodes/output/position', (gd-call; 'Vector2', (list; (gd-float; 634.0), (gd-float; 105.0)))
+    writer.property; 'node_connections', (gd-array; (list;
+        (gd-name; 'Locomotion'), (gd-int; 0), (gd-name; 'idle'),
+        (gd-name; 'Locomotion'), (gd-int; 1), (gd-name; 'walk'),
+        (gd-name; 'Reach'), (gd-int; 0), (gd-name; 'Locomotion'),
+        (gd-name; 'Reach'), (gd-int; 1), (gd-name; 'reach'),
+        (gd-name; 'output'), (gd-int; 0), (gd-name; 'Reach')))
+
+private function lantern-resources; writer ref godot-text-writer
+    writer.subresource; 'StandardMaterial3D', 'LanternBrass'
+    writer.property; 'albedo_color', (color; 0.73, 0.43, 0.13)
+    writer.property; 'metallic', (gd-float; 0.38)
+    writer.property; 'roughness', (gd-float; 0.43)
+    glow; writer, 'LanternGlow', 1.0, 0.68, 0.14, 1.55
+    cylinder; writer, 'LanternCap', 'LanternBrass', 0.133, 0.047, 8
+    cylinder; writer, 'LanternNeck', 'LanternBrass', 0.052, 0.065, 8
+    box; writer, 'CageStrut', 'LanternBrass', (vector3; 0.022, 0.235, 0.022)
+    writer.subresource; 'TorusMesh', 'LanternLoop'
+    writer.property; 'material', (gd-sub; 'LanternBrass')
+    writer.property; 'inner_radius', (gd-float; 0.055)
+    writer.property; 'outer_radius', (gd-float; 0.079)
+    writer.property; 'rings', (gd-int; 20)
+    writer.property; 'ring_segments', (gd-int; 10)
+    writer.subresource; 'SphereMesh', 'LanternCore'
+    writer.property; 'material', (gd-sub; 'LanternGlow')
+    writer.property; 'radius', (gd-float; 0.107)
+    writer.property; 'height', (gd-float; 0.237)
+    writer.property; 'radial_segments', (gd-int; 12)
+    writer.property; 'rings', (gd-int; 7)
+
+private function collision; writer ref godot-text-writer, parent string
+    writer.node; 'Collision', 'CollisionShape3D', parent
+    writer.property; 'position', (vector3; 0.0, 0.81, 0.0)
+    writer.property; 'shape', (gd-sub; 'ActorCapsule')
+
+private function actor; writer ref godot-text-writer, name string, type string, x float64, z float64, yaw float64
+    writer.node; name, type, '.'
+    writer.property; 'position', (vector3; x, 0.0, z)
+    writer.property; 'rotation', (vector3; 0.0, yaw, 0.0)
+    if type == 'CharacterBody3D'
+        writer.property; 'motion_mode', (gd-int; 1)
+    collision; writer, name
+    writer.instance-node; 'Rig', 'ImportedCourier', name
+    writer.node; 'AnimationTree', 'AnimationTree', name
+    writer.property; 'tree_root', (gd-sub; 'CourierBlend')
+    writer.property; 'anim_player', (path; '../Rig/AnimationPlayer')
+    writer.property; 'callback_mode_process', (gd-int; 0)
+    writer.property; 'active', (gd-bool; true)
+    writer.node; 'Hand', 'BoneAttachment3D', name
+    writer.property; 'bone_name', (gd-string; 'Hand.R')
+    writer.property; 'use_external_skeleton', (gd-bool; true)
+    writer.property; 'external_skeleton', (path; '../Rig/Skeleton3D')
+    writer.node; 'Grip', 'Node3D', (name + '/Hand')
+    writer.property; 'position', (vector3; 0.0, -0.055, 0.0)
+
+private function lantern; writer ref godot-text-writer
+    writer.node; 'Lantern', 'Node3D', '.'
+    writer.property; 'position', (vector3; -2.8, 1.0, 0.61)
+    # The bail pivots in the fingers: follow the grip point, not wrist rotation.
+    writer.node; 'Hanging', 'Node3D', 'Lantern'
+    writer.property; 'top_level', (gd-bool; true)
+    writer.node; 'Pivot', 'RemoteTransform3D', 'Lantern'
+    writer.property; 'update_rotation', (gd-bool; false)
+    writer.property; 'update_scale', (gd-bool; false)
+    writer.property; 'remote_path', (path; '../Hanging')
+    mesh; writer, 'GripLoop', 'Lantern/Hanging', 'LanternLoop', 0.0, 0.0, 0.0
+    writer.property; 'rotation', (vector3; 1.5707963267948966, 0.0, 0.0)
+    mesh; writer, 'Neck', 'Lantern/Hanging', 'LanternNeck', 0.0, -0.096, 0.0
+    mesh; writer, 'Top', 'Lantern/Hanging', 'LanternCap', 0.0, -0.148, 0.0
+    mesh; writer, 'Core', 'Lantern/Hanging', 'LanternCore', 0.0, -0.251, 0.0
+    mesh; writer, 'Base', 'Lantern/Hanging', 'LanternCap', 0.0, -0.374, 0.0
+    mesh; writer, 'LeftStrut', 'Lantern/Hanging', 'CageStrut', -0.118, -0.261, 0.0
+    mesh; writer, 'RightStrut', 'Lantern/Hanging', 'CageStrut', 0.118, -0.261, 0.0
+    mesh; writer, 'FrontStrut', 'Lantern/Hanging', 'CageStrut', 0.0, -0.261, 0.118
+    mesh; writer, 'BackStrut', 'Lantern/Hanging', 'CageStrut', 0.0, -0.261, -0.118
+    writer.node; 'Light', 'OmniLight3D', 'Lantern/Hanging'
+    writer.property; 'position', (vector3; 0.0, -0.247, 0.0)
+    writer.property; 'light_color', (color; 1.0, 0.73, 0.26)
+    writer.property; 'light_energy', (gd-float; 0.83)
+    writer.property; 'omni_range', (gd-float; 2.0)
+    writer.property; 'omni_attenuation', (gd-float; 1.25)
+
+function write-courier; writer ref godot-text-writer
+    writer.scene;
+    writer.external; 'PackedScene', 'res://assets/courier.gltf', 'ImportedCourier'
+    view-resources; writer
+    platform-resources; writer
+    lantern-resources; writer
+    animation-resources; writer
+    hud-resources; writer
+    writer.subresource; 'CapsuleShape3D', 'ActorCapsule'
+    writer.property; 'radius', (gd-float; 0.26)
+    writer.property; 'height', (gd-float; 1.62)
+    writer.node; 'Courier', 'TerraneSpatialController'
+    writer.property; 'ready_key', (gd-name; 'courier.game')
+    writer.property; 'physics_key', (gd-name; 'courier.game')
+    write-view; writer
+    write-platform; writer
+    actor; writer, 'Giver', 'CharacterBody3D', -2.8, 0.32, -1.5707963267948966
+    actor; writer, 'Receiver', 'StaticBody3D', 2.0, 0.68, 1.5707963267948966
+    lantern; writer
+    write-hud; writer

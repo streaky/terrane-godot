@@ -3,6 +3,7 @@ namespace rigid-physics-test
 from /streaky/godot import physics-point-3d, scene-error, scene-node-3d, scene-pose-3d, scene-vector-3d
 from /streaky/godot import cast-body-ray-3d, rigid-point-3d, reset-rigid-body-3d
 from /streaky/godot import register-editor-behavior, register-spatial-ready, register-spatial-physics
+from /streaky/godot import move-character-and-slide-3d
 
 private function required-child scene-node-3d throws scene-error; root scene-node-3d, name string
     child = root.child; name
@@ -16,6 +17,7 @@ private class bodies
     detached scene-node-3d
     stale scene-node-3d
     plain scene-node-3d
+    character scene-node-3d
 
     function construct throws scene-error; root scene-node-3d
         this.query = required-child; root, 'Query'
@@ -23,6 +25,7 @@ private class bodies
         this.detached = required-child; root, 'Detached'
         this.stale = required-child; root, 'Stale'
         this.plain = required-child; root, 'Plain'
+        this.character = required-child; root, 'CharacterFrame/Character'
 
 private class fixture-state
     nodes (shared ref bodies)|none = none
@@ -131,11 +134,48 @@ private function probe string throws scene-error; nodes shared ref bodies, comma
             return rejected-reset-diagnostic; nodes.target, pose
     return 'ok'
 
+private function probe-character-displacement throws scene-error; body scene-node-3d, velocity scene-vector-3d
+    before = body.world-position;
+    displacement = move-character-and-slide-3d; body, velocity
+    after = body.world-position;
+    dx = displacement.x - (after.x - before.x)
+    dy = displacement.y - (after.y - before.y)
+    dz = displacement.z - (after.z - before.z)
+    if not (dx * dx + dy * dy + dz * dz < 0.000001)
+        throw scene-error; 'Returned displacement did not match the world-space position change'
+
+private function probe-motion string throws scene-error; nodes shared ref bodies, command string
+    velocity = instance scene-vector-3d; 18.0, 0.0, 12.0
+    switch command
+        case 'character-move'
+            probe-character-displacement; nodes.character, velocity
+        case 'character-outside'
+            move-character-and-slide-3d; nodes.character, velocity
+        case 'character-unavailable'
+            move-character-and-slide-3d; nodes.character, velocity
+        case 'character-wrong-class'
+            move-character-and-slide-3d; nodes.plain, velocity
+        case 'character-nan'
+            invalid float64 = rust
+                f64::NAN
+            move-character-and-slide-3d; nodes.character, (instance scene-vector-3d; 18.0, invalid, 12.0)
+        case 'character-infinite'
+            invalid float64 = rust
+                f64::INFINITY
+            move-character-and-slide-3d; nodes.character, (instance scene-vector-3d; 18.0, invalid, 12.0)
+        case 'character-overflow'
+            invalid float64 = rust
+                f64::MAX
+            move-character-and-slide-3d; nodes.character, (instance scene-vector-3d; 18.0, invalid, 12.0)
+        case else
+            return probe; nodes, command
+    return 'ok'
+
 private function run-probe string; state shared ref fixture-state, command string
     nodes = state.nodes
     if nodes != none
         try
-            return probe; nodes, command
+            return probe-motion; nodes, command
         catch scene-error as error
             return error.message
     return 'Fixture bodies not captured'
@@ -153,7 +193,7 @@ function main;
             state.request = ''
             state.result = run-probe; state, command
     dispatch = function string; command string
-        if command == 'outside'
+        if command == 'outside' or command == 'character-outside'
             return run-probe; state, command
         if command == 'result'
             return state.result

@@ -1,0 +1,371 @@
+namespace courier
+
+from /core/collections import unordered-map, unordered-set
+from /core/errors import integer-conversion-overflow
+from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, scene-pose-3d, scene-reparent-mode, scene-vector-3d
+from /streaky/godot import connect-raw-key, register-scene-ready, register-spatial-ready, register-spatial-physics, set-text
+from /streaky/godot import move-character-and-slide-3d, set-animation-blend, start-animation-one-shot, cancel-animation-one-shot
+
+enum handoff-state
+    carrying
+    reaching
+    interrupted
+    delivered
+
+private function key-a int64;
+    return 65
+
+private function key-d int64;
+    return 68
+
+private function key-s int64;
+    return 83
+
+private function key-w int64;
+    return 87
+
+private function key-left int64;
+    return 4194319
+
+private function key-up int64;
+    return 4194320
+
+private function key-right int64;
+    return 4194321
+
+private function key-down int64;
+    return 4194322
+
+private function reaching bool; state handoff-state
+    match state
+        case handoff-state::reaching
+            return true
+        case else
+            return false
+
+private function delivered bool; state handoff-state
+    match state
+        case handoff-state::delivered
+            return true
+        case else
+            return false
+
+private function require-node scene-node-3d throws scene-error; root scene-node-3d, path string
+    node = root.child; path
+    if node != none
+        return node
+    throw instance scene-error; 'missing courier node ' + path
+
+private function require-hud scene-node-2d throws scene-error; root scene-node-3d
+    node = root.child-node-2d; 'Hud'
+    if node != none
+        return node
+    throw instance scene-error; 'missing courier HUD'
+
+private function zero-vector scene-vector-3d;
+    return instance scene-vector-3d; 0.0, 0.0, 0.0
+
+private function upright-pose scene-pose-3d; forward-x float64, forward-z float64, position scene-vector-3d
+    right = instance scene-vector-3d; -forward-z, 0.0, forward-x
+    up = instance scene-vector-3d; 0.0, 1.0, 0.0
+    back = instance scene-vector-3d; -forward-x, 0.0, -forward-z
+    return instance scene-pose-3d; right, up, back, position
+
+private class courier-game
+    giver scene-node-3d
+    receiver scene-node-3d
+    giver-grip scene-node-3d
+    receiver-grip scene-node-3d
+    lantern scene-node-3d
+    hud scene-node-2d
+    giver-home scene-pose-3d
+    receiver-position scene-vector-3d
+    mark scene-vector-3d
+    grip-pose scene-pose-3d
+    state handoff-state = handoff-state::carrying
+    held unordered-set of int64 = unordered-set;
+    reach-requested bool = false
+    reset-requested bool = false
+    reach-time float64 = 0.0
+    receiver-time-left float64 = 0.0
+    facing-x float64 = 1.0
+    facing-z float64 = 0.0
+    blend float64 = 0.0
+    hud-status string = ''
+    hud-walk int = -1
+    hud-distance int = -1
+    hud-blocked bool = false
+    failed bool = false
+
+    function construct throws scene-error; root scene-node-3d
+        giver = require-node; root, 'Giver'
+        receiver = require-node; root, 'Receiver'
+        this.giver = giver
+        this.receiver = receiver
+        this.giver-grip = require-node; giver, 'Hand/Grip'
+        this.receiver-grip = require-node; receiver, 'Hand/Grip'
+        this.lantern = require-node; root, 'Lantern'
+        this.hud = require-hud; root
+        this.giver-home = giver.world-pose;
+        this.receiver-position = receiver.world-position;
+        mark = require-node; root, 'HandoffMark'
+        this.mark = mark.world-position;
+        # Identity in grip space: the lantern attachment matches the wrist grip.
+        this.grip-pose = upright-pose; 0.0, -1.0, (zero-vector;)
+
+private function place-lantern throws scene-error; game shared ref courier-game, grip scene-node-3d
+    game.lantern.reparent; grip, scene-reparent-mode::keep-world
+    game.lantern.set-local-pose; game.grip-pose
+
+private function clear-held-keys; game shared ref courier-game
+    if game.held.length != 0
+        game.held = unordered-set;
+
+private function on-key bool; game shared ref courier-game, key int64, pressed bool, echo bool
+    if game.failed
+        return false
+    key-space int64 = 32
+    key-r int64 = 82
+    if key == key-space
+        if pressed and not echo
+            game.reach-requested = true
+        return true
+    if key == key-r
+        if pressed and not echo
+            game.reset-requested = true
+        return true
+    if key == (key-a;) or key == (key-d;) or key == (key-s;) or key == (key-w;) or (key >= (key-left;) and key <= (key-down;))
+        if not echo
+            if pressed
+                game.held.add; key
+            else
+                game.held.remove; key
+        return true
+    return false
+
+private function directed-velocity scene-vector-3d|none; game shared ref courier-game
+    x float64 = 0.0
+    z float64 = 0.0
+    if (game.held.contains; (key-a;)) or (game.held.contains; (key-left;))
+        x = x - 1.0
+    if (game.held.contains; (key-d;)) or (game.held.contains; (key-right;))
+        x = x + 1.0
+    if (game.held.contains; (key-w;)) or (game.held.contains; (key-up;))
+        z = z - 1.0
+    if (game.held.contains; (key-s;)) or (game.held.contains; (key-down;))
+        z = z + 1.0
+    if x == 0.0 and z == 0.0
+        return none
+    gain = (walk-speed;) / (x.hypotenuse; z)
+    return instance scene-vector-3d; x * gain, 0.0, z * gain
+
+private function walk-speed float64;
+    return 2.0
+
+private function reach-range float64;
+    return 0.30
+
+private function plant-velocity scene-vector-3d|none; game shared ref courier-game, position scene-vector-3d, seconds float64
+    x = game.mark.x - position.x
+    z = game.mark.z - position.z
+    distance = x.hypotenuse; z
+    if distance < 0.001
+        return none
+    # Approach the painted mark without overshooting or bypassing collisions.
+    gain = 1.0 / seconds
+    if distance * gain > (walk-speed;)
+        gain = (walk-speed;) / distance
+    return instance scene-vector-3d; x * gain, 0.0, z * gain
+
+private function grips-aligned bool throws scene-error; game shared ref courier-game
+    giving = game.giver-grip.world-position;
+    receiving = game.receiver-grip.world-position;
+    x = giving.x - receiving.x
+    y = giving.y - receiving.y
+    z = giving.z - receiving.z
+    # Keep this limit in sync with the courier playtest's transfer check.
+    max-distance = 0.13
+    return x * x + y * y + z * z <= max-distance * max-distance
+
+private function interrupt-reach throws scene-error; game shared ref courier-game
+    cancel-animation-one-shot; game.giver, 'AnimationTree', 'Reach'
+    game.state = handoff-state::interrupted
+
+private function face throws scene-error; game shared ref courier-game, x float64, z float64, position scene-vector-3d
+    if game.facing-x != x or game.facing-z != z
+        game.giver.set-world-pose; (upright-pose; x, z, position)
+        game.facing-x = x
+        game.facing-z = z
+
+private function update-blend throws scene-error; game shared ref courier-game, speed float64
+    amount = speed / (walk-speed;)
+    if amount < 0.015
+        amount = 0.0
+    else if amount > 0.995
+        amount = 1.0
+    if amount != game.blend
+        set-animation-blend; game.giver, 'AnimationTree', 'Locomotion', amount
+        game.blend = amount
+
+private function status-text string; game shared ref courier-game, in-range bool
+    match game.state
+        case handoff-state::delivered
+            return 'DELIVERED  /  R to go again'
+        case handoff-state::reaching
+            return 'REACHING  /  Step back to interrupt'
+        case handoff-state::interrupted
+            if not in-range
+                return 'INTERRUPTED  /  Lantern kept — return to the receiver'
+        case handoff-state::carrying
+            if not in-range
+                return 'CARRYING  /  Walk around the barrier'
+    if game.receiver-time-left > 0.0
+        return 'INTERRUPTED  /  Lantern kept — let the receiver finish'
+    return 'IN RANGE  /  SPACE to reach'
+
+private function show-hud throws scene-error; game shared ref courier-game, distance float64, in-range bool, blocked bool
+    status = status-text; game, in-range
+    if game.hud-status != status
+        if not (set-text; game.hud, 'Header/Status', status)
+            throw instance scene-error; 'could not update courier status'
+        game.hud-status = status
+    walk int = 0
+    decimeters int = 0
+    try
+        walk = (game.blend * 100.0).round;
+        decimeters = (distance * 10.0).round;
+    catch integer-conversion-overflow
+        throw instance scene-error; 'invalid courier telemetry'
+    if walk != game.hud-walk or decimeters != game.hud-distance or blocked != game.hud-blocked
+        telemetry = 'WALK ' + (walk.to-string;) + '%   /   DISTANCE ' + (decimeters.to-string;) + ' dm'
+        if blocked
+            telemetry = telemetry + '   /   BLOCKED'
+        if not (set-text; game.hud, 'Header/Telemetry', telemetry)
+            throw instance scene-error; 'could not update courier telemetry'
+        game.hud-walk = walk
+        game.hud-distance = decimeters
+        game.hud-blocked = blocked
+
+private function reset throws scene-error; game shared ref courier-game
+    cancel-animation-one-shot; game.giver, 'AnimationTree', 'Reach'
+    cancel-animation-one-shot; game.receiver, 'AnimationTree', 'Reach'
+    if delivered; game.state
+        place-lantern; game, game.giver-grip
+    game.giver.set-world-pose; game.giver-home
+    game.facing-x = 1.0
+    game.facing-z = 0.0
+    clear-held-keys; game
+    game.reach-requested = false
+    game.reset-requested = false
+    game.reach-time = 0.0
+    game.receiver-time-left = 0.0
+    game.state = handoff-state::carrying
+
+private function tick-game throws scene-error; game shared ref courier-game, seconds float64
+    if game.receiver-time-left > 0.0
+        game.receiver-time-left = game.receiver-time-left - seconds
+    if game.reset-requested
+        reset; game
+    position = game.giver.world-position;
+    direction = directed-velocity; game
+    velocity = direction
+    if velocity == none and (reaching; game.state)
+        velocity = plant-velocity; game, position, seconds
+    displacement = zero-vector;
+    if velocity != none
+        displacement = move-character-and-slide-3d; game.giver, velocity
+        position = game.giver.world-position;
+    distance = (position.x - game.mark.x).hypotenuse; (position.z - game.mark.z)
+    in-range = distance <= (reach-range;)
+    travel = displacement.x.hypotenuse; displacement.z
+    speed = travel / seconds
+    update-blend; game, speed
+
+    reach-requested = game.reach-requested
+    game.reach-requested = false
+    if reaching; game.state
+        receiver = game.receiver-position
+        dx = position.x - receiver.x
+        dz = position.z - receiver.z
+        retreat = direction != none and (dx * displacement.x + dz * displacement.z) > 0.004
+        if not in-range or retreat
+            interrupt-reach; game
+        else
+            # The .75s release occurs once both authored wrists have settled.
+            game.reach-time = game.reach-time + seconds
+            if game.reach-time >= 0.75
+                if grips-aligned; game
+                    place-lantern; game, game.receiver-grip
+                    game.state = handoff-state::delivered
+                else
+                    interrupt-reach; game
+    else if not (delivered; game.state) and reach-requested and in-range and game.receiver-time-left <= 0.0
+        face; game, 1.0, 0.0, position
+        start-animation-one-shot; game.giver, 'AnimationTree', 'Reach'
+        # The receiver completes its gesture even if the giver backs away.
+        start-animation-one-shot; game.receiver, 'AnimationTree', 'Reach'
+        game.receiver-time-left = 1.2
+        game.reach-time = 0.0
+        game.state = handoff-state::reaching
+    if not (reaching; game.state) and travel > 0.001
+        face; game, displacement.x / travel, displacement.z / travel, position
+    blocked = speed < 0.03 and direction != none
+    show-hud; game, distance, in-range, blocked
+
+private class game-entry
+    root scene-node-3d
+    game shared ref courier-game
+
+    function construct; root scene-node-3d, game shared ref courier-game
+        this.root = root
+        this.game = game
+
+private class active-games
+    by-root unordered-map of int64, game-entry = unordered-map;
+
+    mutable function enter throws scene-error; root scene-node-3d
+        for id in (this.by-root.keys;)
+            previous = this.by-root.get.checked; id
+            if previous != none
+                if not (previous.root.is-live;)
+                    this.by-root.remove.checked; id
+        game = shared ref (instance courier-game; root)
+        place-lantern; game, game.giver-grip
+        handler = function bool; key int64, pressed bool, echo bool
+            return on-key; game, key, pressed, echo
+        interrupted = function;
+            clear-held-keys; game
+        if not (connect-raw-key; game.hud, handler, interrupted)
+            throw instance scene-error; 'could not connect courier keyboard controls'
+        this.by-root.set; (root.identity;), (instance game-entry; root, game)
+
+    mutable function tick; root scene-node-3d, seconds float64
+        entry = this.by-root.get.checked; (root.identity;)
+        if entry != none
+            game = entry.game
+            if not game.failed
+                try
+                    tick-game; game, seconds
+                catch scene-error as error
+                    game.failed = true
+                    set-text; game.hud, 'Header/Status', 'COURIER STOPPED'
+                    print; 'Courier: ' + error.message
+
+function main;
+    games = shared ref (instance active-games;)
+    # Raw keys need a Node2D owner; the HUD's ready behavior must be registered
+    # even though the spatial root wires its controls.
+    hud-ready = function; hud scene-node-2d
+        return
+    ready = function; root scene-node-3d
+        try
+            games.enter; root
+        catch scene-error as error
+            print; 'Courier: ' + error.message
+    tick = function; root scene-node-3d, seconds float64
+        games.tick; root, seconds
+    hud-registered = register-scene-ready; 'courier.hud', hud-ready
+    ready-registered = register-spatial-ready; 'courier.game', ready
+    physics-registered = register-spatial-physics; 'courier.game', tick
+    if not (hud-registered and ready-registered and physics-registered)
+        print; 'Courier: could not register callbacks'

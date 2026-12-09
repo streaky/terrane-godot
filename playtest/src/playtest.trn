@@ -101,6 +101,18 @@ public function key-right int64;
     return rust
         crate::playtest_bridge::key_code(::godot::global::Key::RIGHT)
 
+public function key-up int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::UP)
+
+public function key-down int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::DOWN)
+
+public function key-r int64;
+    return rust
+        crate::playtest_bridge::key_code(::godot::global::Key::R)
+
 public function key-space int64;
     return rust
         crate::playtest_bridge::key_code(::godot::global::Key::SPACE)

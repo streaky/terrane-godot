@@ -1,0 +1,177 @@
+namespace courier-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-int, gd-sub
+
+function vector3 godot-value; x float64, y float64, z float64
+    return gd-call; 'Vector3', (list; (gd-float; x), (gd-float; y), (gd-float; z))
+
+function color godot-value; red float64, green float64, blue float64, alpha float64 = 1.0
+    return gd-call; 'Color', (list; (gd-float; red), (gd-float; green), (gd-float; blue), (gd-float; alpha))
+
+private function paint; writer ref godot-text-writer, id string, tint godot-value, metal float64 = 0.0
+    writer.subresource; 'StandardMaterial3D', id
+    writer.property; 'albedo_color', move tint
+    writer.property; 'roughness', (gd-float; 0.7)
+    writer.property; 'metallic', (gd-float; metal)
+
+function glow; writer ref godot-text-writer, id string, red float64, green float64, blue float64, strength float64
+    paint; writer, id, (color; red, green, blue)
+    writer.property; 'emission_enabled', (gd-bool; true)
+    writer.property; 'emission', (color; red, green, blue)
+    writer.property; 'emission_energy_multiplier', (gd-float; strength)
+
+function box; writer ref godot-text-writer, id string, material string, size godot-value
+    writer.subresource; 'BoxMesh', id
+    writer.property; 'material', (gd-sub; material)
+    writer.property; 'size', move size
+
+function cylinder; writer ref godot-text-writer, id string, material string, radius float64, height float64, sides int64
+    writer.subresource; 'CylinderMesh', id
+    writer.property; 'material', (gd-sub; material)
+    writer.property; 'top_radius', (gd-float; radius)
+    writer.property; 'bottom_radius', (gd-float; radius)
+    writer.property; 'height', (gd-float; height)
+    writer.property; 'radial_segments', (gd-int; sides)
+    writer.property; 'rings', (gd-int; 0)
+
+function mesh; writer ref godot-text-writer, name string, parent string, resource string, x float64, y float64, z float64
+    writer.node; name, 'MeshInstance3D', parent
+    writer.property; 'mesh', (gd-sub; resource)
+    writer.property; 'position', (vector3; x, y, z)
+
+private function box-shape; writer ref godot-text-writer, id string, size godot-value
+    writer.subresource; 'BoxShape3D', id
+    writer.property; 'size', move size
+
+private function structural-box; writer ref godot-text-writer, id string, material string, x float64, y float64, z float64
+    box; writer, id, material, (vector3; x, y, z)
+    box-shape; writer, (id + 'Shape'), (vector3; x, y, z)
+
+function platform-resources; writer ref godot-text-writer
+    paint; writer, 'FloorPaint', (color; 0.16, 0.23, 0.29)
+    paint; writer, 'BasePaint', (color; 0.075, 0.12, 0.17), 0.24
+    paint; writer, 'RimPaint', (color; 0.21, 0.34, 0.41), 0.18
+    paint; writer, 'BarrierPaint', (color; 0.30, 0.22, 0.19)
+    paint; writer, 'BarPaint', (color; 0.99, 0.59, 0.22), 0.11
+    paint; writer, 'PadPaint', (color; 0.17, 0.31, 0.36)
+    glow; writer, 'GuidePaint', 0.22, 0.80, 0.89, 0.32
+    glow; writer, 'AmberPaint', 1.0, 0.54, 0.23, 0.35
+    structural-box; writer, 'Deck', 'FloorPaint', 9.5, 0.24, 5.2
+    box; writer, 'Footing', 'BasePaint', (vector3; 9.72, 0.46, 5.4)
+    box; writer, 'Apron', 'RimPaint', (vector3; 9.82, 0.10, 5.48)
+    structural-box; writer, 'LongRim', 'RimPaint', 9.5, 0.16, 0.13
+    structural-box; writer, 'EndRim', 'RimPaint', 0.13, 0.16, 4.85
+    box; writer, 'RimLight', 'GuidePaint', (vector3; 0.26, 0.04, 0.04)
+    structural-box; writer, 'Barrier', 'BarrierPaint', 0.50, 0.74, 1.38
+    box; writer, 'BarrierCap', 'BarPaint', (vector3; 0.51, 0.085, 1.40)
+    box; writer, 'HazardStripe', 'BarrierPaint', (vector3; 0.51, 0.012, 0.105)
+    box; writer, 'BarrierStripe', 'AmberPaint', (vector3; 0.045, 0.20, 0.06)
+    box; writer, 'RouteDash', 'GuidePaint', (vector3; 0.17, 0.009, 0.046)
+    cylinder; writer, 'PadRing', 'GuidePaint', 0.56, 0.013, 40
+    cylinder; writer, 'ReceiverRing', 'AmberPaint', 0.56, 0.013, 40
+    cylinder; writer, 'PadInset', 'PadPaint', 0.51, 0.014, 40
+    box; writer, 'HandoffDiamond', 'GuidePaint', (vector3; 0.45, 0.013, 0.45)
+    box; writer, 'HandoffInset', 'PadPaint', (vector3; 0.39, 0.014, 0.39)
+
+private function static-box; writer ref godot-text-writer, name string, resource string, x float64, y float64, z float64
+    writer.node; name, 'StaticBody3D', 'Platform'
+    writer.property; 'position', (vector3; x, y, z)
+    path = 'Platform/' + name
+    mesh; writer, 'Face', path, resource, 0.0, 0.0, 0.0
+    writer.node; 'Collision', 'CollisionShape3D', path
+    writer.property; 'shape', (gd-sub; (resource + 'Shape'))
+
+private function station-ring; writer ref godot-text-writer, name string, resource string, x float64, z float64
+    mesh; writer, (name + 'Ring'), 'Platform', resource, x, 0.0065, z
+    mesh; writer, (name + 'Inset'), 'Platform', 'PadInset', x, 0.008, z
+
+function write-platform; writer ref godot-text-writer
+    writer.node; 'Platform', 'Node3D', '.'
+    mesh; writer, 'Footing', 'Platform', 'Footing', 0.0, -0.46, 0.0
+    mesh; writer, 'Apron', 'Platform', 'Apron', 0.0, -0.25, 0.0
+    static-box; writer, 'Deck', 'Deck', 0.0, -0.12, 0.0
+    static-box; writer, 'BackRim', 'LongRim', 0.0, 0.08, -2.48
+    static-box; writer, 'FrontRim', 'LongRim', 0.0, 0.08, 2.48
+    static-box; writer, 'LeftRim', 'EndRim', -4.64, 0.08, 0.0
+    static-box; writer, 'RightRim', 'EndRim', 4.64, 0.08, 0.0
+    tick int64 = 0
+    x = -4.25
+    while tick < 18
+        mesh; writer, "ApronLight{tick}", 'Platform', 'RimLight', x, -0.25, 2.745
+        mesh; writer, "RearLight{tick}", 'Platform', 'RimLight', x, 0.166, -2.48
+        tick = tick + 1
+        x = x + 0.5
+
+    static-box; writer, 'Barrier', 'Barrier', -1.20, 0.37, 0.32
+    mesh; writer, 'Cap', 'Platform/Barrier', 'BarrierCap', 0.0, 0.315, 0.0
+    tick = 0
+    z = -0.48
+    while tick < 4
+        mesh; writer, "ApproachStripe{tick}", 'Platform/Barrier', 'BarrierStripe', -0.250, 0.074, z
+        writer.property; 'rotation', (vector3; 0.54, 0.0, 0.0)
+        mesh; writer, "HazardStripe{tick}", 'Platform/Barrier', 'HazardStripe', 0.0, 0.36, z
+        writer.property; 'rotation', (vector3; 0.0, 0.48, 0.0)
+        tick = tick + 1
+        z = z + 0.32
+    for side in (list; -1.0, 1.0)
+        name = 'NearStripe'
+        if side < 0.0
+            name = 'FarStripe'
+        mesh; writer, name, 'Platform/Barrier', 'BarrierStripe', 0.0, 0.074, (side * 0.69)
+        writer.property; 'rotation', (vector3; 0.54, 1.5707963267948966, 0.0)
+
+    station-ring; writer, 'Dispatch', 'PadRing', -2.8, 0.32
+    station-ring; writer, 'Receiving', 'ReceiverRing', 2.0, 0.68
+    tick = 0
+    x = -2.66
+    while tick <= 10
+        mesh; writer, "RouteDash{tick}", 'Platform', 'RouteDash', x, 0.006, -1.30
+        tick = tick + 1
+        x = x + 0.35
+    tick = 0
+    z = -0.95
+    while tick < 3
+        mesh; writer, "RouteEntry{tick}", 'Platform', 'RouteDash', -2.66, 0.006, z
+        writer.property; 'rotation', (vector3; 0.0, 1.5707963267948966, 0.0)
+        mesh; writer, "RouteExit{tick}", 'Platform', 'RouteDash', 0.84, 0.006, z
+        writer.property; 'rotation', (vector3; 0.0, 1.5707963267948966, 0.0)
+        tick = tick + 1
+        z = z + 0.35
+
+    writer.node; 'HandoffMark', 'Node3D', '.'
+    writer.property; 'position', (vector3; 0.84, 0.0, 0.32)
+    mesh; writer, 'Outline', 'HandoffMark', 'HandoffDiamond', 0.0, 0.0065, 0.0
+    writer.property; 'rotation', (vector3; 0.0, 0.7853981633974483, 0.0)
+    mesh; writer, 'Inset', 'HandoffMark', 'HandoffInset', 0.0, 0.008, 0.0
+    writer.property; 'rotation', (vector3; 0.0, 0.7853981633974483, 0.0)
+    mesh; writer, 'Center', 'HandoffMark', 'RouteDash', 0.0, 0.016, 0.0
+
+function view-resources; writer ref godot-text-writer
+    writer.subresource; 'Environment', 'NightSky'
+    writer.property; 'background_mode', (gd-int; 1)
+    writer.property; 'background_color', (color; 0.058, 0.090, 0.14)
+    writer.property; 'ambient_light_source', (gd-int; 2)
+    writer.property; 'ambient_light_color', (color; 0.63, 0.77, 1.0)
+    writer.property; 'ambient_light_energy', (gd-float; 0.51)
+
+function write-view; writer ref godot-text-writer
+    writer.node; 'WorldEnvironment', 'WorldEnvironment', '.'
+    writer.property; 'environment', (gd-sub; 'NightSky')
+    writer.node; 'Key', 'DirectionalLight3D', '.'
+    writer.property; 'rotation', (vector3; -0.91, -0.55, 0.0)
+    writer.property; 'light_color', (color; 1.0, 0.91, 0.82)
+    writer.property; 'light_energy', (gd-float; 1.2)
+    writer.property; 'shadow_enabled', (gd-bool; true)
+    writer.property; 'directional_shadow_mode', (gd-int; 0)
+    writer.property; 'directional_shadow_max_distance', (gd-float; 24.0)
+    writer.node; 'Rim', 'DirectionalLight3D', '.'
+    writer.property; 'rotation', (vector3; -0.32, 2.65, 0.0)
+    writer.property; 'light_color', (color; 0.42, 0.79, 1.0)
+    writer.property; 'light_energy', (gd-float; 0.65)
+    writer.node; 'Camera3D', 'Camera3D', '.'
+    writer.property; 'position', (vector3; 0.0, 5.17, 8.5)
+    writer.property; 'rotation', (vector3; -0.49, 0.0, 0.0)
+    writer.property; 'projection', (gd-int; 1)
+    writer.property; 'size', (gd-float; 6.75)
+    writer.property; 'current', (gd-bool; true)
