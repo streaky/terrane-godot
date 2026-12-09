@@ -1,0 +1,107 @@
+namespace terrain-configure
+
+from /streaky/godot-authoring import godot-text-writer, gd-bool, gd-int, gd-string, gd-sub
+
+# Project the lane and survey grid onto the actual terrain. Markings rise and fall
+# with the mesh, including at the seam, and never contribute collision.
+private function track-shader string;
+    return >>
+        shader_type spatial;
+        varying vec3 ground;
+
+        void vertex() {
+            ground = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+        }
+
+        float stripe(float distance_to_center, float width) {
+            float aa = max(fwidth(distance_to_center), 0.002);
+            return 1.0 - smoothstep(width, width + aa, distance_to_center);
+        }
+
+        void fragment() {
+            vec2 xy = ground.xz;
+            float lane = 1.0 - smoothstep(1.72, 1.96, abs(xy.y));
+            float relief = smoothstep(-1.0, 1.9, ground.y);
+            vec3 soil = mix(vec3(0.12, 0.23, 0.25), vec3(0.36, 0.45, 0.39), relief);
+            soil *= mix(0.90, 1.0, step(0.0, xy.x));
+            vec3 base = mix(soil, mix(vec3(0.20, 0.28, 0.31), vec3(0.40, 0.42, 0.37), relief), lane);
+
+            vec2 cell = abs(fract(xy + 0.5) - 0.5);
+            float grid = max(stripe(cell.x, 0.012), stripe(cell.y, 0.012));
+            base = mix(base, vec3(0.47, 0.61, 0.58), grid * mix(0.32, 0.14, lane));
+
+            float dash = 1.0 - smoothstep(0.48, 0.56, abs(mod(xy.x, 2.0) - 1.0));
+            float shoulders = stripe(abs(abs(xy.y) - 1.72), 0.035) * dash;
+            float finish = stripe(abs(abs(xy.x) - 12.0), 0.064) * lane;
+            base = mix(base, vec3(0.91, 0.66, 0.32), 0.60 * max(shoulders, finish));
+
+            float seam_dash = 1.0 - smoothstep(0.28, 0.36, abs(fract(xy.y + 0.5) - 0.5));
+            float seam = stripe(abs(xy.x), 0.042) * seam_dash;
+            ALBEDO = mix(base, vec3(0.32, 0.88, 0.83), seam * 0.82);
+            ROUGHNESS = 0.94;
+        }
+
+function course-resources; writer ref godot-text-writer
+    writer.subresource; 'Shader', 'SurveyTrackShader'
+    writer.property; 'code', (gd-string; (track-shader;))
+    writer.subresource; 'ShaderMaterial', 'SurveyTrack'
+    writer.property; 'shader', (gd-sub; 'SurveyTrackShader')
+
+    paint; writer, 'StandPaint', (color; 0.17, 0.25, 0.30), 0.76
+    paint; writer, 'GatePaint', (color; 0.31, 0.89, 0.83), 0.68, true
+    paint; writer, 'MarkerPaint', (color; 1.0, 0.68, 0.27), 0.68, true
+    # Keep the footprint legible even when a steep edit hides a corner.
+    paint; writer, 'BrushPaint', (color; 1.0, 0.82, 0.28, 0.90), 0.7, true
+    writer.property; 'transparency', (gd-int; 1)
+    writer.property; 'no_depth_test', (gd-bool; true)
+    box; writer, 'StandFoot', 'StandPaint', 0.62, 0.18, 0.48
+    box; writer, 'StandPost', 'StandPaint', 0.16, 1.12, 0.16
+    box; writer, 'SurveyBeacon', 'GatePaint', 0.38, 0.19, 0.31
+    box; writer, 'LaneBeacon', 'MarkerPaint', 0.38, 0.19, 0.31
+    box; writer, 'BracketX', 'BrushPaint', 0.49, 0.035, 0.072
+    box; writer, 'BracketZ', 'BrushPaint', 0.072, 0.035, 0.49
+    box; writer, 'BracketPost', 'BrushPaint', 0.072, 0.34, 0.072
+    box; writer, 'BrushCenter', 'BrushPaint', 0.16, 0.038, 0.16
+
+private function chunk; writer ref godot-text-writer, name string, x float64
+    writer.node; name, 'Node3D', '.'
+    position; writer, x, 0.0, -8.0
+    writer.node; 'Mesh', 'MeshInstance3D', name
+    writer.property; 'material_override', (gd-sub; 'SurveyTrack')
+    writer.node; 'Body', 'StaticBody3D', name
+    writer.property; 'collision_layer', (gd-int; 1)
+    writer.property; 'collision_mask', (gd-int; 0)
+    writer.node; 'Shape', 'CollisionShape3D', (name + '/Body')
+
+private function stand; writer ref godot-text-writer, name string, x float64, z float64, beacon string
+    writer.node; name, 'Node3D', '.'
+    position; writer, x, -0.28, z
+    mesh; writer, 'Foot', name, 'StandFoot', 0.0, 0.0, 0.0
+    mesh; writer, 'Post', name, 'StandPost', 0.0, 0.56, 0.0
+    mesh; writer, 'Beacon', name, beacon, 0.0, 1.12, 0.0
+
+function write-course; writer ref godot-text-writer
+    chunk; writer, 'TerrainWest', -16.0
+    chunk; writer, 'TerrainEast', 0.0
+    stand; writer, 'SeamNear', 0.0, 8.24, 'SurveyBeacon'
+    stand; writer, 'SeamFar', 0.0, -8.24, 'SurveyBeacon'
+    stand; writer, 'WestMarker', -12.0, -2.72, 'LaneBeacon'
+    stand; writer, 'EastMarker', 12.0, -2.72, 'LaneBeacon'
+
+private function bracket; writer ref godot-text-writer, name string, x float64, z float64
+    writer.node; name, 'Node3D', 'Brush'
+    position; writer, (x * 1.48), 0.0, (z * 1.48)
+    parent = 'Brush/' + name
+    mesh; writer, 'AlongX', parent, 'BracketX', (x * -0.21), 0.28, 0.0
+    mesh; writer, 'AlongZ', parent, 'BracketZ', 0.0, 0.28, (z * -0.21)
+    mesh; writer, 'Upright', parent, 'BracketPost', 0.0, 0.12, 0.0
+
+function write-brush; writer ref godot-text-writer
+    writer.node; 'Brush', 'Node3D', '.'
+    position; writer, 0.0, 0.06, 0.0
+    bracket; writer, 'NorthWest', -1.0, -1.0
+    bracket; writer, 'NorthEast', 1.0, -1.0
+    bracket; writer, 'SouthWest', -1.0, 1.0
+    bracket; writer, 'SouthEast', 1.0, 1.0
+    mesh; writer, 'Aim', 'Brush', 'BrushCenter', 0.0, 0.07, 0.0
+    rotation; writer, 0.0, 0.7853981633974483, 0.0

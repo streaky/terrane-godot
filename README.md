@@ -8,6 +8,8 @@
 
 Start with [Signal Run](#play-signal-run-in-2d) for a 2D pickup-and-delivery round, [Survey Station](#dispatch-a-survey-in-3d) for navigation, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, the [Observatory](#watch-a-day-at-the-observatory) for daylight, [Courier Handoff](#pass-a-lantern-between-couriers) for animated characters, or the [Target Room](#play-the-first-person-target-room) for first-person movement and hit detection. The [coverage guide](docs/coverage.md) maps their capabilities.
 
+The [Terrain Workbench](#sculpt-and-drive-a-persistent-track) combines live terrain editing with suspension physics and per-player saves.
+
 The examples build every `.tscn`, `.tres`, `project.godot`, and `.gdextension` they use from [Terrane source](docs/scene-authoring.md). The stages are disposable: edit the generators, not the generated files. Static versions live in regression fixtures, not in the example projects. This is an example policy, not a requirement for games using the library.
 
 ## Play Signal Run in 2D
@@ -96,6 +98,17 @@ godot --path "$project"
 ```
 
 Click to capture the mouse, use **WASD** to move, and click again to launch a pulse. Step clear of the pillar, aim at the amber panel, and fire. You can turn away while the bolt travels; the panel turns blue when the bolt arrives. **Escape** releases the mouse. See the [Target Room guide](docs/target-room.md) for controls and playtest instructions.
+
+## Sculpt and drive a persistent track
+
+```sh
+project=$(examples/terrain/build.sh)
+godot --path "$project"
+```
+
+In the [Terrain Workbench](docs/terrain-workbench.md), press **E** at the starting brush position to raise the ground where two chunks meet. Hold **D** to drive the suspension rig over the bump. Press **2** to see Bob's terrain, then **1** to return to Alice's.
+
+Both players use the same [immutable Terrane base map](examples/terrain/model/src/base-map.trn). Each player's file stores only the coordinates and replacement heights that differ from that map. Reopening the game restores Alice's edits to both the visible track and its collision surface; it doesn't restore the rig's position.
 
 ## Run the regression checks
 

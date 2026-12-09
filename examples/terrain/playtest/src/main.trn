@@ -1,0 +1,155 @@
+namespace terrain-playtest
+
+from /core/errors import throwable
+from /streaky/godot-playtest import playtest-error, playtest-timeline, on-frame, current-scene, node, pose-3d, text
+from /streaky/godot-playtest import key, key-a, key-d, key-r, quit, user-args, fail, physics-frame
+
+private class observations
+    chassis int64 = 0
+    front-wheel int64 = 0
+    rear-wheel int64 = 0
+    status int64 = 0
+    saw-west bool = false
+    saw-east bool = false
+    saw-chassis bool = false
+    west-height float64 = 0.0
+    east-height float64 = 0.0
+    chassis-height float64 = 0.0
+
+    mutable function measure-west bool throws playtest-error;
+        # Compare the same world-space windows in each process, not the same
+        # tick counts: climbing the ridge changes the rig's speed and pitch.
+        wheel = (pose-3d; this.front-wheel).origin
+        chassis = (pose-3d; this.chassis).origin
+        if wheel.x > -0.95 and wheel.x < -0.35
+            if not this.saw-west or wheel.y > this.west-height
+                this.west-height = wheel.y
+            this.saw-west = true
+        if chassis.x > -1.0 and chassis.x < 1.0
+            if not this.saw-chassis or chassis.y > this.chassis-height
+                this.chassis-height = chassis.y
+            this.saw-chassis = true
+        return chassis.x > 7.0
+
+    mutable function measure-east bool throws playtest-error;
+        # On the return trip the rear wheel leads. Observe it before the
+        # vehicle reaches the western chunk, so a bump there cannot lift it.
+        wheel = (pose-3d; this.rear-wheel).origin
+        if wheel.x > 0.35 and wheel.x < 0.95
+            if not this.saw-east or wheel.y > this.east-height
+                this.east-height = wheel.y
+            this.saw-east = true
+        return (pose-3d; this.chassis).origin.x < -3.0
+
+private function require throws playtest-error; condition bool, detail string
+    if not condition
+        throw instance playtest-error; detail
+
+private function expect-status; plan mutable ref playtest-timeline, seen shared ref observations, profile string, edits string, height string, read-only bool = false
+    check = function;
+        status = text; seen.status
+        require; (status.contains; 'PROFILE ' + profile) and (status.contains; 'EDITS ' + edits) and (status.contains; 'HEIGHT ' + height + ' m'), "Expected profile {profile} with {edits} edited samples at {height} m; saw {status}"
+        require; (status.contains; 'READ ONLY') == read-only, 'Unexpected profile write access: ' + status
+        if read-only
+            require; (status.contains; 'Load mismatch:'), 'An incompatible revision was not explained in the workbench: ' + status
+    plan.action; check
+
+private function drive; plan mutable ref playtest-timeline, seen shared ref observations
+    eastbound = function;
+        key; (key-d;), true
+    west-side = function bool;
+        return seen.measure-west;
+    stop-eastbound = function;
+        key; (key-d;), false
+    westbound = function;
+        key; (key-a;), true
+    east-side = function bool;
+        return seen.measure-east;
+    stop = function;
+        key; (key-a;), false
+        require; seen.saw-west and seen.saw-east and seen.saw-chassis, 'Did not observe chassis and wheel through both sides of the seam'
+        print; "terrain-drive {seen.west-height} {seen.east-height} {seen.chassis-height}"
+    plan.action; eastbound
+    plan.until; (physics-frame;), 480, west-side, 'The eastbound rig did not cross the seam'
+    plan.action; stop-eastbound
+    plan.physics; 48
+    plan.action; westbound
+    plan.until; (physics-frame;), 480, east-side, 'The westbound rig did not cross the seam'
+    plan.action; stop
+
+private function plan-phase playtest-timeline; phase string, capture-dir string
+    plan = instance playtest-timeline;
+    seen = shared ref (instance observations;)
+    raise-key int64 = 69
+    lower-key int64 = 81
+    alice-key int64 = 49
+    bob-key int64 = 50
+    observe = function;
+        scene = current-scene;
+        seen.chassis = node; scene, 'Chassis'
+        seen.front-wheel = node; scene, 'Chassis/WheelFL'
+        seen.rear-wheel = node; scene, 'Chassis/WheelRL'
+        seen.status = node; scene, 'HUD/Status'
+        require; (pose-3d; seen.chassis).origin.x < -9.0, 'The rig did not start west of the seam'
+    finish = function;
+        print; 'Terrain phase passed: ' + phase
+        quit; 0
+
+    plan.scene; 'res://workbench.tscn'
+    plan.physics; 72
+    plan.action; observe
+    if phase == 'alice-raise'
+        expect-status; plan, seen, 'ALICE', '0', '0.00'
+        plan.tap; raise-key
+        expect-status; plan, seen, 'ALICE', '13', '0.75'
+        plan.screenshot; capture-dir, 'ridge'
+    else if phase == 'bob-flat'
+        plan.tap; bob-key
+        expect-status; plan, seen, 'BOB', '0', '0.00'
+        drive; plan, seen
+    else if phase == 'alice-lower'
+        expect-status; plan, seen, 'ALICE', '13', '0.75'
+        drive; plan, seen
+        plan.tap; lower-key
+        expect-status; plan, seen, 'ALICE', '0', '0.00'
+    else if phase == 'alice-reset'
+        expect-status; plan, seen, 'ALICE', '0', '0.00'
+        drive; plan, seen
+        plan.tap; raise-key
+        expect-status; plan, seen, 'ALICE', '13', '0.75'
+        plan.tap; (key-r;)
+        expect-status; plan, seen, 'ALICE', '0', '0.00'
+    else if phase == 'alice-flat'
+        expect-status; plan, seen, 'ALICE', '0', '0.00'
+        drive; plan, seen
+    else if phase == 'incompatible-alice'
+        expect-status; plan, seen, 'ALICE', '0', '0.00', true
+        plan.tap; raise-key
+        expect-status; plan, seen, 'ALICE', '0', '0.00', true
+        plan.tap; bob-key
+        expect-status; plan, seen, 'BOB', '0', '0.00'
+        plan.tap; raise-key
+        expect-status; plan, seen, 'BOB', '13', '0.75'
+        plan.tap; alice-key
+        expect-status; plan, seen, 'ALICE', '0', '0.00', true
+    plan.action; finish
+    return move plan
+
+private function run-phase; timeline shared ref playtest-timeline
+    tick = function; frame int64
+        try
+            timeline.advance; frame
+        catch throwable as error
+            fail; (error.render;)
+    on-frame; tick
+
+function main;
+    args = user-args;
+    if args.length != 3
+        fail; 'Terrain playtest requires a descriptor, phase, and capture directory (empty for headless)'
+        return
+    phase = args[1]
+    if phase != 'alice-raise' and phase != 'bob-flat' and phase != 'alice-lower' and phase != 'alice-reset' and phase != 'alice-flat' and phase != 'incompatible-alice'
+        fail; 'Unknown terrain phase: ' + phase
+        return
+    run-phase; (shared ref (plan-phase; phase, args[2]))
