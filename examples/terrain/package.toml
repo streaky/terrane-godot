@@ -16,9 +16,3 @@ path = "model"
 
 [terrane-dependencies.example.suspension-model]
 path = "../suspension/model"
-
-[rust-dependencies.godot]
-version = "=0.5.5"
-features = ["api-4-7"]
-default-features = false
-effects = ["build"]

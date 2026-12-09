@@ -5,7 +5,8 @@ from /core/errors import decode-error
 from /core/filesystem import filesystem, filesystem-capability, filesystem-create-directories
 from /core/filesystem import filesystem-read-bounded, filesystem-symlink-metadata, filesystem-write-atomic
 from /core/filesystem/paths import path
-from /example/terrain-model import player-overlay, decode-overlay, encode-overlay
+from /example/terrain-model import player-overlay, decode-overlay, encode-overlay, overlay-file-size-limit
+from /streaky/godot import user-data-directory
 
 enum player-profile
     a
@@ -61,14 +62,6 @@ private class overlay-file
         this.message = move message
         this.snapshot = move snapshot
 
-# Godot owns the location of user://. Do not fall back to the working directory.
-private function user-data-root string|none;
-    return rust
-        use ::godot::classes::Os;
-        use ::godot::obj::Singleton;
-        let root = Os::singleton().get_user_data_dir().to_string();
-        std::path::Path::new(&root).is_absolute().then_some(root)
-
 private function profile-path path; root ref string, profile player-profile
     match profile
         case player-profile::a
@@ -84,8 +77,7 @@ private function read-overlay-file overlay-file; authority filesystem, target pa
         return instance overlay-file; 'unreadable', 'Cannot inspect the player save: ' + metadata.message
     if metadata.kind != 'regular-file'
         return instance overlay-file; 'unreadable', 'The player save is not a regular file.'
-    # 33×17 samples, each with at most three textual integers, plus the short header.
-    data = filesystem-read-bounded; authority, target, 16384
+    data = filesystem-read-bounded; authority, target, overlay-file-size-limit
     if data.failed
         if data.error-kind == 'file-too-large'
             return instance overlay-file; 'invalid', 'The player save exceeds the terrain overlay size limit.'
@@ -97,7 +89,7 @@ private function read-overlay-file overlay-file; authority filesystem, target pa
         return instance overlay-file; 'invalid', 'The player save is not valid UTF-8.'
 
 public function load-player-overlay overlay-load; profile player-profile
-    root = user-data-root;
+    root = user-data-directory;
     if root != none
         file = read-overlay-file; (filesystem-capability;), (profile-path; root, profile)
         snapshot = file.snapshot
@@ -114,10 +106,10 @@ public function load-player-overlay overlay-load; profile player-profile
         return instance overlay-load; file.problem, file.message
     return instance overlay-load; 'unreadable', 'The game user data directory is unavailable.'
 
-# Recheck the last load before replacing anything. Return the exact committed
-# snapshot so the caller never has to accept a later disk change as its own.
+# Assume one writer per profile. The recheck catches changes already on disk,
+# but it is not atomic with the replacement. Return our own written snapshot.
 public function save-player-overlay overlay-save; profile player-profile, expected ref overlay-snapshot, overlay ref player-overlay
-    root = user-data-root;
+    root = user-data-directory;
     if root != none
         target = profile-path; root, profile
         authority = filesystem-capability;
@@ -125,7 +117,7 @@ public function save-player-overlay overlay-save; profile player-profile, expect
         previous = ref file.snapshot
         if previous != none
             if not (expected.same-snapshot; previous)
-                return instance overlay-save; 'The player save changed since it was loaded. Switch profiles to reload it before editing.'
+                return instance overlay-save; 'The player save changed since it was loaded.'
             if previous.source == none
                 created = filesystem-create-directories; authority, (instance path; root)
                 if created.failed

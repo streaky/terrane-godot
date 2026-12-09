@@ -1,5 +1,6 @@
 namespace terrain
 
+from /example/terrain-model import sample-width, sample-world-x
 from /example/suspension-model import suspension-force
 from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-vector-3d
 from /streaky/godot import rigid-point-3d, cast-body-ray-3d, apply-body-force-3d, reset-rigid-body-3d
@@ -70,6 +71,8 @@ class terrain-rig
     front-right wheel
     rear-left wheel
     rear-right wheel
+    west-stop float64
+    east-stop float64
 
     function construct throws scene-error; root scene-node-3d
         chassis = require-child; root, 'Chassis'
@@ -79,6 +82,8 @@ class terrain-rig
         this.front-right = instance wheel; chassis, 'WheelFR', 1.06, 0.78
         this.rear-left = instance wheel; chassis, 'WheelRL', -1.06, -0.78
         this.rear-right = instance wheel; chassis, 'WheelRR', -1.06, 0.78
+        this.west-stop = (sample-world-x; 0) + 2.5
+        this.east-stop = (sample-world-x; (sample-width;) - 1) - 2.5
 
     mutable function reset throws scene-error;
         reset-rigid-body-3d; this.chassis, this.home
@@ -105,9 +110,9 @@ class terrain-rig
             x = center.position.x
             # Brake before the last wheel reaches an edge, without pinning Y or pitch.
             if west and not east
-                target = bounded; ((x + 13.5) * -2.5), -4.0, 0.0
+                target = bounded; ((x - this.west-stop) * -2.5), -4.0, 0.0
             else if east and not west
-                target = bounded; ((13.5 - x) * 2.5), 0.0, 4.0
+                target = bounded; ((this.east-stop - x) * 2.5), 0.0, 4.0
             # Cancel the horizontal component of suspension support on a hill as
             # part of the speed controller, and limit traction to a finite force.
             drive = bounded; ((target - center.velocity.x) * 440.0), -1600.0, 1600.0

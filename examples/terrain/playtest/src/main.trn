@@ -45,14 +45,24 @@ private function require throws playtest-error; condition bool, detail string
     if not condition
         throw instance playtest-error; detail
 
-private function expect-status; plan mutable ref playtest-timeline, seen shared ref observations, profile string, edits string, height string, read-only bool = false
+private function expect-status; plan mutable ref playtest-timeline, seen shared ref observations, profile string, edits string, height string, read-only bool = false, edit-refused bool = false
     check = function;
         status = text; seen.status
         require; (status.contains; 'PROFILE ' + profile) and (status.contains; 'EDITS ' + edits) and (status.contains; 'HEIGHT ' + height + ' m'), "Expected profile {profile} with {edits} edited samples at {height} m; saw {status}"
         require; (status.contains; 'READ ONLY') == read-only, 'Unexpected profile write access: ' + status
         if read-only
-            require; (status.contains; 'Load mismatch:'), 'An incompatible revision was not explained in the workbench: ' + status
+            require; (status.contains; 'Load mismatch: The player save belongs to a different terrain map or revision.'), 'An incompatible revision was not explained in the workbench: ' + status
+        require; (status.contains; 'Edit refused: profile is read-only.') == edit-refused, 'Unexpected edit refusal feedback: ' + status
     plan.action; check
+
+private function expect-refused-edit; plan mutable ref playtest-timeline, seen shared ref observations, code int64
+    press = function;
+        key; code, true
+    release = function;
+        key; code, false
+    plan.action; press
+    expect-status; plan, seen, 'ALICE', '0', '0.00', true, true
+    plan.action; release
 
 private function drive; plan mutable ref playtest-timeline, seen shared ref observations
     eastbound = function;
@@ -119,13 +129,24 @@ private function plan-phase playtest-timeline; phase string, capture-dir string
         expect-status; plan, seen, 'ALICE', '13', '0.75'
         plan.tap; (key-r;)
         expect-status; plan, seen, 'ALICE', '0', '0.00'
+        plan.tap; lower-key
+        expect-status; plan, seen, 'ALICE', '13', '-0.75'
+        plan.tap; lower-key
+        expect-status; plan, seen, 'ALICE', '13', '-1.50'
+        plan.tap; (key-r;)
+        expect-status; plan, seen, 'ALICE', '0', '0.00'
     else if phase == 'alice-flat'
         expect-status; plan, seen, 'ALICE', '0', '0.00'
         drive; plan, seen
     else if phase == 'incompatible-alice'
         expect-status; plan, seen, 'ALICE', '0', '0.00', true
-        plan.tap; raise-key
+        expect-refused-edit; plan, seen, raise-key
+        plan.tap; alice-key
         expect-status; plan, seen, 'ALICE', '0', '0.00', true
+        expect-refused-edit; plan, seen, lower-key
+        plan.tap; alice-key
+        expect-status; plan, seen, 'ALICE', '0', '0.00', true
+        expect-refused-edit; plan, seen, (key-r;)
         plan.tap; bob-key
         expect-status; plan, seen, 'BOB', '0', '0.00'
         plan.tap; raise-key

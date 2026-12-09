@@ -95,12 +95,13 @@ public function apply-brush player-overlay; overlay ref player-overlay, x int64,
 
 private function changed-mask int64; source map of int64, int64, other ref map of int64, int64, initial int64
     mask = initial
+    stride int64 = sample-width;
     for key, height in source
         comparison = other.get.checked; key
         if comparison != none
             if comparison == height
                 continue
-        coordinate = key.div-rem; (sample-width;)
+        coordinate = key.div-rem; stride
         x = coordinate.remainder
         if x == (seam-x;)
             return 3

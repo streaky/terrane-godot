@@ -1,16 +1,54 @@
 namespace example/terrain-model
 
-# Ridge Run. The 33x17 lattice is centred at world (0,0,0), with one
-# metre per sample and quarter-metre height units. Bump the revision when
-# changing the authored contours or how they are evaluated.
-private function sample-width int64;
+# Ridge Run. Bump the revision when changing the lattice, contours, or
+# how heights are evaluated.
+public function sample-width int32;
     return 33
 
-private function sample-depth int64;
+public function sample-depth int32;
     return 17
 
-private function seam-x int64;
+public function seam-x int32;
     return 16
+
+public function lane-z int32;
+    middle = ((sample-depth;) - 1).div-rem; 2
+    return middle.quotient
+
+public function lane-radius int32;
+    return 2
+
+public function sample-spacing float64;
+    return 1.0
+
+# Integer lattice coordinates index samples; world coordinates are metres
+# measured from the centre of the full lattice.
+private function sample-world-axis float64; index int32, count int32
+    span float64 = count - 1
+    sample float64 = index
+    return (sample - span * 0.5) * (sample-spacing;)
+
+public function sample-world-x float64; x int32
+    return sample-world-axis; x, (sample-width;)
+
+public function sample-world-z float64; z int32
+    return sample-world-axis; z, (sample-depth;)
+
+public class chunk-layout
+    first-x int32
+    width int32
+
+    private function construct; first-x int32, width int32
+        this.first-x = first-x
+        this.width = width
+
+# Both chunks include the seam column, but only one copy lives in the model.
+public function west-chunk chunk-layout;
+    return instance chunk-layout; 0, (seam-x;) + 1
+
+public function east-chunk chunk-layout;
+    seam = seam-x;
+    return instance chunk-layout; seam, (sample-width;) - seam
 
 public function base-map-id string;
     return 'ridge-run'
@@ -18,7 +56,7 @@ public function base-map-id string;
 public function base-map-revision int64;
     return 1
 
-private function valid-sample bool; x int64, z int64
+public function valid-sample bool; x int64, z int64
     return x >= 0 and x < (sample-width;) and z >= 0 and z < (sample-depth;)
 
 # Two authored profiles at the outer edges, west to east, four samples
@@ -78,15 +116,18 @@ private function round-ramp int64; numerator int64, denominator int64
 # The middle five rows form a level lane. Blend each outer profile into
 # its nearest lane edge without treating the two chunks as separate maps.
 private function base-height-units int64; x int64, z int64
-    if z >= 6 and z <= 10
+    north-edge = (lane-z;) - (lane-radius;)
+    south-edge = (lane-z;) + (lane-radius;)
+    if z >= north-edge and z <= south-edge
         return 0
-    segment = x.div-rem; 4
+    spacing int64 = 4
+    segment = x.div-rem; spacing
     knot = segment.quotient
     offset = segment.remainder
-    if z < 6
+    if z < north-edge
         left = north-ridge; knot
         right = north-ridge; knot + 1
-        return round-ramp; ((4 - offset) * left + offset * right) * (6 - z), 24
+        return round-ramp; ((spacing - offset) * left + offset * right) * (north-edge - z), spacing * north-edge
     left = south-bank; knot
     right = south-bank; knot + 1
-    return round-ramp; ((4 - offset) * left + offset * right) * (z - 10), 24
+    return round-ramp; ((spacing - offset) * left + offset * right) * (z - south-edge), spacing * ((sample-depth;) - 1 - south-edge)

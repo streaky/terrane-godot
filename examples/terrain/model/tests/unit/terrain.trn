@@ -2,7 +2,7 @@ namespace example/terrain-model
 
 from /core/collections import list, range
 from /core/testing import assert-equal-bool, assert-equal-int, assert-equal-string, assert-near, test-failure
-from /example/terrain-model import apply-brush, base-map-id, base-map-revision, brush-mode, decode-overlay, dirty-chunks, empty-overlay, encode-overlay, height-metres, height-units, overlay-count, player-overlay
+from /example/terrain-model import apply-brush, base-map-id, base-map-revision, brush-mode, decode-overlay, dirty-chunks, empty-overlay, encode-overlay, height-metres, height-units, overlay-count, overlay-file-size-limit, player-overlay
 
 private function read-overlay player-overlay; payload string
     parsed = decode-overlay; payload
@@ -93,10 +93,29 @@ function test-codec-sorts-absolute-overrides-and-drops-base-equals;
     assert-equal-int; (height-units; overlay, 8, 0), 10
 
 function test-codec-rejects-other-authored-maps;
-    for payload in (list; "terrain-overlay-v1 other 1\n16 8 3\n", "terrain-overlay-v1 ridge-run 2\n16 8 3\n")
+    for payload in (list; "terrain-overlay-v1 ridge-run 2\n40 8 3\n", "terrain-overlay-v1 other-map 1\n1 1 20\n")
         decoded = decode-overlay; payload
         assert-equal-string; decoded.status, 'mismatch'
         assert-equal-bool; decoded.overlay == none, true
+
+function test-codec-classifies-max-length-foreign-header-before-local-size;
+    map-id = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    foreign = "terrain-overlay-v1 {map-id} 9223372036854775807\n"
+    # The 104-byte header and 1628 ten-byte records exactly fill the file budget.
+    for x in (range; 1000, 2627)
+        foreign = (move foreign) + "{x} 1 20\n"
+    at-limit = foreign + "2627 1 20\n"
+    assert-equal-int; at-limit.bytes.length, overlay-file-size-limit
+    decoded = decode-overlay; at-limit
+    assert-equal-string; decoded.status, 'mismatch'
+    assert-equal-bool; decoded.overlay == none, true
+    over-limit = decode-overlay; (move foreign) + "10000 1 20\n"
+    assert-equal-string; over-limit.status, 'invalid'
+    assert-equal-bool; over-limit.overlay == none, true
+    for payload in (list; "terrain-overlay-v1 {map-id}0 9223372036854775807\n", "terrain-overlay-v1 {map-id} 9223372036854775808\n")
+        invalid = decode-overlay; payload
+        assert-equal-string; invalid.status, 'invalid'
+        assert-equal-bool; invalid.overlay == none, true
 
 function test-codec-rejects-malformed-records-without-publishing-prefix;
     prefix = "terrain-overlay-v1 ridge-run 1\n16 8 3\n"

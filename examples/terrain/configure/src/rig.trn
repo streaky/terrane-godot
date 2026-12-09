@@ -1,5 +1,6 @@
 namespace terrain-configure
 
+from /example/terrain-model import lane-z, sample-world-x, sample-world-z
 from /streaky/godot-authoring import godot-text-writer, gd-bool, gd-float, gd-int, gd-sub
 
 function rig-resources; writer ref godot-text-writer
@@ -43,7 +44,7 @@ private function wheel; writer ref godot-text-writer, name string, x float64, z 
 
 function write-rig; writer ref godot-text-writer
     writer.node; 'Chassis', 'RigidBody3D', '.'
-    position; writer, -10.0, 1.2, 0.0
+    position; writer, ((sample-world-x; 0) + 6.0), 1.2, (sample-world-z; (lane-z;))
     writer.property; 'collision_layer', (gd-int; 2)
     writer.property; 'collision_mask', (gd-int; 1)
     writer.property; 'mass', (gd-float; 118.0)

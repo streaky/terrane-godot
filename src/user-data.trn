@@ -1,0 +1,11 @@
+namespace streaky/godot
+
+# Resolve the running project's user:// directory to an absolute host path.
+# This does not create the directory or fall back to the working directory.
+public function user-data-directory string|none;
+    # Check absoluteness with the host's path rules, not a string prefix.
+    return rust
+        use ::godot::classes::Os;
+        use ::godot::obj::Singleton;
+        let root = Os::singleton().get_user_data_dir().to_string();
+        std::path::Path::new(&root).is_absolute().then_some(root)

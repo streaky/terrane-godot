@@ -124,6 +124,8 @@ Convenience and direct control should work together. For example, you might load
 
 When gameplay needs particular nodes, [declare a named scene view](docs/scene-authoring.md#named-scene-views). Terrane code can then work with a button or spatial node by its gameplay name, without knowing where the artist placed it in the tree. The view holds live node identities, not paths to look up again on each operation.
 
+For player saves and other per-user data, import `user-data-directory` from `/streaky/godot` and call it while the project is running. It returns the absolute host path for the project's `user://` directory, or `none` if Godot does not provide an absolute path. It neither creates the directory nor falls back to the working directory; the caller chooses the file layout and handles filesystem errors.
+
 [Library design: what belongs in `streaky/godot`, and what belongs in a game](docs/library-boundary.md)
 
 ## License

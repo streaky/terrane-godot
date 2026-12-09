@@ -2,6 +2,8 @@ namespace terrain
 
 from /core/collections import list, unordered-map
 from /example/terrain-model import player-overlay, brush-mode, empty-overlay, height-metres, overlay-count, apply-brush, dirty-chunks
+from /example/terrain-model import height-units
+from /example/terrain-model import chunk-layout, west-chunk, east-chunk, sample-depth, sample-spacing, seam-x, lane-z, sample-world-x, sample-world-z, valid-sample
 from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, scene-vector-3d, update-grid-chunk
 from /streaky/godot import connect-raw-key, key-a, key-d, key-r, set-text, register-scene-ready, register-spatial-ready, register-spatial-physics
 
@@ -14,29 +16,41 @@ private function require-hud scene-node-2d throws scene-error; root scene-node-3
 private class terrain-chunk
     mesh scene-node-3d
     shape scene-node-3d
-    first-x int64
+    layout chunk-layout
 
-    function construct throws scene-error; root scene-node-3d, node-path string, first-x int64
+    function construct throws scene-error; root scene-node-3d, node-path string, layout chunk-layout
         chunk = require-child; root, node-path
         this.mesh = require-child; chunk, 'Mesh'
         this.shape = require-child; chunk, 'Body/Shape'
-        this.first-x = first-x
+        this.layout = layout
 
     function rebuild throws scene-error; overlay ref player-overlay
         heights list of float64 = list;
-        z int64 = 0
-        while z < 17
-            x = this.first-x
-            while x <= this.first-x + 16
+        depth = sample-depth;
+        first-x = this.layout.first-x
+        width = this.layout.width
+        end-x = first-x + width
+        z int32 = 0
+        while z < depth
+            x = first-x
+            while x < end-x
                 heights.append; (height-metres; overlay, x, z)
                 x = x + 1
             z = z + 1
-        update-grid-chunk; this.mesh, this.shape, 17, 17, 1.0, heights
+        update-grid-chunk; this.mesh, this.shape, width, depth, (sample-spacing;), heights
 
-private function height-label string; height float64
-    # Keep metre values legible and consistent for both integral and fractional heights.
-    return rust
-        format!("{:.2}", height)
+private function height-label string; units int64
+    magnitude = units
+    sign = ''
+    if units < 0
+        magnitude = -units
+        sign = '-'
+    metres = magnitude.div-rem; 4
+    whole = metres.quotient
+    if metres.remainder == 0
+        return "{sign}{whole}.00"
+    hundredths = metres.remainder * 25
+    return "{sign}{whole}.{hundredths}"
 
 private class workbench
     hud scene-node-2d
@@ -48,8 +62,9 @@ private class workbench
     overlay player-overlay = empty-overlay;
     snapshot overlay-snapshot|none = none
     diagnostic string = ''
-    brush-x int32 = 16
-    brush-z int32 = 8
+    edit-refused bool = false
+    brush-x int32 = seam-x;
+    brush-z int32 = lane-z;
     drive-west bool = false
     drive-east bool = false
     reset-rig bool = false
@@ -59,8 +74,8 @@ private class workbench
     function construct throws scene-error; root scene-node-3d
         this.hud = require-hud; root
         this.cursor = require-child; root, 'Brush'
-        this.west = instance terrain-chunk; root, 'TerrainWest', 0
-        this.east = instance terrain-chunk; root, 'TerrainEast', 16
+        this.west = instance terrain-chunk; root, 'TerrainWest', (west-chunk;)
+        this.east = instance terrain-chunk; root, 'TerrainEast', (east-chunk;)
         this.rig = instance terrain-rig; root
 
     private function profile-label string;
@@ -70,6 +85,13 @@ private class workbench
             case player-profile::b
                 return 'BOB'
 
+    private function reload-hint string;
+        match ref this.profile
+            case player-profile::a
+                return 'Press 1 to reload Alice.'
+            case player-profile::b
+                return 'Press 2 to reload Bob.'
+
     private function show-status throws scene-error;
         profile = this.profile-label;
         count = overlay-count; this.overlay
@@ -78,17 +100,20 @@ private class workbench
             lock = '  |  READ ONLY'
         x = this.brush-x
         z = this.brush-z
-        height = height-label; (height-metres; this.overlay, x, z)
+        height = height-label; (height-units; this.overlay, x, z)
         contacts = this.contacts
-        text = "PROFILE {profile}  |  EDITS {count}" + lock + "\nBRUSH x={x} z={z}  |  HEIGHT {height} m\nCONTACTS {contacts}/4\n" + this.diagnostic
+        refusal = ''
+        if this.edit-refused
+            refusal = "Edit refused: profile is read-only.\n"
+        text = "PROFILE {profile}  |  EDITS {count}" + lock + "\nBRUSH x={x} z={z}  |  HEIGHT {height} m\nCONTACTS {contacts}/4\n" + refusal + this.diagnostic
         if not (set-text; this.hud, 'Status', text)
             throw instance scene-error; 'could not write HUD/Status'
 
     private function position-brush throws scene-error;
         x = this.brush-x
         z = this.brush-z
-        world-x float64 = x - 16
-        world-z float64 = z - 8
+        world-x = sample-world-x; x
+        world-z = sample-world-z; z
         y = (height-metres; this.overlay, x, z) + 0.06
         this.cursor.set-world-position; (instance scene-vector-3d; world-x, y, world-z)
 
@@ -115,6 +140,7 @@ private class workbench
         this.profile = profile
         this.overlay = move overlay
         this.snapshot = move loaded.snapshot
+        this.edit-refused = false
         if loaded.status == 'loaded'
             this.diagnostic = 'Saved terrain loaded'
         else if loaded.status == 'missing'
@@ -144,14 +170,16 @@ private class workbench
                     this.diagnostic = 'Saved'
                 else
                     # Reload explicitly before editing again; a newer or rejected save may be on disk.
-                    this.diagnostic = 'Save failed: ' + saved.message
+                    this.diagnostic = 'Save failed: ' + saved.message + "\n" + (this.reload-hint;)
                     print; 'Terrain Workbench: ' + this.diagnostic
-            this.show-status;
+        else
+            this.edit-refused = true
+        this.show-status;
 
     private mutable function move-brush throws scene-error; dx int32, dz int32
         x = this.brush-x + dx
         z = this.brush-z + dz
-        if x < 0 or x > 32 or z < 0 or z > 16
+        if not (valid-sample; x, z)
             return
         this.brush-x = x
         this.brush-z = z
