@@ -1,5 +1,31 @@
 extends SceneTree
 
+
+class ReplacingMesh extends Mesh:
+	var backing: Mesh
+	var target: MeshInstance3D
+	var replacement: Mesh
+
+	func _get_rid() -> RID:
+		return backing.get_rid()
+
+	func _get_aabb() -> AABB:
+		return backing.get_aabb()
+
+	func _get_surface_count() -> int:
+		return backing.get_surface_count()
+
+	func _get_blend_shape_count() -> int:
+		return 0
+
+	func _surface_get_material(index: int) -> Material:
+		if target != null:
+			var surface := target
+			target = null
+			surface.mesh = replacement
+		return backing.surface_get_material(index)
+
+
 var driver: TerraneBehavior2D
 var reply := ""
 
@@ -20,6 +46,66 @@ func _probe(command: String, expected: String = "ok") -> bool:
 	driver.value = command
 	driver.activate()
 	return _expect(reply == expected, "%s: expected %s, got %s" % [command, expected, reply])
+
+
+func _reject(command: String, expected: String, surface: MeshInstance3D, collider: CollisionShape3D) -> bool:
+	var prior_mesh := surface.mesh
+	var prior_shape := collider.shape
+	return _probe(command, expected) and _expect(surface.mesh == prior_mesh and collider.shape == prior_shape,
+		"%s: rejected update replaced a live resource" % command)
+
+
+func _reject_targets(surface: MeshInstance3D, collider: CollisionShape3D) -> bool:
+	var original_mesh := surface.mesh
+	var multi := ArrayMesh.new()
+	var arrays := original_mesh.surface_get_arrays(0)
+	multi.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	multi.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	surface.mesh = multi
+	if not _reject("multi-surface", "Grid replacement requires a mesh with at most one surface", surface, collider):
+		return false
+	surface.mesh = original_mesh
+
+	var body := collider.get_parent() as StaticBody3D
+	var chunk := body.get_parent()
+	body.name = "OriginalGround"
+	var non_static := Node3D.new()
+	non_static.name = "Ground"
+	chunk.add_child(non_static)
+	collider.reparent(non_static, false)
+	if not _reject("non-static-parent", "CollisionShape3D %d must be a child of a live StaticBody3D" % collider.get_instance_id(),
+		surface, collider):
+		return false
+	collider.reparent(body, false)
+	non_static.free()
+	body.name = "Ground"
+
+	collider.top_level = true
+	if not _reject("top-level", "Grid CollisionShape3D must inherit its StaticBody3D transform", surface, collider):
+		return false
+	collider.top_level = false
+
+	var orientation_error := "Grid transform must be nondegenerate and orientation-preserving"
+	for factor: float in [-1.0, 0.0]:
+		var command := "mirrored" if factor < 0.0 else "degenerate"
+		# Inherit the invalid basis from the chunk. A singular local collider
+		# basis would make the physics server try to invert it immediately.
+		chunk.basis = Basis.from_scale(Vector3(factor, 1.0, 1.0))
+		var rejected := _reject(command, orientation_error, surface, collider)
+		chunk.basis = Basis.IDENTITY
+		if not rejected:
+			return false
+
+	# Arm the read only after installing the mesh, so set_mesh cannot trigger it.
+	var replacing := ReplacingMesh.new()
+	replacing.backing = original_mesh
+	replacing.replacement = PlaneMesh.new()
+	surface.mesh = replacing
+	replacing.target = surface
+	var original_shape := collider.shape
+	return _probe("mesh-changed", "Grid MeshInstance3D changed while preparing its replacement") and _expect(
+		surface.mesh == replacing.replacement and collider.shape == original_shape,
+		"rejected update overwrote the callback's mesh or replaced the collider")
 
 
 func _add_chunk(controller: Node3D, chunk_name: String, x: float) -> void:
@@ -110,8 +196,6 @@ func _run() -> void:
 	if not _ray(-0.1, 0.2, 0.75) or not _ray(0.0, 0.25, 1.0) or not _ray(0.125, 0.125, 0.84375):
 		return
 
-	var prior_mesh := west.mesh
-	var prior_shape := west_shape.shape
 	var failures := {
 		"width": "Grid width must be at least 2 samples",
 		"overflow": "Grid exceeds Godot's mesh index limits",
@@ -121,14 +205,13 @@ func _run() -> void:
 		"wrong-class": "Node3D %d is not a CollisionShape3D" % west.get_instance_id(),
 	}
 	for command: String in failures:
-		if not _probe(command, failures[command]):
-			return
-		if not _expect(west.mesh == prior_mesh and west_shape.shape == prior_shape, "invalid update changed a live resource"):
+		if not _reject(command, failures[command], west, west_shape):
 			return
 	west_shape.position.y = 1.0
-	if not _probe("misaligned", "Grid mesh and collision shape must have the same finite global transform"):
+	if not _reject("misaligned", "Grid mesh and collision shape must have the same finite global transform", west, west_shape):
 		return
-	if not _expect(west.mesh == prior_mesh and west_shape.shape == prior_shape, "misaligned update changed a live resource"):
+	west_shape.position.y = 0.0
+	if not _reject_targets(west, west_shape):
 		return
 	print("Grid chunk: runtime contracts passed.")
 	quit()

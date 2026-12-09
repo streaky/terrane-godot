@@ -46,7 +46,6 @@ fn surface_arrays(width: i64, depth: i64, spacing: f64, heights: &[f64]) -> Resu
     let positions_slice = positions.as_mut_slice();
     let uv_slice = uvs.as_mut_slice();
     let normal_slice = normals.as_mut_slice();
-    normal_slice.fill(Vector3::ZERO);
     for (i, height) in heights.iter().enumerate() {
         let x = (i % width) as f64;
         let z = (i / width) as f64;

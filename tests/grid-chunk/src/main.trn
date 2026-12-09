@@ -41,7 +41,7 @@ private function probe throws scene-error; root scene-node-3d, command string
         update-grid-chunk; west, west-shape, 3, 2, 0.5, heights
     else if command == 'wrong-class'
         update-grid-chunk; west, west, 3, 2, 0.5, west-heights
-    else if command == 'misaligned'
+    else if command == 'misaligned' or command == 'multi-surface' or command == 'non-static-parent' or command == 'top-level' or command == 'mirrored' or command == 'degenerate' or command == 'mesh-changed'
         update-grid-chunk; west, west-shape, 3, 2, 0.5, west-heights
     else
         throw scene-error; 'Unknown fixture command: ' + command
