@@ -1,0 +1,12 @@
+package = "target-room-configure"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+target-room-configure = "src"
+
+[profile]
+capabilities = ["build", "process"]
+
+[terrane-dependencies.streaky.godot-authoring]
+path = "../../../authoring"

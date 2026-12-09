@@ -1,0 +1,45 @@
+namespace target-room
+
+from /streaky/godot import scene-pose-3d, scene-vector-3d
+
+function axis float64; negative bool, positive bool
+    if positive == negative
+        return 0.0
+    if positive
+        return 1.0
+    return -1.0
+
+function walking-velocity scene-vector-3d; strafe float64, advance float64, yaw float64
+    turn = yaw.sine-cosine;
+    speed = 5.0
+    if strafe != 0.0 and advance != 0.0
+        speed = speed * 0.7071067811865476
+    return instance scene-vector-3d; speed * (strafe * turn[1] + advance * turn[0]), 0.0, speed * (strafe * turn[0] - advance * turn[1])
+
+function look-pose scene-pose-3d; position scene-vector-3d, yaw float64, pitch float64
+    turn = yaw.sine-cosine;
+    tilt = pitch.sine-cosine;
+    # Camera forward is local −Z, with positive yaw turning right and positive pitch looking up.
+    right = instance scene-vector-3d; turn[1], 0.0, turn[0]
+    up = instance scene-vector-3d; -turn[0] * tilt[0], tilt[1], turn[1] * tilt[0]
+    back = instance scene-vector-3d; -turn[0] * tilt[1], -tilt[0], turn[1] * tilt[1]
+    return instance scene-pose-3d; right, up, back, position
+
+function impact-pose scene-pose-3d; position scene-vector-3d, normal scene-vector-3d
+    # Choose a tangent that remains nonzero on floors/ceilings as well as walls.
+    x = normal.z
+    y = 0.0
+    z = -normal.x
+    if (normal.y.absolute;) > 0.95
+        x = normal.y
+        y = -normal.x
+        z = 0.0
+    length = (x * x + y * y + z * z).square-root;
+    x = x / length
+    y = y / length
+    z = z / length
+    right = instance scene-vector-3d; x, y, z
+    up = instance scene-vector-3d; normal.y * z - normal.z * y, normal.z * x - normal.x * z, normal.x * y - normal.y * x
+    # Offset the decal face slightly out of the struck surface to avoid z-fighting.
+    origin = instance scene-vector-3d; position.x + 0.018 * normal.x, position.y + 0.018 * normal.y, position.z + 0.018 * normal.z
+    return instance scene-pose-3d; right, up, normal, origin

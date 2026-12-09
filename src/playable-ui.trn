@@ -1,5 +1,6 @@
 namespace streaky/godot
 
+from /core/collections import unordered-map
 from /deps/godot/classes import CanvasItem as native-ui-canvas-item, SceneTree as native-ui-scene-tree
 
 # A non-owning identity for one Button (including subclasses), not its path.
@@ -76,11 +77,93 @@ public function register-scene-ready bool; name string, callback function from s
 
 public function connect-raw-key bool; owner scene-node-2d, callback function from int64, bool, bool to bool, on-interrupted (function to none)|none = none
     return rust
-        crate::playable_ui::connect_key(owner.id, false, callback, on_interrupted)
+        crate::playable_ui::connect_key(owner.id, false, false, callback, on_interrupted)
 
 public function connect-unhandled-key bool; owner scene-node-2d, callback function from int64, bool, bool to bool
     return rust
-        crate::playable_ui::connect_key(owner.id, true, callback, None)
+        crate::playable_ui::connect_key(owner.id, true, false, callback, None)
+
+public function connect-raw-key-3d bool; owner scene-node-3d, callback function from int64, bool, bool to bool, on-interrupted (function to none)|none = none, physical bool = false
+    return rust
+        crate::playable_ui::connect_key(owner.id, false, physical, callback, on_interrupted)
+
+public class scene-key-bindings
+    private bindings unordered-map of int64, function from bool, bool to bool = unordered-map;
+
+    public mutable function bind; code int64, handler function from bool, bool to bool
+        this.bindings.set; code, handler
+
+    public function connect bool; owner-id int64, fallback (function from int64, bool, bool to bool)|none = none, on-interrupted (function to none)|none = none, physical bool = false
+        bindings = this.bindings
+        dispatch = function bool; code int64, pressed bool, echo bool
+            handler = bindings.get.checked; code
+            if handler != none
+                return handler; pressed, echo
+            if fallback != none
+                return fallback; code, pressed, echo
+            return false
+        return rust
+            crate::playable_ui::connect_key(owner_id, false, physical, dispatch, on_interrupted)
+
+public function key-a int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::A.ord())
+
+public function key-d int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::D.ord())
+
+public function key-r int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::R.ord())
+
+public function key-s int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::S.ord())
+
+public function key-w int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::W.ord())
+
+public function key-z int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::Z.ord())
+
+public function key-escape int64;
+    return rust
+        use ::godot::obj::EngineEnum;
+        i64::from(::godot::global::Key::ESCAPE.ord())
+
+public class scene-pointer
+    private id int64
+
+    private function construct; id int64
+        this.id = id
+
+    public function capture bool;
+        return rust
+            crate::playable_ui::capture_pointer(self.id)
+
+    public function captured bool;
+        return rust
+            crate::playable_ui::pointer_captured(self.id)
+
+    public function release bool;
+        return rust
+            crate::playable_ui::release_pointer(self.id)
+
+public function connect-pointer scene-pointer|none; owner-id int64, motion function from float64, float64 to bool, primary function from bool to bool, on-interrupted function to none
+    id int64|none = rust
+        crate::playable_ui::connect_pointer(owner_id, motion, primary, on_interrupted)
+    if id != none
+        return instance scene-pointer; id
+    return none
 
 public function connect-button-pressed bool; owner scene-node-2d, path string, callback function to none
     return rust

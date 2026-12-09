@@ -15,7 +15,9 @@ use std::cell::Cell;
 use godot::classes::{ClassDb, Engine, Node3D, Object, RefCounted};
 use godot::prelude::*;
 
-use crate::{PhysicsPoint3d, PhysicsRayHit3d, from_native_vector_3d, scene_runtime, spatial};
+use crate::{
+    PhysicsPoint3d, PhysicsRayHit3d, WorldRayHit3d, from_native_vector_3d, scene_runtime, spatial,
+};
 
 thread_local! {
     static FIXED_STEP: Cell<bool> = const { Cell::new(false) };
@@ -33,11 +35,16 @@ impl Drop for FixedStep {
     }
 }
 
-fn resolve_body(id: i64) -> Result<Gd<Node3D>, String> {
+fn require_fixed_step(operation: &str) -> Result<(), String> {
     scene_runtime::require_scene_thread()?;
     if !FIXED_STEP.get() {
-        return Err("Rigid physics operations require a registered spatial physics callback".into());
+        return Err(format!("{operation} require a registered spatial physics callback"));
     }
+    Ok(())
+}
+
+fn resolve_body(id: i64) -> Result<Gd<Node3D>, String> {
+    require_fixed_step("Rigid physics operations")?;
     let body = spatial::resolve_in_tree(id)?;
     if !body.is_class("RigidBody3D") {
         return Err(format!("Node3D {id} is not a RigidBody3D"));
@@ -93,22 +100,21 @@ pub(crate) fn rigid_point(id: i64, local_point: Vector3) -> Result<PhysicsPoint3
     ))
 }
 
-pub(crate) fn cast_ray(
-    id: i64,
-    from: Vector3,
-    to: Vector3,
-    mask: i64,
-) -> Result<Option<PhysicsRayHit3d>, String> {
-    let mut body = resolve_body(id)?;
+fn ray_mask(from: Vector3, to: Vector3, mask: i64) -> Result<u32, String> {
     finite(from, "Ray start")?;
     finite(to, "Ray end")?;
-    let mask = u32::try_from(mask).map_err(|_| "Ray mask must fit 32 unsigned bits")?;
+    u32::try_from(mask).map_err(|_| "Ray mask must fit 32 unsigned bits".into())
+}
 
-    let mut world: Gd<RefCounted> = read(&mut body, "get_world_3d", &[])?;
+fn query_ray(
+    anchor: &mut Node3D,
+    from: Vector3,
+    to: Vector3,
+    mask: u32,
+    excluded: Option<Rid>,
+) -> Result<VarDictionary, String> {
+    let mut world: Gd<RefCounted> = read(anchor, "get_world_3d", &[])?;
     let mut space: Gd<Object> = read(&mut world, "get_direct_space_state", &[])?;
-    let own_rid: Rid = read(&mut body, "get_rid", &[])?;
-    let mut exclude = Array::<Rid>::new();
-    exclude.push(own_rid);
     let mut query = ClassDb::singleton()
         .instantiate("PhysicsRayQueryParameters3D")
         .try_to::<Gd<RefCounted>>()
@@ -116,8 +122,63 @@ pub(crate) fn cast_ray(
     query.set("from", &from.to_variant());
     query.set("to", &to.to_variant());
     query.set("collision_mask", &i64::from(mask).to_variant());
-    query.set("exclude", &exclude.to_variant());
-    let hit: VarDictionary = read(&mut space, "intersect_ray", &[query.to_variant()])?;
+    if let Some(rid) = excluded {
+        let mut exclude = Array::<Rid>::new();
+        exclude.push(rid);
+        query.set("exclude", &exclude.to_variant());
+    }
+    read(&mut space, "intersect_ray", &[query.to_variant()])
+}
+
+fn ray_field<T: FromGodot>(hit: &VarDictionary, name: &str) -> Result<T, String> {
+    hit.get(name)
+        .and_then(|value| value.try_to().ok())
+        .ok_or_else(|| format!("Godot ray hit did not return a valid {name}"))
+}
+
+fn collision_body_rid(id: i64) -> Result<Rid, String> {
+    let mut body = spatial::resolve_in_tree(id)?;
+    if body.is_class("PhysicsBody3D") {
+        read(&mut body, "get_rid", &[])
+    } else if body.is_class("SoftBody3D") {
+        read(&mut body, "get_physics_rid", &[])
+    } else {
+        Err(format!("Node3D {id} is not a 3D collision body"))
+    }
+}
+
+pub(crate) fn cast_world_ray(
+    id: i64,
+    from: Vector3,
+    to: Vector3,
+    mask: i64,
+    excluded: Option<i64>,
+) -> Result<Option<WorldRayHit3d>, String> {
+    require_fixed_step("World ray queries")?;
+    let mut anchor = spatial::resolve_in_tree(id)?;
+    let mask = ray_mask(from, to, mask)?;
+    let excluded = excluded.map(collision_body_rid).transpose()?;
+    let hit = query_ray(&mut anchor, from, to, mask, excluded)?;
+    if hit.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(WorldRayHit3d::terrane_construct(
+        ray_field(&hit, "collider_id")?,
+        from_native_vector_3d(ray_field(&hit, "position")?),
+        from_native_vector_3d(ray_field(&hit, "normal")?),
+    )))
+}
+
+pub(crate) fn cast_ray(
+    id: i64,
+    from: Vector3,
+    to: Vector3,
+    mask: i64,
+) -> Result<Option<PhysicsRayHit3d>, String> {
+    let mut body = resolve_body(id)?;
+    let mask = ray_mask(from, to, mask)?;
+    let own_rid = read(&mut body, "get_rid", &[])?;
+    let hit = query_ray(&mut body, from, to, mask, Some(own_rid))?;
     if hit.is_empty() {
         return Ok(None);
     }
@@ -131,14 +192,8 @@ pub(crate) fn cast_ray(
     {
         return Err("Ray hit a SoftBody3D; exclude its collision layer from the ray mask".into());
     }
-    let position: Vector3 = hit
-        .get("position")
-        .and_then(|value| value.try_to().ok())
-        .ok_or("Godot ray hit did not return a position")?;
-    let collider: Rid = hit
-        .get("rid")
-        .and_then(|value| value.try_to().ok())
-        .ok_or("Godot ray hit did not return a body RID")?;
+    let position: Vector3 = ray_field(&hit, "position")?;
+    let collider: Rid = ray_field(&hit, "rid")?;
     let mut state = direct_body(collider)?;
     let pose: Transform3D = read(&mut state, "get_transform", &[])?;
     let velocity = velocity_at_offset(&mut state, position - pose.origin)?;

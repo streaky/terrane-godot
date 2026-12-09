@@ -1,0 +1,47 @@
+namespace target-room-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-int, gd-name, gd-sub
+
+function vector3 godot-value; x float64, y float64, z float64
+    return gd-call; 'Vector3', (list; (gd-float; x), (gd-float; y), (gd-float; z))
+
+function color godot-value; red float64, green float64, blue float64, alpha float64 = 1.0
+    return gd-call; 'Color', (list; (gd-float; red), (gd-float; green), (gd-float; blue), (gd-float; alpha))
+
+function paint; writer ref godot-text-writer, id string, tint godot-value, metal float64 = 0.0
+    writer.subresource; 'StandardMaterial3D', id
+    writer.property; 'albedo_color', move tint
+    writer.property; 'metallic', (gd-float; metal)
+    writer.property; 'roughness', (gd-float; 0.74)
+
+function glow; writer ref godot-text-writer, id string, red float64, green float64, blue float64, energy float64
+    writer.subresource; 'StandardMaterial3D', id
+    writer.property; 'albedo_color', (color; 0.0, 0.0, 0.0)
+    writer.property; 'emission_enabled', (gd-bool; true)
+    writer.property; 'emission', (color; red, green, blue)
+    writer.property; 'emission_energy_multiplier', (gd-float; energy)
+
+function box; writer ref godot-text-writer, id string, material string, width float64, height float64, depth float64
+    writer.subresource; 'BoxMesh', id
+    writer.property; 'material', (gd-sub; material)
+    writer.property; 'size', (vector3; width, height, depth)
+
+function mesh; writer ref godot-text-writer, name string, parent string, id string, x float64, y float64, z float64
+    writer.node; name, 'MeshInstance3D', parent
+    writer.property; 'mesh', (gd-sub; id)
+    writer.property; 'position', (vector3; x, y, z)
+
+function write-target-room; writer ref godot-text-writer
+    writer.scene;
+    room-resources; writer
+    receiver-resources; writer
+    view-resources; writer
+    hud-resources; writer
+    writer.node; 'TargetRoom', 'TerraneSpatialController'
+    writer.property; 'ready_key', (gd-name; 'target-room')
+    writer.property; 'physics_key', (gd-name; 'target-room')
+    write-room; writer
+    write-receivers; writer
+    write-view; writer
+    write-hud; writer

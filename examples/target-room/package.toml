@@ -1,0 +1,12 @@
+package = "target-room"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+target-room = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot]
+path = "../.."

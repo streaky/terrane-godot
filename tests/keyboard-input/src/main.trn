@@ -1,0 +1,71 @@
+namespace keyboard-input-test
+
+from /streaky/godot import scene-key-bindings, scene-node-2d, scene-node-3d, key-a, key-w, key-z
+from /streaky/godot import register-editor-behavior, register-scene-ready, register-spatial-ready
+
+private class controls
+    held bool = false
+    trace string = ''
+
+    mutable function record; event string
+        this.trace = this.trace + event + ';'
+
+    mutable function move-key bool; pressed bool, echo bool
+        if echo
+            this.record; 'repeat'
+            return false
+        this.held = pressed
+        if pressed
+            this.record; 'press'
+        else
+            this.record; 'release'
+        return true
+
+    mutable function raw-key bool; code int64, pressed bool, echo bool
+        if code == (key-z;) and pressed and not echo
+            this.record; 'raw-z'
+        else if code == (key-a;) and pressed and not echo
+            this.record; 'raw-a'
+            return true
+        else
+            this.record; 'unexpected-raw'
+        return false
+
+    mutable function interrupt;
+        if this.held
+            this.record; 'interrupted-held'
+        else
+            this.record; 'interrupted-idle'
+        this.held = false
+
+    mutable function take string;
+        trace = this.trace
+        this.trace = ''
+        return trace
+
+private function attach; owner int64, state shared ref controls, physical bool
+    keys = instance scene-key-bindings;
+    movement = function bool; pressed bool, echo bool
+        return state.move-key; pressed, echo
+    raw = function bool; code int64, pressed bool, echo bool
+        return state.raw-key; code, pressed, echo
+    interrupted = function;
+        state.interrupt;
+    keys.bind; (key-w;), movement
+    if not (keys.connect; owner, raw, interrupted, physical)
+        state.record; 'attachment-failed'
+
+function main;
+    logical = shared ref (instance controls;)
+    physical = shared ref (instance controls;)
+    ready-2d = function; root scene-node-2d
+        attach; (root.identity;), logical, false
+    ready-3d = function; root scene-node-3d
+        attach; (root.identity;), physical, true
+    report = function string; mode string
+        if mode == 'logical'
+            return logical.take;
+        return physical.take;
+    register-scene-ready; 'keyboard-logical', ready-2d
+    register-spatial-ready; 'keyboard-physical', ready-3d
+    register-editor-behavior; 'keyboard-test', report

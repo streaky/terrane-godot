@@ -1,0 +1,12 @@
+package = "target-room-playtest"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+target-room-playtest = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot-playtest]
+path = "../../../playtest"

@@ -4,6 +4,7 @@ from /streaky/godot import physics-point-3d, scene-error, scene-node-3d, scene-p
 from /streaky/godot import cast-body-ray-3d, rigid-point-3d, reset-rigid-body-3d
 from /streaky/godot import register-editor-behavior, register-spatial-ready, register-spatial-physics
 from /streaky/godot import move-character-and-slide-3d
+from /streaky/godot import cast-world-ray-3d
 
 private function required-child scene-node-3d throws scene-error; root scene-node-3d, name string
     child = root.child; name
@@ -18,6 +19,8 @@ private class bodies
     stale scene-node-3d
     plain scene-node-3d
     character scene-node-3d
+    occluder scene-node-3d
+    ray-target scene-node-3d
 
     function construct throws scene-error; root scene-node-3d
         this.query = required-child; root, 'Query'
@@ -26,6 +29,8 @@ private class bodies
         this.stale = required-child; root, 'Stale'
         this.plain = required-child; root, 'Plain'
         this.character = required-child; root, 'CharacterFrame/Character'
+        this.occluder = required-child; root, 'RayOccluder'
+        this.ray-target = required-child; root, 'RayTarget'
 
 private class fixture-state
     nodes (shared ref bodies)|none = none
@@ -171,11 +176,71 @@ private function probe-motion string throws scene-error; nodes shared ref bodies
             return probe; nodes, command
     return 'ok'
 
+private function probe-world-ray string throws scene-error; nodes shared ref bodies, command string
+    start = instance scene-vector-3d; 12.0, 8.0, 1.0
+    end = instance scene-vector-3d; 12.0, -2.0, 1.0
+    anchor = nodes.plain
+    mask int64 = 2147483656
+    excluded scene-node-3d|none = none
+    switch command
+        case 'world-mask'
+            mask = 2147483648
+        case 'world-exclusion'
+            excluded = nodes.occluder
+        case 'world-miss'
+            end = instance scene-vector-3d; 12.0, 7.0, 1.0
+        case 'world-zero-mask'
+            mask = 0
+        case 'world-detached-anchor'
+            anchor = nodes.detached
+        case 'world-stale-anchor'
+            anchor = nodes.stale
+        case 'world-wrong-exclusion'
+            excluded = nodes.plain
+        case 'world-detached-exclusion'
+            excluded = nodes.detached
+        case 'world-stale-exclusion'
+            excluded = nodes.stale
+        case 'world-negative-mask'
+            mask = -1
+        case 'world-oversized-mask'
+            mask = 4294967296
+        case 'world-invalid-start'
+            invalid float64 = rust
+                f64::NAN
+            start = instance scene-vector-3d; 12.0, invalid, 1.0
+        case 'world-invalid-end'
+            invalid float64 = rust
+                f64::INFINITY
+            end = instance scene-vector-3d; 12.0, invalid, 1.0
+        case else
+            if command != 'world-nearest' and command != 'world-outside'
+                return probe-motion; nodes, command
+    hit = cast-world-ray-3d; anchor, start, end, mask, excluded
+    if command == 'world-miss' or command == 'world-zero-mask'
+        if hit != none
+            throw scene-error; 'Expected no nearest collision body'
+        return 'ok'
+    if hit != none
+        point = hit.position
+        normal = hit.normal
+        if not ((near; point.x, 12.0) and (near; point.z, 1.0) and (near; normal.z, 0.0))
+            throw scene-error; 'Ray hit did not use world coordinates'
+        if command == 'world-nearest'
+            if hit.collider-id != (nodes.occluder.identity;) or not ((near; point.y, 6.1547) and (near; normal.x, -0.5) and (near; normal.y, 0.8660))
+                throw scene-error; 'Expected the nearer rotated occluder, its world-space point and normal'
+        else if command == 'world-mask' or command == 'world-exclusion'
+            if hit.collider-id != (nodes.ray-target.identity;) or not ((near; point.y, 2.0) and (near; normal.x, 0.0) and (near; normal.y, 1.0))
+                throw scene-error; 'Expected the farther target and its world-space point and normal'
+    else
+        throw scene-error; 'Expected a nearest collision body'
+    return 'ok'
+
 private function run-probe string; state shared ref fixture-state, command string
     nodes = state.nodes
     if nodes != none
         try
-            return probe-motion; nodes, command
+            return probe-world-ray; nodes, command
         catch scene-error as error
             return error.message
     return 'Fixture bodies not captured'
@@ -193,7 +258,7 @@ function main;
             state.request = ''
             state.result = run-probe; state, command
     dispatch = function string; command string
-        if command == 'outside' or command == 'character-outside'
+        if command == 'outside' or command == 'character-outside' or command == 'world-outside'
             return run-probe; state, command
         if command == 'result'
             return state.result

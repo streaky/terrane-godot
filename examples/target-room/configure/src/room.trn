@@ -1,0 +1,86 @@
+namespace target-room-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, gd-int, gd-sub
+
+private function box-solid; writer ref godot-text-writer, id string, material string, width float64, height float64, depth float64
+    box; writer, id, material, width, height, depth
+    writer.subresource; 'BoxShape3D', (id + 'Shape')
+    writer.property; 'size', (vector3; width, height, depth)
+
+private function structure; writer ref godot-text-writer, name string, id string, x float64, y float64, z float64
+    writer.node; name, 'StaticBody3D', 'Room'
+    writer.property; 'position', (vector3; x, y, z)
+    writer.property; 'collision_layer', (gd-int; 1)
+    writer.property; 'collision_mask', (gd-int; 0)
+    path = 'Room/' + name
+    mesh; writer, 'Surface', path, id, 0.0, 0.0, 0.0
+    writer.node; 'Collision', 'CollisionShape3D', path
+    writer.property; 'shape', (gd-sub; (id + 'Shape'))
+
+function room-resources; writer ref godot-text-writer
+    paint; writer, 'DeckPaint', (color; 0.15, 0.20, 0.25)
+    paint; writer, 'WallPaint', (color; 0.105, 0.145, 0.20)
+    paint; writer, 'PillarPaint', (color; 0.19, 0.25, 0.31), 0.13
+    paint; writer, 'ShieldPaint', (color; 0.23, 0.30, 0.36), 0.12
+    paint; writer, 'FramePaint', (color; 0.29, 0.36, 0.40), 0.16
+    glow; writer, 'GuidePaint', 0.32, 0.56, 0.59, 0.30
+    glow; writer, 'RailPaint', 0.44, 0.70, 0.72, 0.48
+    box-solid; writer, 'Deck', 'DeckPaint', 12.6, 0.32, 16.6
+    box-solid; writer, 'LongWall', 'WallPaint', 0.30, 3.4, 16.0
+    box-solid; writer, 'EndWall', 'WallPaint', 12.6, 3.4, 0.30
+    box-solid; writer, 'PillarSolid', 'PillarPaint', 0.80, 2.75, 0.70
+    box-solid; writer, 'PillarInset', 'ShieldPaint', 0.22, 1.58, 0.027
+    box-solid; writer, 'PillarLamp', 'GuidePaint', 0.055, 1.03, 0.016
+    box-solid; writer, 'LongRail', 'FramePaint', 0.19, 0.19, 16.0
+    box-solid; writer, 'EndRail', 'FramePaint', 12.0, 0.19, 0.19
+    box-solid; writer, 'EndStrip', 'RailPaint', 11.8, 0.038, 0.018
+    box-solid; writer, 'SideButtress', 'ShieldPaint', 0.27, 2.96, 0.45
+    box-solid; writer, 'BackPanel', 'ShieldPaint', 1.64, 2.12, 0.11
+    box-solid; writer, 'DeckGuide', 'GuidePaint', 0.037, 0.004, 13.4
+    box-solid; writer, 'DeckTick', 'GuidePaint', 0.34, 0.004, 0.033
+
+function write-room; writer ref godot-text-writer
+    writer.node; 'Room', 'Node3D', '.'
+    structure; writer, 'Floor', 'Deck', 0.0, -0.16, -1.0
+    structure; writer, 'WestWall', 'LongWall', -6.15, 1.70, -1.0
+    structure; writer, 'EastWall', 'LongWall', 6.15, 1.70, -1.0
+    structure; writer, 'BackWall', 'EndWall', 0.0, 1.70, -9.15
+    structure; writer, 'EntryWall', 'EndWall', 0.0, 1.70, 7.15
+    structure; writer, 'Pillar', 'PillarSolid', 0.0, 1.375, -0.10
+    structure; writer, 'PillarLeftLamp', 'PillarLamp', -0.22, 1.20, 0.277
+    structure; writer, 'PillarRightLamp', 'PillarLamp', 0.22, 1.20, 0.277
+    structure; writer, 'PillarLeftFacing', 'PillarInset', -0.22, 1.20, 0.256
+    structure; writer, 'PillarRightFacing', 'PillarInset', 0.22, 1.20, 0.256
+    for level in (list; 0.20, 3.18)
+        end = 'Base'
+        if level > 1.0
+            end = 'Crown'
+        structure; writer, ('West' + end), 'LongRail', -5.965, level, -1.0
+        structure; writer, ('East' + end), 'LongRail', 5.965, level, -1.0
+        structure; writer, ('Back' + end), 'EndRail', 0.0, level, -8.965
+        structure; writer, ('Entry' + end), 'EndRail', 0.0, level, 6.965
+    structure; writer, 'BackRibbon', 'EndStrip', 0.0, 3.18, -8.865
+    structure; writer, 'EntryRibbon', 'EndStrip', 0.0, 3.18, 6.865
+    index int64 = 0
+    z = -7.5
+    while index < 5
+        structure; writer, "WestRib{index}", 'SideButtress', -5.94, 1.49, z
+        structure; writer, "EastRib{index}", 'SideButtress', 5.94, 1.49, z
+        index = index + 1
+        z = z + 3.0
+    index = 0
+    x = -4.5
+    while index < 6
+        structure; writer, "Bulkhead{index}", 'BackPanel', x, 1.69, -8.99
+        index = index + 1
+        x = x + 1.8
+    structure; writer, 'WestDeckLine', 'DeckGuide', -1.72, 0.001, -0.8
+    structure; writer, 'EastDeckLine', 'DeckGuide', 1.72, 0.001, -0.8
+    index = 0
+    z = -6.8
+    while index < 8
+        structure; writer, "WestTick{index}", 'DeckTick', -1.93, 0.001, z
+        structure; writer, "EastTick{index}", 'DeckTick', 1.93, 0.001, z
+        index = index + 1
+        z = z + 1.8

@@ -2,15 +2,16 @@
 //! provide input delivery and receiver-linked callbacks; see `playable_ui` in
 //! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use godot::classes::notify::NodeNotification;
+use godot::classes::input::MouseMode;
 use godot::classes::node::ProcessMode;
-use godot::classes::{CanvasItem, INode, INode2D, InputEvent, Node, Node2D};
-use godot::global::Error;
+use godot::classes::notify::NodeNotification;
+use godot::classes::{CanvasItem, INode, INode2D, Input, InputEvent, Node, Node2D};
+use godot::global::{Error, MouseButton};
 use godot::init::is_editor_hint;
 use godot::prelude::*;
 
@@ -23,9 +24,23 @@ use crate::scene_signals::{link_gui_input, link_void};
 type ReadyHook = Arc<dyn Fn(SceneNode2d) + Send + Sync>;
 type KeyHook = Arc<dyn Fn(i64, bool, bool) -> bool + Send + Sync>;
 type VoidHook = Arc<dyn Fn() + Send + Sync>;
+type MotionHook = Arc<dyn Fn(f64, f64) -> bool + Send + Sync>;
+type PrimaryHook = Arc<dyn Fn(bool) -> bool + Send + Sync>;
 
 thread_local! {
     static READY: RefCell<HashMap<StringName, ReadyHook>> = RefCell::default();
+}
+
+#[derive(Clone, Copy)]
+struct PointerCapture {
+    listener: i64,
+    previous: MouseMode,
+}
+
+thread_local! {
+    // The Godot mouse mode is shared, so only the listener that acquired it
+    // may restore it. No callbacks or scene references live in this slot.
+    static POINTER_CAPTURE: Cell<Option<PointerCapture>> = const { Cell::new(None) };
 }
 
 pub(crate) fn register_ready(name: &str, callback: ReadyHook) -> bool {
@@ -45,6 +60,9 @@ pub(crate) fn register_ready(name: &str, callback: ReadyHook) -> bool {
 
 pub(crate) fn end() {
     READY.with(|hooks| drop(hooks.take()));
+    if let Some(capture) = POINTER_CAPTURE.with(Cell::take) {
+        restore_mouse_mode(capture.previous);
+    }
 }
 
 #[derive(GodotClass)]
@@ -79,16 +97,21 @@ impl INode2D for TerraneUiNode2D {
 pub(crate) fn connect_key(
     owner: i64,
     unhandled: bool,
+    physical: bool,
     callback: KeyHook,
     on_interrupted: Option<VoidHook>,
 ) -> bool {
-    let Ok(mut parent) = resolve(owner) else {
+    if require_scene_thread().is_err() {
+        return false;
+    }
+    let Some(mut parent) = live_scene_node(owner) else {
         return false;
     };
     let listener = Gd::<TerraneKeyboardListener>::from_init_fn(|base| TerraneKeyboardListener {
         base,
         owner,
         unhandled,
+        physical,
         callback,
         on_interrupted,
     });
@@ -107,6 +130,7 @@ struct TerraneKeyboardListener {
     base: Base<Node>,
     owner: i64,
     unhandled: bool,
+    physical: bool,
     callback: KeyHook,
     on_interrupted: Option<VoidHook>,
 }
@@ -128,15 +152,10 @@ impl INode for TerraneKeyboardListener {
     }
 
     fn on_notification(&mut self, what: NodeNotification) {
-        use NodeNotification as Notice;
-        if matches!(
-            what,
-            Notice::PAUSED
-                | Notice::DISABLED
-                | Notice::WM_WINDOW_FOCUS_OUT
-                | Notice::APPLICATION_FOCUS_OUT
-        ) && let Some(callback) = &self.on_interrupted
+        if interrupts_input(what)
+            && let Some(callback) = &self.on_interrupted
             && require_scene_thread().is_ok()
+            && !is_dying(&self.base())
         {
             let callback = Arc::clone(callback);
             let _guard = self.base_mut();
@@ -145,16 +164,35 @@ impl INode for TerraneKeyboardListener {
     }
 }
 
+fn interrupts_input(what: NodeNotification) -> bool {
+    use NodeNotification as Notice;
+    matches!(
+        what,
+        Notice::PAUSED
+            | Notice::DISABLED
+            | Notice::WM_WINDOW_FOCUS_OUT
+            | Notice::APPLICATION_FOCUS_OUT
+    )
+}
+
 impl TerraneKeyboardListener {
     fn deliver(&mut self, mut event: Gd<InputEvent>) {
-        if !event.is_class("InputEventKey") || resolve(self.owner).is_err() {
+        if !event.is_class("InputEventKey")
+            || require_scene_thread().is_err()
+            || live_scene_node(self.owner).is_none()
+        {
             return;
         }
         let Some(mut viewport) = self.base().get_viewport() else {
             return;
         };
+        let method = if self.physical {
+            "get_physical_keycode"
+        } else {
+            "get_keycode"
+        };
         let Some(keycode) = event
-            .try_call("get_keycode", &[])
+            .try_call(method, &[])
             .ok()
             .and_then(|value| value.try_to::<i64>().ok())
         else {
@@ -166,6 +204,179 @@ impl TerraneKeyboardListener {
         if callback(keycode, event.is_pressed(), event.is_echo()) {
             viewport.set_input_as_handled();
         }
+    }
+}
+
+pub(crate) fn connect_pointer(
+    owner: i64,
+    motion: MotionHook,
+    primary: PrimaryHook,
+    on_interrupted: VoidHook,
+) -> Option<i64> {
+    require_scene_thread().ok()?;
+    let mut parent = live_scene_node(owner)?;
+    let listener = Gd::<TerranePointerListener>::from_init_fn(|base| TerranePointerListener {
+        base,
+        motion,
+        primary,
+        on_interrupted,
+    });
+    parent.add_child(&listener);
+    if listener.get_parent().is_none() {
+        listener.free();
+        return None;
+    }
+    Some(listener.instance_id().to_i64())
+}
+
+pub(crate) fn capture_pointer(id: i64) -> bool {
+    if require_scene_thread().is_err() {
+        return false;
+    }
+    let Some(listener) = live_scene_node(id) else {
+        return false;
+    };
+    if !listener.is_inside_tree() || !listener.can_process() || !focused(&listener) {
+        return false;
+    }
+    POINTER_CAPTURE.with(|slot| {
+        let mut input = Input::singleton();
+        let mode = input.get_mouse_mode();
+        let capture = match slot.get() {
+            Some(capture) if capture.listener != id => return false,
+            Some(_) if mode == MouseMode::CAPTURED => return true,
+            Some(capture) => capture, // Re-enter capture without losing the original mode.
+            None if mode == MouseMode::CAPTURED => return false, // A non-Terrane owner.
+            None => PointerCapture { listener: id, previous: mode },
+        };
+        input.set_mouse_mode(MouseMode::CAPTURED);
+        if input.get_mouse_mode() != MouseMode::CAPTURED {
+            return false;
+        }
+        slot.set(Some(capture));
+        true
+    })
+}
+
+pub(crate) fn pointer_captured(id: i64) -> bool {
+    require_scene_thread().is_ok()
+        && capture_owner() == Some(id)
+        && mouse_is_captured()
+        && live_scene_node(id).is_some()
+}
+
+pub(crate) fn release_pointer(id: i64) -> bool {
+    require_scene_thread().is_ok() && release_capture(id)
+}
+
+fn capture_owner() -> Option<i64> {
+    POINTER_CAPTURE.with(|slot| slot.get().map(|capture| capture.listener))
+}
+
+fn mouse_is_captured() -> bool {
+    Input::singleton().get_mouse_mode() == MouseMode::CAPTURED
+}
+
+fn release_capture(id: i64) -> bool {
+    let Some(capture) = POINTER_CAPTURE.with(|slot| {
+        slot.get()
+            .filter(|capture| capture.listener == id)
+            .and_then(|_| slot.take())
+    }) else {
+        return false;
+    };
+    restore_mouse_mode(capture.previous);
+    true
+}
+
+fn restore_mouse_mode(previous: MouseMode) {
+    let mut input = Input::singleton();
+    if input.get_mouse_mode() == MouseMode::CAPTURED {
+        input.set_mouse_mode(previous);
+    }
+}
+
+fn focused(node: &Node) -> bool {
+    node.get_window().is_some_and(|window| window.has_focus())
+}
+
+#[derive(GodotClass)]
+#[class(base = Node, no_init)]
+struct TerranePointerListener {
+    base: Base<Node>,
+    motion: MotionHook,
+    primary: PrimaryHook,
+    on_interrupted: VoidHook,
+}
+
+#[godot_api]
+impl INode for TerranePointerListener {
+    fn input(&mut self, mut event: Gd<InputEvent>) {
+        let motion = event.is_class("InputEventMouseMotion");
+        if !motion && !event.is_class("InputEventMouseButton") {
+            return;
+        }
+        if require_scene_thread().is_err() {
+            return;
+        }
+        let id = self.base().instance_id().to_i64();
+        let capture = capture_owner();
+        if capture.is_some_and(|owner| owner != id)
+            || (motion && (capture.is_none() || !mouse_is_captured()))
+        {
+            return;
+        }
+        if !focused(&self.base()) || is_dying(&self.base()) {
+            return;
+        }
+        let Some(mut viewport) = self.base().get_viewport() else {
+            return;
+        };
+        let handled = if motion {
+            let Some(relative) = event
+                .try_call("get_screen_relative", &[])
+                .ok()
+                .and_then(|value| value.try_to::<Vector2>().ok())
+            else {
+                return;
+            };
+            let callback = Arc::clone(&self.motion);
+            let _guard = self.base_mut();
+            callback(relative.x.into(), relative.y.into())
+        } else {
+            let button = event
+                .try_call("get_button_index", &[])
+                .ok()
+                .and_then(|value| value.try_to::<MouseButton>().ok());
+            if button != Some(MouseButton::LEFT) {
+                return;
+            }
+            let callback = Arc::clone(&self.primary);
+            let _guard = self.base_mut();
+            callback(event.is_pressed())
+        };
+        if handled && viewport.is_instance_valid() {
+            viewport.set_input_as_handled();
+        }
+    }
+
+    fn on_notification(&mut self, what: NodeNotification) {
+        if interrupts_input(what)
+            && require_scene_thread().is_ok()
+            && self.base().is_inside_tree()
+        {
+            release_capture(self.base().instance_id().to_i64());
+            if is_dying(&self.base()) {
+                return;
+            }
+            let callback = Arc::clone(&self.on_interrupted);
+            let _guard = self.base_mut();
+            callback();
+        }
+    }
+
+    fn exit_tree(&mut self) {
+        release_capture(self.base().instance_id().to_i64());
     }
 }
 
