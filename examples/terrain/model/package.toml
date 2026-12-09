@@ -1,0 +1,6 @@
+package = "example/terrain-model"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/terrain-model" = "src"

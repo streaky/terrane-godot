@@ -1,0 +1,92 @@
+namespace example/terrain-model
+
+# Ridge Run. The 33x17 lattice is centred at world (0,0,0), with one
+# metre per sample and quarter-metre height units. Bump the revision when
+# changing the authored contours or how they are evaluated.
+private function sample-width int64;
+    return 33
+
+private function sample-depth int64;
+    return 17
+
+private function seam-x int64;
+    return 16
+
+public function base-map-id string;
+    return 'ridge-run'
+
+public function base-map-revision int64;
+    return 1
+
+private function valid-sample bool; x int64, z int64
+    return x >= 0 and x < (sample-width;) and z >= 0 and z < (sample-depth;)
+
+# Two authored profiles at the outer edges, west to east, four samples
+# between knots. The north ridge opens up at the seam; the south bank
+# dips into a shallow drainage swale before rising farther east.
+private function north-ridge int64; knot int64
+    switch knot
+        case 0
+            return 6
+        case 1
+            return 9
+        case 2
+            return 10
+        case 3
+            return 7
+        case 4
+            return 3
+        case 5
+            return 2
+        case 6
+            return 4
+        case 7
+            return 7
+        case else
+            return 6
+
+private function south-bank int64; knot int64
+    switch knot
+        case 0
+            return 3
+        case 1
+            return 4
+        case 2
+            return 2
+        case 3
+            return -2
+        case 4
+            return -3
+        case 5
+            return -2
+        case 6
+            return 3
+        case 7
+            return 5
+        case else
+            return 4
+
+# Round a signed ramp symmetrically to the nearest height unit.
+private function round-ramp int64; numerator int64, denominator int64
+    half = denominator.div-rem; 2
+    if numerator < 0
+        rounded = (half.quotient - numerator).div-rem; denominator
+        return -rounded.quotient
+    rounded = (numerator + half.quotient).div-rem; denominator
+    return rounded.quotient
+
+# The middle five rows form a level lane. Blend each outer profile into
+# its nearest lane edge without treating the two chunks as separate maps.
+private function base-height-units int64; x int64, z int64
+    if z >= 6 and z <= 10
+        return 0
+    segment = x.div-rem; 4
+    knot = segment.quotient
+    offset = segment.remainder
+    if z < 6
+        left = north-ridge; knot
+        right = north-ridge; knot + 1
+        return round-ramp; ((4 - offset) * left + offset * right) * (6 - z), 24
+    left = south-bank; knot
+    right = south-bank; knot + 1
+    return round-ramp; ((4 - offset) * left + offset * right) * (z - 10), 24
