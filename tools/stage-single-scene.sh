@@ -38,6 +38,10 @@ mkdir -p "$project/.godot" "$project/bin"
 "$configure" project > "$project/project.godot"
 "$configure" extension > "$project/$name.gdextension"
 "$configure" "$scene" > "$project/$scene.tscn"
+shift 2
+for asset in "$@"; do
+    install -D -m 644 -- "$asset" "$project/$asset"
+done
 install -m 755 -- "$artifact" "$project/bin/lib$name.so"
 printf 'res://%s.gdextension\n' "$name" > "$project/.godot/extension_list.cfg"
 status=0

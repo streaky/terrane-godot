@@ -1,0 +1,52 @@
+namespace courier-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-float, gd-int, gd-name, gd-string, gd-sub
+
+function hud-resources; writer ref godot-text-writer
+    writer.subresource; 'StyleBoxFlat', 'HudPanel'
+    writer.property; 'bg_color', (color; 0.035, 0.065, 0.10, 0.97)
+    writer.property; 'border_color', (color; 0.20, 0.37, 0.45)
+    for edge in (list; 'left', 'top', 'right', 'bottom')
+        writer.property; ('border_width_' + edge), (gd-int; 1)
+    for corner in (list; 'top_left', 'top_right', 'bottom_left', 'bottom_right')
+        writer.property; ('corner_radius_' + corner), (gd-int; 10)
+
+private function bounds; writer ref godot-text-writer, x float64, y float64, width float64, height float64
+    writer.property; 'offset_left', (gd-float; x)
+    writer.property; 'offset_top', (gd-float; y)
+    writer.property; 'offset_right', (gd-float; x + width)
+    writer.property; 'offset_bottom', (gd-float; y + height)
+    writer.property; 'mouse_filter', (gd-int; 2)
+
+private function caption; writer ref godot-text-writer, name string, parent string, text string, x float64, y float64, width float64, height float64, size int64, ink godot-value
+    writer.node; name, 'Label', parent
+    bounds; writer, x, y, width, height
+    writer.property; 'text', (gd-string; text)
+    writer.property; 'theme_override_font_sizes/font_size', (gd-int; size)
+    writer.property; 'theme_override_colors/font_color', move ink
+
+private function panel; writer ref godot-text-writer, name string, x float64, y float64, width float64, height float64
+    writer.node; name, 'Panel', 'Hud'
+    bounds; writer, x, y, width, height
+    writer.property; 'theme_override_styles/panel', (gd-sub; 'HudPanel')
+
+function write-hud; writer ref godot-text-writer
+    writer.node; 'Hud', 'TerraneUiNode2D', '.'
+    writer.property; 'behavior', (gd-name; 'courier.hud')
+    panel; writer, 'Identity', 24.0, 22.0, 336.0, 98.0
+    caption; writer, 'Series', 'Hud/Identity', 'NIGHT DISPATCH   /   PLATFORM 08', 18.0, 12.0, 303.0, 23.0, 15, (color; 0.45, 0.90, 0.92)
+    caption; writer, 'Title', 'Hud/Identity', 'Midnight Relay', 17.0, 34.0, 307.0, 47.0, 35, (color; 0.97, 0.99, 1.0)
+
+    panel; writer, 'Header', 620.0, 22.0, 556.0, 98.0
+    caption; writer, 'Readout', 'Hud/Header', 'TRANSFER STATUS', 17.0, 8.0, 522.0, 22.0, 14, (color; 0.45, 0.90, 0.92)
+    caption; writer, 'Status', 'Hud/Header', 'Lantern with courier', 17.0, 30.0, 522.0, 32.0, 18, (color; 1.0, 0.84, 0.56)
+    caption; writer, 'Telemetry', 'Hud/Header', '', 17.0, 66.0, 522.0, 23.0, 15, (color; 0.75, 0.85, 0.92)
+
+    panel; writer, 'Controls', 24.0, 616.0, 1152.0, 84.0
+    caption; writer, 'Objective', 'Hud/Controls', 'Follow the painted route to the diamond. Step back before release to cancel.', 17.0, 8.0, 1118.0, 31.0, 19, (color; 0.91, 0.95, 1.0)
+    caption; writer, 'Move', 'Hud/Controls', 'WASD / ARROWS    Move', 17.0, 43.0, 325.0, 28.0, 17, (color; 0.45, 0.90, 0.92)
+    caption; writer, 'Reach', 'Hud/Controls', 'SPACE    Reach', 356.0, 43.0, 190.0, 28.0, 17, (color; 0.45, 0.90, 0.92)
+    caption; writer, 'Reset', 'Hud/Controls', 'R    Reset', 582.0, 43.0, 143.0, 28.0, 17, (color; 0.45, 0.90, 0.92)
+    caption; writer, 'Route', 'Hud/Controls', 'A  ›  B     Lantern delivery', 850.0, 43.0, 283.0, 28.0, 17, (color; 1.0, 0.84, 0.56)
+    writer.property; 'horizontal_alignment', (gd-int; 2)

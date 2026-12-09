@@ -1,0 +1,38 @@
+namespace courier-configure
+
+from /core/collections import list
+from /core/process import arguments
+from /core/streams import stdout
+from /streaky/godot-authoring import
+    extension-descriptor, extension-library, extension-library-path, extension-version, godot-text-writer,
+    project-file-ref, project-renderer, project-rendering, project-settings, project-stretch-mode,
+    project-window, scene-authoring-error, scene-color, write-extension-descriptor, write-project-settings
+
+function main;
+    args = arguments;
+    if args.length != 1
+        throw scene-authoring-error; 'usage: courier-configure project|extension|courier'
+    selector = args[0].text
+    output = (stdout;).text; utf8
+    emit = function; fragment string
+        result = output.write-all; fragment
+        if result.failed
+            throw scene-authoring-error; 'could not write Courier artifact: ' + result.message
+    if selector == 'project'
+        project = instance project-settings;
+            'Midnight Relay', (instance project-file-ref; 'res://courier.tscn'),
+            features = (list; '4.7', 'GL Compatibility'),
+            window = (instance project-window; 1200, 720, stretch-mode = (instance project-stretch-mode::canvas-items;)),
+            rendering = (instance project-rendering;
+                (instance project-renderer::compatibility;), (instance scene-color; 0.043, 0.072, 0.108, 1.0))
+        write-project-settings; emit, project
+    else if selector == 'extension'
+        file = instance project-file-ref; 'res://bin/libcourier.so'
+        library = instance extension-library; 'linux.x86_64', (instance extension-library-path::project; file = file)
+        descriptor = instance extension-descriptor; 'terrane_godot_init', (instance extension-version; 4, 7), (list; library)
+        write-extension-descriptor; emit, descriptor
+    else if selector == 'courier'
+        writer = instance godot-text-writer; emit
+        write-courier; writer
+    else
+        throw scene-authoring-error; 'unknown Courier artifact: ' + selector

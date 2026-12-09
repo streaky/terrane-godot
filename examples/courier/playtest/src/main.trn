@@ -1,0 +1,304 @@
+namespace courier-playtest
+
+from /core/errors import throwable
+from /streaky/godot-playtest import
+    current-scene, fail, key, key-down, key-left, key-r, key-right, key-space, key-up,
+    node, on-frame, physics-frame, playtest-error, playtest-pose-3d, playtest-timeline,
+    playtest-vector-3d, pose-3d, quit, user-args
+
+private class observation
+    scene int64 = 0
+    giver int64 = 0
+    receiver int64 = 0
+    giver-grip int64 = 0
+    receiver-grip int64 = 0
+    lantern int64 = 0
+    hanging int64 = 0
+    home playtest-vector-3d = instance playtest-vector-3d;
+    idle-hand playtest-vector-3d = instance playtest-vector-3d;
+    idle-excursion float64 = 0.0
+    receiver-idle playtest-vector-3d = instance playtest-vector-3d;
+    receiver-excursion float64 = 0.0
+    ticks int64 = 0
+    blocked playtest-vector-3d = instance playtest-vector-3d;
+    blocked-hand playtest-vector-3d = instance playtest-vector-3d;
+    blocked-animated bool = false
+    reach-start playtest-vector-3d = instance playtest-vector-3d;
+    reach-body playtest-vector-3d = instance playtest-vector-3d;
+
+private function require throws playtest-error; condition bool, detail string
+    if not condition
+        throw instance playtest-error; detail
+
+private function child int64 throws playtest-error; parent int64, path string
+    id = node; parent, path
+    require; id != 0, 'Missing Courier scene node: ' + path
+    return id
+
+private function drift-from float64; a ref playtest-vector-3d, bx float64, by float64, bz float64
+    x = a.x - bx
+    y = a.y - by
+    z = a.z - bz
+    return x * x + y * y + z * z
+
+private function drift float64; a ref playtest-vector-3d, b ref playtest-vector-3d
+    return drift-from; a, b.x, b.y, b.z
+
+private function pose-drift float64; a ref playtest-pose-3d, b ref playtest-pose-3d
+    return (drift; a.origin, b.origin) + (drift; a.basis-x, b.basis-x) + (drift; a.basis-y, b.basis-y) + (drift; a.basis-z, b.basis-z)
+
+private function grip-offset playtest-vector-3d throws playtest-error; seen shared ref observation
+    body = pose-3d; seen.giver
+    grip = (pose-3d; seen.giver-grip).origin
+    # Project onto the body's basis so moving and turning cannot look like bone motion.
+    x = grip.x - body.origin.x
+    y = grip.y - body.origin.y
+    z = grip.z - body.origin.z
+    offset = instance playtest-vector-3d;
+    offset.x = x * body.basis-x.x + y * body.basis-x.y + z * body.basis-x.z
+    offset.y = x * body.basis-y.x + y * body.basis-y.y + z * body.basis-y.z
+    offset.z = x * body.basis-z.x + y * body.basis-z.y + z * body.basis-z.z
+    return move offset
+
+private function held-by bool; seen shared ref observation, grip int64
+    return (node; grip, 'Lantern') == seen.lantern
+
+private function expect-hold throws playtest-error; seen shared ref observation, grip int64, detail string
+    require; (held-by; seen, grip), 'Same lantern must stay on ' + detail
+    lantern = pose-3d; seen.lantern
+    hand = pose-3d; grip
+    require; (pose-drift; lantern, hand) < 0.00001, 'Lantern world transform must match ' + detail
+    cage = pose-3d; seen.hanging
+    require; (drift; cage.origin, hand.origin) < 0.0001 and cage.basis-y.y > 0.999, 'The lantern cage must hang upright from the moving grip'
+
+private function start throws playtest-error; seen shared ref observation
+    seen.scene = current-scene;
+    seen.giver = child; seen.scene, 'Giver'
+    seen.receiver = child; seen.scene, 'Receiver'
+    seen.giver-grip = child; seen.giver, 'Hand/Grip'
+    seen.receiver-grip = child; seen.receiver, 'Hand/Grip'
+    seen.lantern = child; seen.giver-grip, 'Lantern'
+    seen.hanging = child; seen.lantern, 'Hanging'
+    seen.home = (pose-3d; seen.giver).origin
+    seen.idle-hand = grip-offset; seen
+    seen.receiver-idle = (pose-3d; seen.receiver-grip).origin
+    expect-hold; seen, seen.giver-grip, 'the giver grip at spawn'
+
+private function record-idle bool throws playtest-error; seen shared ref observation
+    hand = grip-offset; seen
+    movement = drift-from; hand, seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
+    if movement > seen.idle-excursion
+        seen.idle-excursion = movement
+    receiver = (pose-3d; seen.receiver-grip).origin
+    excursion = drift-from; receiver, seen.receiver-idle.x, seen.receiver-idle.y, seen.receiver-idle.z
+    if excursion > seen.receiver-excursion
+        seen.receiver-excursion = excursion
+    seen.ticks = seen.ticks + 1
+    return seen.ticks == 144
+
+private function receiver-excursion float64 throws playtest-error; seen shared ref observation
+    receiver = (pose-3d; seen.receiver-grip).origin
+    return drift-from; receiver, seen.receiver-idle.x, seen.receiver-idle.y, seen.receiver-idle.z
+
+private function expect-receiver-idle throws playtest-error; seen shared ref observation
+    require; (receiver-excursion; seen) < seen.receiver-excursion + 0.0025, 'The receiver left its idle pose without a handoff gesture'
+
+private function plan-block; plan mutable ref playtest-timeline, seen shared ref observation, captures string
+    sample = function bool;
+        return record-idle; seen
+    press = function;
+        require; seen.idle-excursion > 0.00002, 'The giver idle animation did not move its grip'
+        require; seen.receiver-excursion > 0.00002, 'The receiver idle animation did not move its grip'
+        key; (key-right;), true
+    watch-walk = function bool;
+        body = (pose-3d; seen.giver).origin
+        hand = grip-offset; seen
+        expect-hold; seen, seen.giver-grip, 'the giver grip while walking'
+        expect-receiver-idle; seen
+        movement = drift-from; hand, seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
+        return body.x > seen.home.x + 0.15 and movement > seen.idle-excursion + 0.0025
+    at-wall = function bool;
+        body = (pose-3d; seen.giver).origin
+        advance = body.x - seen.blocked.x
+        seen.blocked = move body
+        seen.ticks = 0
+        return seen.blocked.x > seen.home.x + 0.5 and seen.blocked.x < -1.44 and advance >= 0.0 and advance < 0.0001
+    watch-blocked = function bool;
+        body = (pose-3d; seen.giver).origin
+        hand = grip-offset; seen
+        displacement = drift-from; body, seen.blocked.x, seen.blocked.y, seen.blocked.z
+        movement = drift-from; hand, seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
+        require; displacement < 0.0001, 'The giver kept moving through the wall under held input'
+        require; movement < seen.idle-excursion + 0.0025, 'The giver kept a walk pose despite being blocked by the wall'
+        expect-hold; seen, seen.giver-grip, 'the giver grip while blocked'
+        expect-receiver-idle; seen
+        if seen.ticks == 0
+            seen.blocked-hand = move hand
+        else if not seen.blocked-animated
+            movement = drift-from; hand, seen.blocked-hand.x, seen.blocked-hand.y, seen.blocked-hand.z
+            seen.blocked-animated = movement > 0.000064
+        seen.ticks = seen.ticks + 1
+        if seen.ticks != 144
+            return false
+        require; seen.blocked-animated, 'The giver froze in an idle pose instead of playing idle at the wall'
+        return true
+    release = function;
+        key; (key-right;), false
+    plan.until; (physics-frame;), 144, sample, 'Idle observation timed out'
+    plan.screenshot; captures, 'idle'
+    plan.action; press
+    plan.until; (physics-frame;), 30, watch-walk, 'The giver moved without showing a walk pose'
+    plan.screenshot; captures, 'walk'
+    plan.until; (physics-frame;), 70, at-wall, 'Held right did not reach and stop at the wall'
+    plan.physics; 14
+    plan.until; (physics-frame;), 144, watch-blocked, 'Wall observation timed out'
+    plan.screenshot; captures, 'blocked'
+    plan.action; release
+
+private function move-to; plan mutable ref playtest-timeline, seen shared ref observation, code int64, target float64, detail string
+    press = function;
+        key; code, true
+    reached = function bool;
+        body = (pose-3d; seen.giver).origin
+        if code == (key-up;)
+            return body.z <= target
+        if code == (key-down;)
+            return body.z >= target
+        if code == (key-left;)
+            return body.x <= target
+        return body.x >= target
+    release = function;
+        key; code, false
+    plan.action; press
+    plan.until; (physics-frame;), 150, reached, detail
+    plan.action; release
+
+private function approach; plan mutable ref playtest-timeline, seen shared ref observation
+    move-to; plan, seen, (key-up;), -0.95, 'The giver could not skirt the wall on the north side'
+    move-to; plan, seen, (key-right;), 0.82, 'The giver could not walk past the end of the wall'
+    move-to; plan, seen, (key-down;), 0.30, 'The giver could not return to the handoff lane'
+    plan.physics; 26
+
+private function begin-reach; plan mutable ref playtest-timeline, seen shared ref observation
+    press = function;
+        expect-hold; seen, seen.giver-grip, 'the giver grip before reaching'
+        seen.reach-start = (pose-3d; seen.giver-grip).origin
+        seen.reach-body = (pose-3d; seen.giver).origin
+        key; (key-space;), true
+    release = function;
+        key; (key-space;), false
+    watch-reach = function bool;
+        expect-hold; seen, seen.giver-grip, 'the giver grip during the reach windup'
+        body = (pose-3d; seen.giver).origin
+        travel = drift-from; body, seen.reach-body.x, seen.reach-body.y, seen.reach-body.z
+        require; travel < 0.0064, 'Reaching moved the character body instead of its arm'
+        hand = (pose-3d; seen.giver-grip).origin
+        receiver = (pose-3d; seen.receiver).origin
+        local = grip-offset; seen
+        toward = (hand.x - seen.reach-start.x) * (receiver.x - body.x) + (hand.z - seen.reach-start.z) * (receiver.z - body.z)
+        movement = drift-from; local, seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
+        return movement > seen.idle-excursion + 0.0225 and toward > 0.10
+    plan.action; press
+    plan.physics; 1
+    plan.action; release
+    plan.until; (physics-frame;), 34, watch-reach, 'Space did not make the giver reach toward the receiver before release'
+
+private function plan-interrupt; plan mutable ref playtest-timeline, seen shared ref observation, captures string
+    retreat = function;
+        seen.ticks = 0
+        key; (key-left;), true
+    watch-abort = function bool;
+        # Retreat cancels only the giver. The receiver must keep animating its
+        # own reach through the time at which the lantern would have arrived.
+        expect-hold; seen, seen.giver-grip, 'the giver grip throughout interruption'
+        seen.ticks = seen.ticks + 1
+        if seen.ticks == 15
+            key; (key-left;), false
+        if seen.ticks == 36
+            require; (receiver-excursion; seen) > seen.receiver-excursion + 0.0225, 'Cancelling the giver also cancelled the receiver reach'
+        return seen.ticks == 36 or seen.ticks == 78
+    interrupted = function;
+        body = (pose-3d; seen.giver).origin
+        hand = grip-offset; seen
+        require; body.x < seen.reach-body.x - 0.25, 'Retreat input did not move the giver back from the receiver'
+        movement = drift-from; hand, seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
+        require; movement < seen.idle-excursion + 0.0025, 'The interrupted reach did not return the arm to idle'
+        expect-receiver-idle; seen
+    begin-reach; plan, seen
+    plan.screenshot; captures, 'reach'
+    plan.action; retreat
+    plan.until; (physics-frame;), 36, watch-abort, 'The interrupted reach did not leave the receiver reaching'
+    plan.screenshot; captures, 'interrupted'
+    # Observe past both the release point and the 1.2 s clip length,
+    # rather than checking ownership only before a delayed transfer could fire.
+    plan.until; (physics-frame;), 42, watch-abort, 'The interrupted reach did not settle'
+    plan.action; interrupted
+    move-to; plan, seen, (key-right;), 0.82, 'The giver could not walk back to retry the handoff'
+    plan.physics; 26
+
+private function plan-transfer; plan mutable ref playtest-timeline, seen shared ref observation, captures string
+    transferred = function bool;
+        if not (held-by; seen, seen.receiver-grip)
+            expect-hold; seen, seen.giver-grip, 'the giver grip until the handoff'
+            return false
+        expect-hold; seen, seen.receiver-grip, 'the receiver grip on the transfer frame'
+        require; (receiver-excursion; seen) > seen.receiver-excursion + 0.0225, 'The lantern arrived while the receiver was not reaching'
+        giver = (pose-3d; seen.giver-grip).origin
+        receiver = (pose-3d; seen.receiver-grip).origin
+        require; (drift; giver, receiver) < 0.015625, 'The handoff snapped the lantern between grips more than 12.5 cm apart'
+        return true
+    stays-held = function bool;
+        expect-hold; seen, seen.receiver-grip, 'the receiver grip after the handoff'
+        seen.ticks = seen.ticks + 1
+        return seen.ticks == 48
+    reset-ticks = function;
+        seen.ticks = 0
+    begin-reach; plan, seen
+    plan.until; (physics-frame;), 45, transferred, 'The reached lantern did not transfer to the receiver'
+    plan.screenshot; captures, 'handoff'
+    plan.action; reset-ticks
+    plan.until; (physics-frame;), 48, stays-held, 'Receiver hold observation timed out'
+
+private function plan-courier playtest-timeline; captures string
+    plan = instance playtest-timeline;
+    seen = shared ref (instance observation;)
+    start-test = function;
+        start; seen
+    reset = function;
+        home = (pose-3d; seen.giver).origin
+        require; (current-scene;) == seen.scene, 'Replay unexpectedly replaced the game scene'
+        travel = drift-from; home, seen.home.x, seen.home.y, seen.home.z
+        require; travel < 0.0001, 'Reset did not return the giver to its original position'
+        expect-hold; seen, seen.giver-grip, 'the giver grip after reset'
+    finish = function;
+        print; 'Courier playtest passed.'
+        quit; 0
+    plan.scene; 'res://courier.tscn'
+    plan.physics; 12
+    plan.action; start-test
+    plan-block; plan, seen, captures
+    approach; plan, seen
+    plan-interrupt; plan, seen, captures
+    plan-transfer; plan, seen, captures
+    plan.tap; (key-r;)
+    plan.physics; 26
+    plan.action; reset
+    approach; plan, seen
+    plan-transfer; plan, seen, ''
+    plan.action; finish
+    return move plan
+
+private function run; timeline shared ref playtest-timeline
+    tick = function; frame int64
+        try
+            timeline.advance; frame
+        catch throwable as error
+            fail; (error.render;)
+    on-frame; tick
+
+function main;
+    args = user-args;
+    if args.length != 2
+        fail; 'Courier playtest requires a descriptor and an output directory (empty for headless)'
+        return
+    run; (shared ref (plan-courier; args[1]))
