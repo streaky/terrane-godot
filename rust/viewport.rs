@@ -8,7 +8,7 @@
 use godot::classes::Resource;
 use godot::prelude::*;
 
-use crate::native_method::NativeMethod as MeshMethod;
+use crate::native_method::NativeMethod;
 use crate::scene_runtime::live_descendant;
 use crate::spatial::{resolve, resolve_descendant, resolve_in_tree};
 
@@ -31,16 +31,17 @@ pub(crate) fn bind_private_surface(
     // would let a script replace any of these operations, even the final write.
     let geometry_class = StringName::from("GeometryInstance3D");
     let mesh_class = StringName::from("MeshInstance3D");
-    let get_material_override = MeshMethod::bind(&geometry_class, "get_material_override", 5_934_680)?;
-    let get_mesh = MeshMethod::bind(&mesh_class, "get_mesh", 1_808_005_922)?;
+    let get_material_override =
+        NativeMethod::bind(&geometry_class, "get_material_override", 5_934_680)?;
+    let get_mesh = NativeMethod::bind(&mesh_class, "get_mesh", 1_808_005_922)?;
     let get_surface_count =
-        MeshMethod::bind(&mesh_class, "get_surface_override_material_count", 3_905_245_786)?;
+        NativeMethod::bind(&mesh_class, "get_surface_override_material_count", 3_905_245_786)?;
     let get_surface_override =
-        MeshMethod::bind(&mesh_class, "get_surface_override_material", 2_897_466_400)?;
+        NativeMethod::bind(&mesh_class, "get_surface_override_material", 2_897_466_400)?;
     let set_surface_override =
-        MeshMethod::bind(&mesh_class, "set_surface_override_material", 3_671_737_478)?;
+        NativeMethod::bind(&mesh_class, "set_surface_override_material", 3_671_737_478)?;
     let get_asset_material =
-        MeshMethod::bind(&StringName::from("Mesh"), "surface_get_material", 2_897_466_400)?;
+        NativeMethod::bind(&StringName::from("Mesh"), "surface_get_material", 2_897_466_400)?;
 
     let surface_arg = surface.to_variant();
     let surface_state = |mesh: &Gd<Node3D>| {
