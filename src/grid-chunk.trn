@@ -1,0 +1,7 @@
+namespace streaky/godot
+
+# Install matching render and collision triangles from row-major local height samples.
+public function update-grid-chunk throws scene-error; mesh scene-node-3d, shape scene-node-3d, width int64, depth int64, spacing float64, heights ref list of float64
+    failure string|none = rust
+        crate::grid_chunk::update(mesh.id, shape.id, width, depth, spacing, heights.as_slice()).err()
+    check-scene-failure; failure
