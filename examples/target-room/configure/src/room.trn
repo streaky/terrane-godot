@@ -1,86 +1,88 @@
 namespace target-room-configure
 
 from /core/collections import list
-from /streaky/godot-authoring import godot-text-writer, gd-int, gd-sub
+from /streaky/godot-authoring import godot-text-writer, gd-int
+from /example/target-room-model import room-left, room-right, room-front, room-back, room-floor, room-ceiling
+from /example/target-room-model import cover-x, cover-z, cover-width, cover-depth, cover-height
 
-private function box-solid; writer ref godot-text-writer, id string, material string, width float64, height float64, depth float64
-    box; writer, id, material, width, height, depth
-    writer.subresource; 'BoxShape3D', (id + 'Shape')
-    writer.property; 'size', (vector3; width, height, depth)
+# Return this value until scalar constants lower by value at scene writer calls.
+private function edge-thickness float64;
+    return 0.30
 
-private function structure; writer ref godot-text-writer, name string, id string, x float64, y float64, z float64
-    writer.node; name, 'StaticBody3D', 'Room'
-    writer.property; 'position', (vector3; x, y, z)
-    writer.property; 'collision_layer', (gd-int; 1)
-    writer.property; 'collision_mask', (gd-int; 0)
-    path = 'Room/' + name
-    mesh; writer, 'Surface', path, id, 0.0, 0.0, 0.0
-    writer.node; 'Collision', 'CollisionShape3D', path
-    writer.property; 'shape', (gd-sub; (id + 'Shape'))
+private function room-mesh; writer ref godot-text-writer, name string, id string, x float64, y float64, z float64
+    mesh; writer, name, 'Room', id, x, y, z
 
 function room-resources; writer ref godot-text-writer
     paint; writer, 'DeckPaint', (color; 0.15, 0.20, 0.25)
     paint; writer, 'WallPaint', (color; 0.105, 0.145, 0.20)
     paint; writer, 'PillarPaint', (color; 0.19, 0.25, 0.31), 0.13
     paint; writer, 'ShieldPaint', (color; 0.23, 0.30, 0.36), 0.12
-    paint; writer, 'FramePaint', (color; 0.29, 0.36, 0.40), 0.16
+    paint; writer, 'CanopyPaint', (color; 0.095, 0.13, 0.18)
     glow; writer, 'GuidePaint', 0.32, 0.56, 0.59, 0.30
-    glow; writer, 'RailPaint', 0.44, 0.70, 0.72, 0.48
-    box-solid; writer, 'Deck', 'DeckPaint', 12.6, 0.32, 16.6
-    box-solid; writer, 'LongWall', 'WallPaint', 0.30, 3.4, 16.0
-    box-solid; writer, 'EndWall', 'WallPaint', 12.6, 3.4, 0.30
-    box-solid; writer, 'PillarSolid', 'PillarPaint', 0.80, 2.75, 0.70
-    box-solid; writer, 'PillarInset', 'ShieldPaint', 0.22, 1.58, 0.027
-    box-solid; writer, 'PillarLamp', 'GuidePaint', 0.055, 1.03, 0.016
-    box-solid; writer, 'LongRail', 'FramePaint', 0.19, 0.19, 16.0
-    box-solid; writer, 'EndRail', 'FramePaint', 12.0, 0.19, 0.19
-    box-solid; writer, 'EndStrip', 'RailPaint', 11.8, 0.038, 0.018
-    box-solid; writer, 'SideButtress', 'ShieldPaint', 0.27, 2.96, 0.45
-    box-solid; writer, 'BackPanel', 'ShieldPaint', 1.64, 2.12, 0.11
-    box-solid; writer, 'DeckGuide', 'GuidePaint', 0.037, 0.004, 13.4
-    box-solid; writer, 'DeckTick', 'GuidePaint', 0.34, 0.004, 0.033
+    glow; writer, 'WarmGuidePaint', 0.95, 0.51, 0.20, 0.65
+    glow; writer, 'CoolGuidePaint', 0.36, 0.73, 0.95, 0.65
+    width float64 = (room-right;) - (room-left;)
+    depth float64 = (room-back;) - (room-front;)
+    height float64 = (room-ceiling;) - (room-floor;)
+    thickness = edge-thickness;
+    box; writer, 'Deck', 'DeckPaint', (width + 2.0 * thickness), thickness, (depth + 2.0 * thickness)
+    box; writer, 'Canopy', 'CanopyPaint', width, thickness, depth
+    box; writer, 'LongWall', 'WallPaint', thickness, height, depth
+    box; writer, 'EndWall', 'WallPaint', (width + 2.0 * thickness), height, thickness
+    pillar-width = cover-width;
+    pillar-height = cover-height;
+    box; writer, 'PillarSolid', 'PillarPaint', pillar-width, pillar-height, (cover-depth;)
+    box; writer, 'PillarInset', 'ShieldPaint', (pillar-width * 0.66), (pillar-height * 0.68), 0.008
+    box; writer, 'PillarLamp', 'WarmGuidePaint', 0.065, (pillar-height * 0.42), 0.010
+    box; writer, 'CeilingStrip', 'GuidePaint', 0.065, 0.012, (depth - 0.48)
+    box; writer, 'WarmStrip', 'WarmGuidePaint', (width - 0.48), 0.05, 0.012
+    box; writer, 'CoolStrip', 'CoolGuidePaint', (width - 0.48), 0.05, 0.012
+    box; writer, 'DeckGuide', 'GuidePaint', 0.035, 0.006, (depth - 1.4)
+    box; writer, 'DeckTick', 'GuidePaint', 0.34, 0.006, 0.04
 
 function write-room; writer ref godot-text-writer
     writer.node; 'Room', 'Node3D', '.'
-    structure; writer, 'Floor', 'Deck', 0.0, -0.16, -1.0
-    structure; writer, 'WestWall', 'LongWall', -6.15, 1.70, -1.0
-    structure; writer, 'EastWall', 'LongWall', 6.15, 1.70, -1.0
-    structure; writer, 'BackWall', 'EndWall', 0.0, 1.70, -9.15
-    structure; writer, 'EntryWall', 'EndWall', 0.0, 1.70, 7.15
-    structure; writer, 'Pillar', 'PillarSolid', 0.0, 1.375, -0.10
-    structure; writer, 'PillarLeftLamp', 'PillarLamp', -0.22, 1.20, 0.277
-    structure; writer, 'PillarRightLamp', 'PillarLamp', 0.22, 1.20, 0.277
-    structure; writer, 'PillarLeftFacing', 'PillarInset', -0.22, 1.20, 0.256
-    structure; writer, 'PillarRightFacing', 'PillarInset', 0.22, 1.20, 0.256
-    for level in (list; 0.20, 3.18)
-        end = 'Base'
-        if level > 1.0
-            end = 'Crown'
-        structure; writer, ('West' + end), 'LongRail', -5.965, level, -1.0
-        structure; writer, ('East' + end), 'LongRail', 5.965, level, -1.0
-        structure; writer, ('Back' + end), 'EndRail', 0.0, level, -8.965
-        structure; writer, ('Entry' + end), 'EndRail', 0.0, level, 6.965
-    structure; writer, 'BackRibbon', 'EndStrip', 0.0, 3.18, -8.865
-    structure; writer, 'EntryRibbon', 'EndStrip', 0.0, 3.18, 6.865
-    index int64 = 0
-    z = -7.5
-    while index < 5
-        structure; writer, "WestRib{index}", 'SideButtress', -5.94, 1.49, z
-        structure; writer, "EastRib{index}", 'SideButtress', 5.94, 1.49, z
-        index = index + 1
-        z = z + 3.0
+    left = room-left;
+    right = room-right;
+    front = room-front;
+    back = room-back;
+    floor = room-floor;
+    ceiling = room-ceiling;
+    center-x float64 = (left + right) * 0.5
+    center-y float64 = (floor + ceiling) * 0.5
+    center-z float64 = (front + back) * 0.5
+    half-edge float64 = (edge-thickness;) * 0.5
+    room-mesh; writer, 'Floor', 'Deck', center-x, (floor - half-edge), center-z
+    room-mesh; writer, 'Ceiling', 'Canopy', center-x, (ceiling + half-edge), center-z
+    writer.property; 'cast_shadow', (gd-int; 0)
+    room-mesh; writer, 'WestWall', 'LongWall', (left - half-edge), center-y, center-z
+    room-mesh; writer, 'EastWall', 'LongWall', (right + half-edge), center-y, center-z
+    room-mesh; writer, 'NorthWall', 'EndWall', center-x, center-y, (front - half-edge)
+    room-mesh; writer, 'SouthWall', 'EndWall', center-x, center-y, (back + half-edge)
+    pillar-y float64 = floor + (cover-height;) * 0.5
+    pillar-x = cover-x;
+    pillar-z = cover-z;
+    room-mesh; writer, 'Cover', 'PillarSolid', pillar-x, pillar-y, pillar-z
+    pillar-depth = cover-depth;
+    for face in (list; -1.0, 1.0)
+        suffix = 'North'
+        if face > 0.0
+            suffix = 'South'
+        surface float64 = pillar-z + face * pillar-depth * 0.5
+        room-mesh; writer, ('CoverFacing' + suffix), 'PillarInset', pillar-x, pillar-y, (surface + face * 0.004)
+        room-mesh; writer, ('CoverLamp' + suffix), 'PillarLamp', pillar-x, pillar-y, (surface + face * 0.012)
+    room-mesh; writer, 'NorthRibbon', 'WarmStrip', center-x, (ceiling - 0.25), (front + 0.006)
+    room-mesh; writer, 'SouthRibbon', 'CoolStrip', center-x, (ceiling - 0.25), (back - 0.006)
+    room-mesh; writer, 'WestCeilingLight', 'CeilingStrip', (left + 0.30), (ceiling - 0.006), center-z
+    room-mesh; writer, 'EastCeilingLight', 'CeilingStrip', (right - 0.30), (ceiling - 0.006), center-z
+    deck-y float64 = floor + 0.003
+    room-mesh; writer, 'WestDeckLine', 'DeckGuide', (center-x - 1.72), deck-y, center-z
+    room-mesh; writer, 'EastDeckLine', 'DeckGuide', (center-x + 1.72), deck-y, center-z
     index = 0
-    x = -4.5
-    while index < 6
-        structure; writer, "Bulkhead{index}", 'BackPanel', x, 1.69, -8.99
-        index = index + 1
-        x = x + 1.8
-    structure; writer, 'WestDeckLine', 'DeckGuide', -1.72, 0.001, -0.8
-    structure; writer, 'EastDeckLine', 'DeckGuide', 1.72, 0.001, -0.8
-    index = 0
-    z = -6.8
+    z float64 = front + 2.0
+    spacing float64 = (back - front - 4.0) / 7.0
     while index < 8
-        structure; writer, "WestTick{index}", 'DeckTick', -1.93, 0.001, z
-        structure; writer, "EastTick{index}", 'DeckTick', 1.93, 0.001, z
+        room-mesh; writer, "WestTick{index}", 'DeckTick', (center-x - 1.93), deck-y, z
+        room-mesh; writer, "EastTick{index}", 'DeckTick', (center-x + 1.93), deck-y, z
         index = index + 1
-        z = z + 1.8
+        z = z + spacing

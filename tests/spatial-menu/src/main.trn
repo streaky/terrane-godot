@@ -1,0 +1,40 @@
+namespace spatial-menu-test
+
+from /streaky/godot import quit-spatial-scene, register-editor-behavior, register-spatial-ready, scene-error, scene-node-3d, set-spatial-layer-visible
+
+private class fixture-state
+    owner scene-node-3d|none = none
+
+private function probe string throws scene-error; owner scene-node-3d, command string
+    id = owner.identity;
+    switch command
+        case 'hide'
+            set-spatial-layer-visible; id, 'Overlay/Menu', false
+        case 'show'
+            set-spatial-layer-visible; id, 'Overlay/Menu', true
+        case 'wrong-class'
+            set-spatial-layer-visible; id, 'Overlay/NotALayer', false
+        case 'missing-path'
+            set-spatial-layer-visible; id, 'Overlay/Missing', false
+        case 'quit'
+            quit-spatial-scene; id
+        case else
+            return 'Unknown spatial menu fixture command: ' + command
+    return 'ok'
+
+function main;
+    state = shared ref (instance fixture-state;)
+    ready = function; owner scene-node-3d
+        state.owner = owner
+    dispatch = function string; command string
+        owner = state.owner
+        if owner != none
+            try
+                return probe; owner, command
+            catch scene-error as error
+                return error.message
+        return 'Fixture owner not captured'
+    ready-registered = register-spatial-ready; 'spatial-menu-test', ready
+    dispatch-registered = register-editor-behavior; 'spatial-menu-test', dispatch
+    if not (ready-registered and dispatch-registered)
+        print; 'Could not register the spatial menu fixture'

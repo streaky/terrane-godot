@@ -66,10 +66,13 @@ run bash tests/animation-tree/test.sh
 courier=$(run examples/courier/build.sh)
 run examples/courier/playtest/test.sh "$courier"
 run bash tests/keyboard-input/test.sh
+run bash tests/spatial-menu/test.sh
+run terrane test examples/target-room/net
+run terrane test examples/target-room/model
 room=$(run examples/target-room/build.sh)
 run examples/target-room/playtest/test.sh "$room"
 run bash tests/grid-chunk/test.sh
 run terrane test examples/terrain/model
 terrain=$(run examples/terrain/build.sh)
 run examples/terrain/playtest/test.sh "$terrain"
-printf '\nHeadless checks passed. Skipped (display required): captured-pointer movement and firing in the Target Room, playthrough captures and movies, shader pixel comparisons, station camera pixels, and the visible editor capture.\n'
+printf '\nHeadless checks passed. Skipped (display required): pointer capture and the Light Relay two-client scored duel with screenshots, playthrough captures and movies, shader pixel comparisons, station camera pixels, and the visible editor capture.\n'

@@ -1,0 +1,20 @@
+namespace streaky/godot
+
+# Show or hide a CanvasLayer at a descendant path relative to a live Node3D.
+public function set-spatial-layer-visible throws scene-error; root-id int64, path string, visible bool
+    # The bridge checks the path and class before invoking the setter absent
+    # from the minimal bindings. Remove it once Terrane can resolve a live
+    # descendant, downcast to CanvasLayer, and call its visibility setter.
+    failure string|none = rust
+        crate::playable_ui::set_spatial_layer_visible(root_id, &path, visible).err()
+    check-scene-failure; failure
+
+# Request normal engine shutdown using an attached Node3D's scene tree.
+public function quit-spatial-scene throws scene-error; root-id int64
+    # Terrane cannot yet resolve a live Node3D by instance ID on the scene
+    # thread and obtain its SceneTree through checked projected operations.
+    # Remove this block when source can preserve those checks and call quit
+    # on the tree; do not substitute an unchecked global shutdown.
+    failure string|none = rust
+        crate::spatial::resolve_in_tree(root_id).map(|node| node.get_tree().quit()).err()
+    check-scene-failure; failure

@@ -1,0 +1,193 @@
+namespace example/target-room-model
+
+from /core/errors import division-by-zero
+
+public constant bolt-speed float64 = 16.0
+
+# Use value-returning functions for shared dimensions and limits until direct
+# by-value scalar constant arguments lower to values rather than `&*CONST`.
+public function room-left float64;
+    return -6.0
+
+public function room-right float64;
+    return 6.0
+
+public function room-front float64;
+    return -9.0
+
+public function room-back float64;
+    return 7.0
+
+public function room-floor float64;
+    return 0.0
+
+public function room-ceiling float64;
+    return 3.4
+
+public function cover-x float64;
+    return 0.0
+
+public function cover-z float64;
+    return -0.10
+
+public function cover-width float64;
+    return 0.8
+
+public function cover-depth float64;
+    return 0.7
+
+public function cover-height float64;
+    return 2.75
+
+public function eye-height float64;
+    return 1.6
+
+public function yaw-limit float64;
+    return 3.141592653589793
+
+public constant player-radius float64 = 0.35
+public constant player-height float64 = 1.8
+
+public function tick-rate int64;
+    return 30
+
+private constant tick-seconds float64 = ((tick-rate;).coerce; float64).integer-power; -1
+
+# These derived bounds also cross a by-value call boundary.
+private function cover-left float64;
+    return (cover-x;) - (cover-width;) / 2.0
+
+private function cover-right float64;
+    return (cover-x;) + (cover-width;) / 2.0
+
+private function cover-front float64;
+    return (cover-z;) - (cover-depth;) / 2.0
+
+private function cover-back float64;
+    return (cover-z;) + (cover-depth;) / 2.0
+
+public class duel-point
+    x float64
+    y float64
+    z float64
+
+    function construct; x float64, y float64, z float64
+        this.x = x
+        this.y = y
+        this.z = z
+
+public function spawn-position duel-point; slot int64
+    if slot == 1
+        return instance duel-point; 0.0, (room-floor;), 4.0
+    return instance duel-point; 0.0, (room-floor;), -5.0
+
+public function spawn-yaw float64; slot int64
+    if slot == 1
+        return 0.0
+    return yaw-limit;
+
+private function clamp float64; value float64, low float64, high float64
+    return (value.maximum; low).minimum; high
+
+private function walks-into-cover bool; x float64, z float64
+    return x > (cover-left;) - player-radius and x < (cover-right;) + player-radius and z > (cover-front;) - player-radius and z < (cover-back;) + player-radius
+
+public function walking-step duel-point; x float64, z float64, forward float64, strafe float64, yaw float64
+    turn = yaw.sine-cosine;
+    length = (forward * forward + strafe * strafe).square-root;
+    normalizer = length.maximum; 1.0
+    step = (5.0 * tick-seconds) * (normalizer.integer-power; -1)
+    next-x = clamp; (x + step * (strafe * turn[1] + forward * turn[0])), ((room-left;) + player-radius), ((room-right;) - player-radius)
+    if walks-into-cover; next-x, z
+        next-x = x
+    next-z = clamp; (z + step * (strafe * turn[0] - forward * turn[1])), ((room-front;) + player-radius), ((room-back;) - player-radius)
+    if walks-into-cover; next-x, next-z
+        next-z = z
+    return instance duel-point; next-x, (room-floor;), next-z
+
+public function shot-origin duel-point; x float64, z float64
+    return instance duel-point; x, ((room-floor;) + (eye-height;)), z
+
+public function aim-direction duel-point; yaw float64, pitch float64
+    turn = yaw.sine-cosine;
+    tilt = pitch.sine-cosine;
+    return instance duel-point; (turn[0] * tilt[1]), tilt[0], (0.0 - turn[1] * tilt[1])
+
+public function bolt-endpoint duel-point; origin ref duel-point, direction ref duel-point
+    distance = bolt-speed * tick-seconds
+    return instance duel-point; (origin.x + direction.x * distance), (origin.y + direction.y * distance), (origin.z + direction.z * distance)
+
+private class segment-range
+    entry float64
+    exit float64
+
+    function construct; entry float64, exit float64
+        this.entry = entry
+        this.exit = exit
+
+# A segment has no contact if entry is larger than exit. Return 2.0 for a miss,
+# outside the admissible [0, 1] interval so callers can compare contacts directly.
+private function slab segment-range; from-value float64, to-value float64, low float64, high float64
+    delta = to-value - from-value
+    if delta != 0.0
+        try
+            first = (low - from-value) / delta
+            second = (high - from-value) / delta
+            return instance segment-range; (first.minimum; second), (first.maximum; second)
+        catch division-by-zero
+            # The compiler does not use the nonzero proof for its effect ABI.
+            return instance segment-range; 2.0, -1.0
+    if from-value < low or from-value > high
+        return instance segment-range; 2.0, -1.0
+    return instance segment-range; 0.0, 1.0
+
+private function box-entry float64; origin ref duel-point, endpoint ref duel-point, left float64, right float64, bottom float64, top float64, front float64, back float64
+    xs = slab; origin.x, endpoint.x, left, right
+    ys = slab; origin.y, endpoint.y, bottom, top
+    zs = slab; origin.z, endpoint.z, front, back
+    entry = ((xs.entry.maximum; ys.entry).maximum; zs.entry).maximum; 0.0
+    exit = ((xs.exit.minimum; ys.exit).minimum; zs.exit).minimum; 1.0
+    if entry > exit
+        return 2.0
+    return entry
+
+private function boundary-exit float64; origin float64, endpoint float64, low float64, high float64
+    if (endpoint < origin and endpoint <= low) or (endpoint > origin and endpoint >= high)
+        axis = slab; origin, endpoint, low, high
+        return axis.exit
+    return 2.0
+
+private function solid-contact float64; origin ref duel-point, endpoint ref duel-point
+    floor = room-floor;
+    x = boundary-exit; origin.x, endpoint.x, (room-left;), (room-right;)
+    y = boundary-exit; origin.y, endpoint.y, floor, (room-ceiling;)
+    z = boundary-exit; origin.z, endpoint.z, (room-front;), (room-back;)
+    cover = box-entry; origin, endpoint, (cover-left;), (cover-right;), floor, (cover-height;), (cover-front;), (cover-back;)
+    return ((x.minimum; y).minimum; z).minimum; cover
+
+public class bolt-trace
+    kind int64
+    point duel-point
+
+    function construct; kind int64, point duel-point
+        this.kind = kind
+        this.point = move point
+
+# Cover wins a geometric tie. An inactive victim has no collision volume.
+public function trace-bolt bolt-trace; origin ref duel-point, endpoint ref duel-point, victim-x float64, victim-z float64, victim-alive bool = true
+    fraction = solid-contact; origin, endpoint
+    kind int64 = 1
+    if victim-alive
+        floor = room-floor;
+        hit = box-entry; origin, endpoint, (victim-x - player-radius), (victim-x + player-radius), floor, (floor + player-height), (victim-z - player-radius), (victim-z + player-radius)
+        if hit < fraction
+            fraction = hit
+            kind = 2
+    if fraction > 1.0
+        return instance bolt-trace; 0, (instance duel-point; endpoint.x, endpoint.y, endpoint.z)
+    point = instance duel-point; (origin.x + (endpoint.x - origin.x) * fraction), (origin.y + (endpoint.y - origin.y) * fraction), (origin.z + (endpoint.z - origin.z) * fraction)
+    return instance bolt-trace; kind, point
+
+public function bolt-contact int64; origin ref duel-point, endpoint ref duel-point, victim-x float64, victim-z float64, victim-alive bool = true
+    result = trace-bolt; origin, endpoint, victim-x, victim-z, victim-alive
+    return result.kind

@@ -33,6 +33,8 @@ Call `connect-pointer; owner-id, motion, primary, on-interrupted` with a scene n
 - `pointer.release;` gives up this listener's capture and restores the previous mouse mode if the mouse is still captured; it returns `false` if the listener does not own capture. If other code changed the mouse mode away from captured, releasing leaves that mode alone. Clear your held state when explicitly releasing. If focus is lost, or Godot pauses or disables the listener, the library releases any capture and calls `on-interrupted`. Clear held buttons, movement keys, and unconsumed motion there instead of waiting for releases that may never arrive. One focus change may generate more than one notification. Pointer capture is also released when the listener leaves the tree, without calling game code during teardown.
 - Godot's headless display backend does not enter captured mouse mode. Uncaptured primary input can still reach the listener, but capture-dependent input needs a display backend that supports capture.
 
+The [Light Relay playtest](target-room.md) checks that uncaptured primary input does not fire in a headless run. Its display run also checks external capture ownership, restoration of the earlier mouse mode, interruption cleanup on focus loss and pause, and Escape/Resume without firing.
+
 ## Read and write bound control text
 
 Use `bind-view-line-edit; root-id, path` to read a `LineEdit` from a 2D or 3D scene. Pass the scene root's `.identity;` and the relative descendant path. `scene-text-control.text` returns the current contents, including an empty string; it does not submit the field or change its focus. Validate and apply the value in the game. Use `bind-view-label` for a `Label`; `scene-text-control.set-text` updates either bound control, and `scene-button.set-text` changes the caption of a bound `Button`.
@@ -50,6 +52,17 @@ Bindings throw `scene-error` for missing paths or nodes of the wrong class. Boun
 
 The path-based operations return `false` if the owner or target is unavailable, the target has the wrong type, or the engine rejects the requested operation. Each successful connection adds one callback. The button and timer callbacks are synchronous; detaching the owning node suspends delivery and destroying either the owner or emitter removes the connection. Destroying an input owner releases the listener and its captures. A scene change does not carry these subscriptions or Timer nodes into the next scene; store data that needs to survive in consumer-owned state.
 
+## Show a spatial scene's UI layer or quit
+
+Pass the `.identity;` of a live `scene-node-3d` to either operation.
+
+- `set-spatial-layer-visible; root-id, path, visible` shows or hides a `CanvasLayer`, for example a HUD at `Overlay/HUD`. The path must name a descendant of the supplied node, which can be detached from the scene tree. It throws `scene-error` for an invalid path, a missing or queued-for-deletion target, or a target that is not a `CanvasLayer` (even if it has its own visibility property).
+- `quit-spatial-scene; root-id` requests shutdown of the entire Godot application with the default success exit code. It does not just unload the scene. Finish any game cleanup before requesting shutdown. A detached node has no scene tree and causes `scene-error`.
+
+Both operations throw `scene-error` if the ID does not identify a live `Node3D` or the call is made off the active scene thread.
+
 ## Native boundary
 
 `rust/playable_ui.rs` registers the lifecycle and input virtuals, resolves checked instance IDs and descendants, and marks the current input in its viewport. The minimal Godot bindings do not include `InputEventKey`, `InputEventMouseMotion`, `InputEventMouseButton`, `Control`, `BaseButton`, `LineEdit`, `Label`, or `Timer`; the bridge checks the engine class before calling class-specific methods or connecting built-in signals. Pointer capture uses Godot's mouse mode; only its owning listener can restore the previous mode. Geometry-independent visibility and tree pause use projected calls on checked engine bases. Scene change uses native path conversion and the `Error` result. The shared receiver-linked callable in `rust/scene_signals.rs` handles reentrant delivery and engine-owned cleanup for both button and timer connections. No game policy or action names are registered by either bridge.
+
+Layer visibility also needs the native bridge because the minimal bindings omit `CanvasLayer`. It can move to Terrane when checked descendant lookup and a typed `CanvasLayer` downcast and visibility setter are available. The inline quit bridge checks a live `Node3D` is attached before retrieving its tree; remove it when Terrane can resolve the instance on the scene thread, check attachment, obtain the tree, and call `quit` through projected operations.

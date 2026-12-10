@@ -20,7 +20,7 @@ function main;
             throw scene-authoring-error; 'could not write Target Room artifact: ' + result.message
     if selector == 'project'
         project = instance project-settings;
-            'Target Room / Light Relay', (instance project-file-ref; 'res://target-room.tscn'),
+            'Light Relay Duel', (instance project-file-ref; 'res://target-room.tscn'),
             features = (list; '4.7', 'GL Compatibility'),
             window = (instance project-window; 1152, 648, stretch-mode = (instance project-stretch-mode::canvas-items;)),
             rendering = (instance project-rendering;

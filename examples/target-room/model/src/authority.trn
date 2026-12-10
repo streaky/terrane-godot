@@ -1,0 +1,335 @@
+namespace example/target-room-model
+
+from /core/collections import list
+
+public function respawn-delay int64;
+    return 45
+
+public function fire-cooldown int64;
+    return 9
+
+# The launch command plus the next eight commands occupy the cooldown.
+private function next-fire-wait int64; wait int64, pulse bool
+    if wait > 0
+        return wait - 1
+    if pulse
+        return (fire-cooldown;) - 1
+    return 0
+
+# Use a value-returning function until public float64 constants lower by value.
+public function pitch-limit float64;
+    return 1.45
+
+private function input-window int64;
+    return 60
+
+private function command-capacity int;
+    return 8
+
+private function bolt-lifetime int64;
+    return 45
+
+private function report-window int64;
+    return 90
+
+private function report-tolerance int64;
+    return 4
+
+private class duel-seat
+    slot int64
+    player duel-player
+    newest-seq int64 = 0
+    newest-ack int64 = 0
+    first-life-tick int64 = 0
+    respawn-tick int64 = 0
+    commands list of duel-input = list;
+    movement-credit int = 1
+
+    function construct; slot int64
+        this.slot = slot
+        this.player = instance duel-player; 0, 0, 0.0, 0.0, 0.0, 0.0, false, 0, 0
+
+    mutable function spawn; tick int64
+        origin = spawn-position; this.slot
+        this.player.x = origin.x
+        this.player.z = origin.z
+        this.player.yaw = spawn-yaw; this.slot
+        this.player.pitch = 0.0
+        this.player.alive = this.player.session > 0
+        this.first-life-tick = tick
+        this.respawn-tick = 0
+        this.player.fire-wait = 0
+        this.commands.clear;
+        this.movement-credit = 1
+
+    mutable function reset; session int64, tick int64
+        this.player.session = session
+        this.player.score = 0
+        this.player.last-seq = 0
+        this.newest-seq = 0
+        this.newest-ack = tick
+        this.spawn; tick
+
+    mutable function input bool; incoming ref duel-input, tick int64
+        if this.player.session == 0 or incoming.session != this.player.session or incoming.seq <= this.newest-seq
+            return false
+        if not this.player.alive or incoming.ack-tick < this.first-life-tick or incoming.ack-tick < this.newest-ack or incoming.ack-tick < tick - (input-window;) or incoming.ack-tick > tick
+            return false
+        if not (incoming.forward >= -1.0 and incoming.forward <= 1.0 and incoming.strafe >= -1.0 and incoming.strafe <= 1.0)
+            return false
+        # Permit the final ULP of error from decimal decoding at the angle limits.
+        if not (incoming.yaw >= -3.141592653589794 and incoming.yaw <= 3.141592653589794 and incoming.pitch >= -1.450000000000001 and incoming.pitch <= 1.450000000000001)
+            return false
+        if this.commands.length >= (command-capacity;)
+            return false
+        this.newest-seq = incoming.seq
+        this.newest-ack = incoming.ack-tick
+        this.commands.append; (instance duel-input; incoming.session, incoming.seq, incoming.ack-tick, incoming.forward, incoming.strafe, incoming.yaw, incoming.pitch, incoming.fire)
+        return true
+
+    mutable function advance duel-bolt|none; tick int64, active bool
+        if not this.player.alive
+            if this.respawn-tick != 0 and tick >= this.respawn-tick
+                this.spawn; tick
+            return none
+        # Spend at most two commands in one tick and earn just one credit per
+        # tick. An idle tick can absorb ordinary coalescing, not bank a burst.
+        if this.movement-credit < 2
+            this.movement-credit = this.movement-credit + 1
+        launched duel-bolt|none = none
+        while this.movement-credit > 0 and this.commands.length > 0
+            control = this.commands.remove; 0
+            this.movement-credit = this.movement-credit - 1
+            this.player.last-seq = control.seq
+            yaw-cap = yaw-limit;
+            pitch-cap = pitch-limit;
+            this.player.yaw = clamp; control.yaw, (0.0 - yaw-cap), yaw-cap
+            this.player.pitch = clamp; control.pitch, (0.0 - pitch-cap), pitch-cap
+            if control.forward != 0.0 or control.strafe != 0.0
+                point = walking-step; this.player.x, this.player.z, control.forward, control.strafe, this.player.yaw
+                this.player.x = point.x
+                this.player.z = point.z
+            # Cooldown, like movement, counts applied commands, not sequence
+            # numbers. The shared credits bound both rates even during bursts.
+            pulse = control.fire and active
+            can-launch = pulse and this.player.fire-wait == 0
+            this.player.fire-wait = next-fire-wait; this.player.fire-wait, pulse
+            if can-launch
+                origin = shot-origin; this.player.x, this.player.z
+                direction = aim-direction; this.player.yaw, this.player.pitch
+                launched = instance duel-bolt; this.slot, control.seq, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z
+        return move launched
+
+    mutable function die; tick int64
+        this.player.alive = false
+        this.respawn-tick = tick + (respawn-delay;)
+        this.commands.clear;
+
+private function near-report bool; report-tick int64, impact-tick int64
+    tolerance = report-tolerance;
+    return report-tick > 0 and report-tick >= impact-tick - tolerance and report-tick <= impact-tick + tolerance
+
+private class tracked-shot
+    bolt duel-bolt
+    launch-tick int64
+    impact-tick int64 = 0
+    shooter-report int64 = 0
+    victim-report int64 = 0
+
+    function construct; bolt duel-bolt, tick int64
+        this.bolt = move bolt
+        this.launch-tick = tick
+
+    mutable function observe string; prediction ref hit-report
+        if prediction.tick < this.launch-tick or (this.impact-tick > 0 and not (near-report; prediction.tick, this.impact-tick))
+            return 'rejected'
+        if prediction.kind == 'S'
+            if this.shooter-report != 0
+                return 'rejected'
+            this.shooter-report = prediction.tick
+        else
+            if this.victim-report != 0
+                return 'rejected'
+            this.victim-report = prediction.tick
+        if this.impact-tick == 0
+            return 'pending'
+        return 'confirmed'
+
+public class duel-authority
+    private tick int64 = 0
+    private round int64 = 0
+    private next-session int64 = 1
+    private p1 duel-seat
+    private p2 duel-seat
+    private shots list of tracked-shot = list;
+    private kill-owner int64 = 0
+    private kill-seq int64 = 0
+    private kill-victim int64 = 0
+    private kill-tick int64 = 0
+    private kill-point duel-point
+
+    function construct;
+        this.p1 = instance duel-seat; 1
+        this.p2 = instance duel-seat; 2
+        this.kill-point = instance duel-point; 0.0, 0.0, 0.0
+
+    private mutable function reset-room;
+        this.round = this.round + 1
+        # A snapshot taken before the reset may already carry this tick.
+        this.p1.spawn; (this.tick + 1)
+        this.p2.spawn; (this.tick + 1)
+        this.p1.player.score = 0
+        this.p2.player.score = 0
+        this.shots.clear;
+        this.kill-owner = 0
+        this.kill-seq = 0
+        this.kill-victim = 0
+        this.kill-tick = 0
+        this.kill-point = instance duel-point; 0.0, 0.0, 0.0
+
+    # A vacant slot gets a fresh, monotonic session. Keeping the survivor's token
+    # and sequence frontier lets its open connection continue without replay.
+    mutable function enroll duel-welcome|none; slot int64
+        if slot == 1 and this.p1.player.session == 0
+            this.p1.reset; this.next-session, this.tick
+        else if slot == 2 and this.p2.player.session == 0
+            this.p2.reset; this.next-session, this.tick
+        else
+            return none
+        welcome = instance duel-welcome; this.next-session, slot, this.tick
+        this.next-session = this.next-session + 1
+        this.reset-room;
+        # A fresh session cannot replay a command from before its welcome.
+        if slot == 1
+            this.p1.first-life-tick = this.tick
+        else
+            this.p2.first-life-tick = this.tick
+        return welcome
+
+    mutable function leave bool; slot int64, session int64
+        if session < 1
+            return false
+        if slot == 1 and session == this.p1.player.session
+            this.p1.reset; 0, this.tick
+        else if slot == 2 and session == this.p2.player.session
+            this.p2.reset; 0, this.tick
+        else
+            return false
+        this.reset-room;
+        return true
+
+    mutable function input bool; slot int64, incoming ref duel-input
+        if slot == 1
+            return this.p1.input; incoming, this.tick
+        if slot == 2
+            return this.p2.input; incoming, this.tick
+        return false
+
+    # Only the authenticated shooter or victim may make a claim. It can be
+    # recorded before impact, but neither timing nor order can affect gameplay.
+    mutable function report string; slot int64, prediction ref hit-report
+        owner = prediction.shot-owner
+        victim = prediction.victim
+        if (owner != 1 and owner != 2) or victim != 3 - owner or prediction.tick < 1 or prediction.tick < this.tick - (report-window;) or prediction.tick > this.tick + (report-tolerance;)
+            return 'rejected'
+        if not ((prediction.kind == 'S' and slot == owner) or (prediction.kind == 'V' and slot == victim))
+            return 'rejected'
+        session = this.p1.player.session
+        if slot == 2
+            session = this.p2.player.session
+        if session < 1 or session != prediction.session
+            return 'rejected'
+        count = this.shots.length
+        index int64 = 0
+        while index < count
+            candidate = ref this.shots[index]
+            if candidate.bolt.owner == owner and candidate.bolt.seq == prediction.shot-seq
+                break
+            index = index + 1
+        if index == count
+            return 'rejected'
+        shot = this.shots[index]
+        verdict = shot.observe; prediction
+        if verdict != 'rejected'
+            this.shots.set; index, move shot
+        return verdict
+
+    # Diagnostic only: reports can match a retained impact but never drive
+    # scoring. Returns false for invalid kinds, misses, and expired impacts.
+    function report-confirmed bool; owner int64, seq int64, kind string
+        for shot in this.shots
+            if shot.bolt.owner == owner and shot.bolt.seq == seq and shot.impact-tick > 0
+                if kind == 'S'
+                    return near-report; shot.shooter-report, shot.impact-tick
+                if kind == 'V'
+                    return near-report; shot.victim-report, shot.impact-tick
+        return false
+
+    mutable function step;
+        this.tick = this.tick + 1
+        active = this.p1.player.session > 0 and this.p2.player.session > 0
+        first = this.p1.advance; this.tick, active
+        second = this.p2.advance; this.tick, active
+        if first != none
+            this.shots.append; (instance tracked-shot; (move first), this.tick)
+        if second != none
+            this.shots.append; (instance tracked-shot; (move second), this.tick)
+        index int64 = 0
+        while index < this.shots.length
+            shot = this.shots[index]
+            if shot.impact-tick > 0
+                if shot.impact-tick < this.tick - (report-window;)
+                    _ = this.shots.remove; index
+                else
+                    index = index + 1
+                continue
+            # Publish a launch before tracing the first segment on the next tick.
+            if shot.launch-tick == this.tick
+                index = index + 1
+                continue
+            victim-x = this.p2.player.x
+            victim-z = this.p2.player.z
+            victim-alive = this.p2.player.alive
+            owner = shot.bolt.owner
+            if owner == 2
+                victim-x = this.p1.player.x
+                victim-z = this.p1.player.z
+                victim-alive = this.p1.player.alive
+            origin = instance duel-point; shot.bolt.x, shot.bolt.y, shot.bolt.z
+            direction = instance duel-point; shot.bolt.dx, shot.bolt.dy, shot.bolt.dz
+            end = bolt-endpoint; origin, direction
+            contact = trace-bolt; origin, end, victim-x, victim-z, victim-alive
+            if contact.kind == 2
+                if owner == 1
+                    this.p2.die; this.tick
+                    this.p1.player.score = this.p1.player.score + 1
+                else
+                    this.p1.die; this.tick
+                    this.p2.player.score = this.p2.player.score + 1
+                shot.impact-tick = this.tick
+                this.kill-owner = owner
+                this.kill-seq = shot.bolt.seq
+                this.kill-victim = 3 - owner
+                this.kill-tick = this.tick
+                this.kill-point = move contact.point
+            else if contact.kind == 1 or this.tick - shot.launch-tick >= (bolt-lifetime;)
+                _ = this.shots.remove; index
+                continue
+            else
+                shot.bolt.x = end.x
+                shot.bolt.y = end.y
+                shot.bolt.z = end.z
+            this.shots.set; index, move shot
+            index = index + 1
+
+    function snapshot duel-snapshot;
+        bolts list of duel-bolt = list;
+        for shot in this.shots
+            if shot.impact-tick == 0
+                bolts.append; shot.bolt
+        # Scores include every kill; the presentation payload carries only the
+        # latest, so a mutual kill or a skipped snapshot can omit one banner.
+        return instance duel-snapshot;
+            this.tick, this.round, this.p1.player, this.p2.player, (move bolts),
+            this.kill-owner, this.kill-seq, this.kill-victim, this.kill-tick,
+            this.kill-point.x, this.kill-point.y, this.kill-point.z

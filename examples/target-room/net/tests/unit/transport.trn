@@ -1,0 +1,159 @@
+namespace streaky/relay-net/tests
+
+from /core/collections import range
+from /core/testing import assert, assert-equal-string, test-failure
+from /streaky/relay-net import connect, listen, monotonic-ms, relay-connection, relay-listener
+from /deps/socket2 import Socket as raw-test-socket
+
+private function loopback relay-listener;
+    listener = listen; '127.0.0.1:0'
+    if listener != none
+        return move listener
+    throw instance test-failure; 'could not bind an ephemeral loopback listener'
+
+private function dial relay-connection; address string, latency-ms int = 0, jitter-ms int = 0, bytes-per-second int = 0, seed int = 1
+    client = connect; address, latency-ms, jitter-ms, bytes-per-second, seed
+    if client != none
+        return move client
+    throw instance test-failure; 'loopback dial could not start'
+
+private function accept-peer relay-connection; listener mutable ref relay-listener, latency-ms int = 0, jitter-ms int = 0, bytes-per-second int = 0, seed int = 1
+    deadline = (monotonic-ms;) + 500
+    while (monotonic-ms;) < deadline
+        peer = listener.accept; latency-ms, jitter-ms, bytes-per-second, seed
+        if peer != none
+            return move peer
+    throw instance test-failure; 'loopback peer did not connect'
+
+private function next-message string; sender mutable ref relay-connection, receiver mutable ref relay-connection, now-ms int
+    deadline = (monotonic-ms;) + 500
+    while (monotonic-ms;) < deadline
+        sender.poll; now-ms
+        receiver.poll; now-ms
+        message = receiver.receive;
+        if message != none
+            return message
+    throw instance test-failure; 'frame was not received at its expected release time'
+
+private function expect-no-frame; sender mutable ref relay-connection, receiver mutable ref relay-connection, now-ms int
+    sender.poll; now-ms
+    receiver.poll; now-ms
+    assert; (receiver.receive;) == none
+
+function test-frame-boundaries-and-eof-drain;
+    listener = loopback;
+    assert; (listener.accept;) == none
+    client = dial; (listener.address;)
+    peer = accept-peer; listener
+    assert; (client.send; '', 0)
+    assert; (client.send; "one\ntwo 🌱", 0)
+    assert-equal-string; (next-message; client, peer, 0), ''
+    assert-equal-string; (next-message; client, peer, 0), "one\ntwo 🌱"
+    assert; (client.send; 'last frame', 0)
+    client.poll; 0
+    client.close;
+    deadline = (monotonic-ms;) + 500
+    while (peer.state;) != 'closed' and (monotonic-ms;) < deadline
+        peer.poll; 0
+    assert-equal-string; (peer.state;), 'closed'
+    final = peer.receive;
+    assert; final != none
+    if final != none
+        assert-equal-string; final, 'last frame'
+    assert; (peer.receive;) == none
+    assert; not (peer.send; 'too late', 0)
+
+function test-serialization-propagation-and-jitter-on-live-link;
+    listener = loopback;
+    client = dial; (listener.address;), 20, 5, 1000, 1
+    peer = accept-peer; listener, 30, 5, 0, 2
+    assert; (client.send; 'abc', 100)
+    assert; (client.send; 'xyz', 100)
+    assert; (peer.send; 'return', 100)
+    # Client frames occupy 5 ms each. Delays are 22ms and 17ms, so both
+    # become eligible at t=127 without reordering. The other seed gives -4ms.
+    expect-no-frame; client, peer, 125
+    expect-no-frame; peer, client, 125
+    assert-equal-string; (next-message; peer, client, 126), 'return'
+    expect-no-frame; client, peer, 126
+    assert-equal-string; (next-message; client, peer, 127), 'abc'
+    assert-equal-string; (next-message; client, peer, 127), 'xyz'
+
+function test-full-queues-preserve-order-and-allow-retry;
+    listener = loopback;
+    client = dial; (listener.address;)
+    peer = accept-peer; listener
+    for frame in (range; 0, 64)
+        assert; (client.send; 'first', 0)
+    assert; not (client.send; 'retry', 0)
+    for attempt in (range; 0, 4)
+        client.poll; 0
+        peer.poll; 0
+    for frame in (range; 0, 64)
+        assert; (client.send; 'retry', 0)
+    for attempt in (range; 0, 8)
+        client.poll; 0
+        peer.poll; 0
+    for frame in (range; 0, 64)
+        assert-equal-string; (next-message; client, peer, 0), 'first'
+    for frame in (range; 0, 64)
+        assert-equal-string; (next-message; client, peer, 0), 'retry'
+    assert; (peer.receive;) == none
+
+# A raw peer is needed to split a frame and emit wire bytes that `send` rejects.
+private function write-fragment; socket ref raw-test-socket, fragment ref bytes
+    written int = rust
+        crate::relay_socket::write(socket, fragment, 0).into()
+    assert; written == fragment.length
+
+private function raw-dial raw-test-socket; address string
+    socket raw-test-socket|none = rust
+        crate::relay_socket::connect(&address)
+    if socket != none
+        return move socket
+    throw instance test-failure; 'raw loopback dial could not start'
+
+function test-partial-frame-then-oversized-header;
+    listener = loopback;
+    raw = raw-dial; (listener.address;)
+    peer = accept-peer; listener
+    first = b'\0'
+    write-fragment; raw, first
+    peer.poll; 0
+    assert; (peer.receive;) == none
+    middle = b'\x03ab'
+    write-fragment; raw, middle
+    peer.poll; 0
+    assert; (peer.receive;) == none
+    # Finish the good frame immediately before a 4097-byte length prefix.
+    last = b'c\x10\x01'
+    write-fragment; raw, last
+    deadline = (monotonic-ms;) + 500
+    while (peer.state;) == 'open' and (monotonic-ms;) < deadline
+        peer.poll; 0
+    assert-equal-string; (peer.state;), 'closed'
+    message = peer.receive;
+    assert; message != none
+    if message != none
+        assert-equal-string; message, 'abc'
+    assert; (peer.receive;) == none
+
+function test-reconnect-does-not-replay-queued-messages;
+    listener = loopback;
+    client = dial; (listener.address;), 100
+    # Rejecting a configuration must not consume the peer waiting in accept.
+    assert; (listener.accept; -1) == none
+    peer = accept-peer; listener
+    assert; (client.send; 'old session', 0)
+    expect-no-frame; client, peer, 0
+    client.close;
+    deadline = (monotonic-ms;) + 500
+    while (peer.state;) == 'open' and (monotonic-ms;) < deadline
+        peer.poll; 100
+    assert-equal-string; (peer.state;), 'closed'
+    assert; (peer.receive;) == none
+    replacement = dial; (listener.address;)
+    other-peer = accept-peer; listener
+    assert; (replacement.send; 'new session', 100)
+    assert-equal-string; (next-message; replacement, other-peer, 100), 'new session'
+    assert; (other-peer.receive;) == none

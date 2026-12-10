@@ -6,7 +6,7 @@ rust-toolchain = "pinned"
 target-room-playtest = "src"
 
 [profile]
-capabilities = ["build"]
+capabilities = ["build", "filesystem"]
 
 [terrane-dependencies.streaky.godot-playtest]
 path = "../../../playtest"

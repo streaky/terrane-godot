@@ -1,0 +1,92 @@
+namespace target-room
+
+from /streaky/relay-net import relay-connection
+from /example/target-room-model import decode-welcome, decode-snapshot, encode-input, encode-report, duel-prediction, tick-rate
+
+class duel-client
+    private wire relay-connection
+    private hello bool = false
+    private last-received int
+    private next-input int = 0
+    prediction shared ref duel-prediction
+    problem string = ''
+
+    function construct; wire relay-connection, now int
+        this.wire = move wire
+        this.last-received = now
+        this.prediction = shared ref (instance duel-prediction;)
+
+    mutable function close;
+        this.wire.close;
+
+    mutable function poll; now int
+        this.wire.poll; now
+        state = this.wire.state;
+        if not this.hello and state == 'open'
+            this.hello = this.wire.send; 'H', now
+        while true
+            message = this.wire.receive;
+            if message != none
+                this.consume; message, now
+            else
+                break
+        if this.problem != ''
+            return
+        if state == 'closed'
+            if this.prediction.session == 0
+                this.problem = 'Could not join — server unavailable or room full'
+            else
+                this.problem = 'Disconnected from server'
+        else if now - this.last-received >= 5000
+            if this.prediction.session == 0
+                this.problem = 'No reply from server — check the address'
+            else
+                this.problem = 'Server stopped responding'
+        else
+            this.flush-reports; now
+
+    private mutable function consume; message string, now int
+        prediction = this.prediction
+        if prediction.session == 0
+            welcome = decode-welcome; message
+            if welcome != none
+                prediction.welcome; welcome
+                this.last-received = now
+            return
+        snapshot = decode-snapshot; message
+        if snapshot != none
+            if prediction.reconcile; move snapshot
+                this.last-received = now
+            this.problem = prediction.problem
+
+    # None means the input clock is not due. A due pulse is consumed even if
+    # the client is cooling down or the send buffer is full.
+    mutable function input bool|none; now int, forward float64, strafe float64, fire bool
+        rate int = tick-rate;
+        clock int = now * rate
+        if clock < this.next-input
+            return none
+        interval int = 1000
+        if clock - this.next-input >= interval
+            this.next-input = clock + interval
+        else
+            this.next-input = this.next-input + interval
+        prediction = this.prediction
+        input = prediction.prepare-input; forward, strafe, fire
+        if not (this.wire.send; (encode-input; input), now)
+            return false
+        shooting = input.fire
+        prediction.sent; move input
+        this.flush-reports; now
+        return shooting
+
+    private mutable function flush-reports; now int
+        prediction = this.prediction
+        while true
+            report = prediction.pending-report;
+            if report != none
+                if not (this.wire.send; (encode-report; report), now)
+                    return
+                prediction.report-sent;
+            else
+                return

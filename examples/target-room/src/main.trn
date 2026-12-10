@@ -1,188 +1,74 @@
 namespace target-room
 
 from /core/collections import list, range
-from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-pointer, scene-text-control, scene-vector-3d
-from /streaky/godot import bind-view-label, bind-view-spatial, cast-world-ray-3d, connect-pointer, scene-key-bindings
-from /streaky/godot import move-character-and-slide-3d, register-spatial-physics, register-spatial-ready, world-ray-hit-3d
-from /streaky/godot import key-a, key-d, key-escape, key-r, key-s, key-w
-
-private class room-target
-    collider-id int64
-    untagged scene-node-3d
-    tagged scene-node-3d
-    caption scene-text-control
-    name string
-
-    function construct throws scene-error; root int64, node-name string, name string
-        path = 'Targets/' + node-name
-        body = bind-view-spatial; root, path
-        this.collider-id = body.identity;
-        this.untagged = bind-view-spatial; root, path + '/Visual'
-        this.tagged = bind-view-spatial; root, path + '/TaggedVisual'
-        this.caption = bind-view-label; root, 'HUD/' + node-name
-        this.name = name
-
-    function show throws scene-error; tagged bool
-        this.untagged.set-visible; not tagged
-        this.tagged.set-visible; tagged
-        if tagged
-            this.caption.set-text; this.name + '  /  BLUE'
-        else
-            this.caption.set-text; this.name + '  /  AMBER'
-
-private class bolt-flight
-    pose scene-pose-3d
-    remaining float64 = 32.0
-
-    function construct; pose scene-pose-3d
-        this.pose = move pose
-
-private class room-bolt
-    visual scene-node-3d
-    flight bolt-flight|none = none
-
-    function construct; visual scene-node-3d
-        this.visual = visual
-
-    mutable function launch throws scene-error; pose scene-pose-3d
-        this.visual.set-world-pose; pose
-        this.visual.set-visible; true
-        this.flight = instance bolt-flight; move pose
-
-    mutable function stop throws scene-error;
-        this.visual.set-visible; false
-        this.flight = none
-
-    mutable function advance world-ray-hit-3d|none throws scene-error; seconds float64, anchor scene-node-3d, player scene-node-3d
-        flight = this.flight
-        if flight != none
-            pose = flight.pose
-            distance = (16.0 * seconds).minimum; flight.remaining
-            origin = pose.position
-            back = pose.basis-z
-            end = instance scene-vector-3d; origin.x - distance * back.x, origin.y - distance * back.y, origin.z - distance * back.z
-            hit = cast-world-ray-3d; anchor, origin, end, 3, player
-            if hit != none
-                this.stop;
-                return hit
-            remaining = flight.remaining - distance
-            if remaining == 0.0
-                this.stop;
-            else
-                pose.position = end
-                this.visual.set-world-pose; pose
-                flight.pose = move pose
-                flight.remaining = remaining
-                this.flight = move flight
-        return none
+from /streaky/godot import scene-error, scene-node-3d, scene-pointer, scene-text-control, scene-button, scene-vector-3d
+from /streaky/godot import bind-view-label, bind-view-line-edit, bind-view-button, bind-view-spatial, connect-pointer, scene-key-bindings
+from /streaky/godot import register-spatial-physics, register-spatial-ready, set-spatial-layer-visible, quit-spatial-scene
+from /streaky/godot import key-a, key-d, key-escape, key-s, key-w
+from /streaky/relay-net import connect, monotonic-ms
+from /example/target-room-model import duel-prediction, eye-height, max-bolts
 
 private class room-state
     root-id int64
     player scene-node-3d
     camera scene-node-3d
-    spawn scene-pose-3d
-    camera-home scene-pose-3d
+    opponent scene-node-3d
     flash scene-node-3d
-    bolts list of room-bolt = list;
     impact scene-node-3d
-    diamond room-target
-    octagon room-target
+    bolts list of scene-node-3d = list;
+    endpoint scene-text-control
+    menu-status scene-text-control
     status scene-text-control
+    score scene-text-control
+    join-button scene-button
+    engage-button scene-button
+    leave-button scene-button
+    quit-button scene-button
     pointer scene-pointer|none = none
+    client (shared ref duel-client)|none = none
+    joining bool = false
+    engaging bool = false
+    leaving bool = false
+    quitting bool = false
+    playing bool = false
+    failed bool = false
     forward bool = false
     back bool = false
     left bool = false
     right bool = false
     primary-held bool = false
-    shots-requested int = 0
-    reset-requested bool = false
-    yaw float64 = 0.0
-    pitch float64 = 0.0
-    yaw-delta float64 = 0.0
-    requested-pitch float64 = 0.0
-    flash-left float64 = 0.0
-    impact-left float64 = 0.0
-    diamond-tagged bool = false
-    octagon-tagged bool = false
-    captured-shown bool = false
-    status-dirty bool = true
-    feedback string = ''
-    failed bool = false
+    fire bool = false
+    flash-until int = 0
+    impact-until int = 0
+    result-until int = 0
+    shown-kill int64 = 0
+    shown-bolts int = 0
+    shown-opponent bool = false
+    shown-capture bool = false
+    shown-status string = ''
+    shown-score string = ''
+    result string = ''
 
     function construct throws scene-error; root scene-node-3d
         id = root.identity;
         this.root-id = id
         this.player = bind-view-spatial; id, 'Player'
         this.camera = bind-view-spatial; id, 'Player/Camera3D'
-        this.spawn = this.player.local-pose;
-        this.camera-home = this.camera.local-pose;
+        this.opponent = bind-view-spatial; id, 'Opponent'
         this.flash = bind-view-spatial; id, 'Player/Camera3D/PulseTool/Flash'
-        for index in (range; 0, 8)
-            visual = bind-view-spatial; id, 'Bolt' + index
-            this.bolts.append; (instance room-bolt; visual)
         this.impact = bind-view-spatial; id, 'Impact'
-        this.diamond = instance room-target; id, 'Diamond', 'DIAMOND'
-        this.octagon = instance room-target; id, 'Octagon', 'OCTAGON'
+        capacity int = max-bolts;
+        for index in (range; 0, capacity)
+            visual = bind-view-spatial; id, 'Bolt' + index
+            this.bolts.append; visual
+        this.endpoint = bind-view-line-edit; id, 'Menu/Endpoint'
+        this.menu-status = bind-view-label; id, 'Menu/Status'
         this.status = bind-view-label; id, 'HUD/Status'
-
-    mutable function cancel-bolts throws scene-error;
-        for index in (range; 0, this.bolts.length)
-            if this.bolts[index].flight != none
-                this.bolts[index].stop;
-
-    mutable function launch-bolts throws scene-error;
-        remaining = this.shots-requested
-        this.shots-requested = 0
-        capacity = this.bolts.length
-        first = 0
-        while first < capacity and this.bolts[first].flight != none
-            first = first + 1
-        if first == capacity
-            return
-        # Capture the visible camera's aim after this tick's look and movement.
-        pose = this.camera.world-pose;
-        this.flash.set-visible; true
-        this.flash-left = 0.09
-        this.feedback = 'Pulse sent'
-        this.status-dirty = true
-        for index in (range; first, capacity)
-            if this.bolts[index].flight == none
-                this.bolts[index].launch; pose
-                remaining = remaining - 1
-                if remaining == 0
-                    return
-
-    mutable function advance-bolts throws scene-error; seconds float64
-        for index in (range; 0, this.bolts.length)
-            if this.bolts[index].flight != none
-                hit = this.bolts[index].advance; seconds, this.camera, this.player
-                if this.bolts[index].flight == none
-                    if hit != none
-                        this.resolve-hit; hit
-                    else
-                        this.feedback = 'No contact'
-                    this.status-dirty = true
-
-    mutable function resolve-hit throws scene-error; hit world-ray-hit-3d
-        if hit.collider-id == this.diamond.collider-id
-            if not this.diamond-tagged
-                this.diamond.show; true
-                this.diamond-tagged = true
-                this.feedback = 'Diamond tagged'
-            else
-                this.feedback = 'Diamond already tagged'
-        else if hit.collider-id == this.octagon.collider-id
-            if not this.octagon-tagged
-                this.octagon.show; true
-                this.octagon-tagged = true
-                this.feedback = 'Octagon tagged'
-            else
-                this.feedback = 'Octagon already tagged'
-        else
-            this.impact.set-world-pose; (impact-pose; hit.position, hit.normal)
-            this.impact.set-visible; true
-            this.impact-left = 0.24
-            this.feedback = 'Cover hit'
+        this.score = bind-view-label; id, 'HUD/Score'
+        this.join-button = bind-view-button; id, 'Menu/Join'
+        this.engage-button = bind-view-button; id, 'HUD/Engage'
+        this.quit-button = bind-view-button; id, 'Menu/Quit'
+        this.leave-button = bind-view-button; id, 'HUD/Leave'
 
 private class room-run
     current (shared ref room-state)|none = none
@@ -198,18 +84,17 @@ private function clear-input; room shared ref room-state
     room.back = false
     room.left = false
     room.right = false
-    room.shots-requested = 0
-    room.reset-requested = false
-    room.yaw-delta = 0.0
-    room.requested-pitch = room.pitch
-
-private function on-interrupted; room shared ref room-state
-    clear-input; room
+    room.fire = false
     room.primary-held = false
+
+private function release-pointer; room shared ref room-state
+    pointer = room.pointer
+    if pointer != none
+        pointer.release;
+    clear-input; room
 
 private function room-key (function from bool, bool to bool); room shared ref room-state, action function from bool to none
     handler = function bool; pressed bool, echo bool
-        # Do not recreate a held action from a key repeat after interruption.
         if room.failed or echo or not (captured; room)
             return false
         action; pressed
@@ -217,35 +102,50 @@ private function room-key (function from bool, bool to bool); room shared ref ro
     return handler
 
 private function on-primary bool; room shared ref room-state, pressed bool
-    if room.failed
+    if room.failed or not room.playing
         return false
     pointer = room.pointer
     if pointer != none
+        active = pointer.captured;
         if not pressed
             room.primary-held = false
-        else if not room.primary-held
+            return active
+        if not active
+            return false
+        if not room.primary-held
             room.primary-held = true
-            if pointer.captured;
-                if room.shots-requested < room.bolts.length
-                    room.shots-requested = room.shots-requested + 1
-            else
-                # Acquiring capture consumes this press without requesting a pulse.
-                pointer.capture;
+            room.fire = true
+        return true
+    return false
+
+private function turn-client bool; client shared ref duel-client, x float64, y float64
+    prediction = client.prediction
+    if prediction.alive
+        prediction.look; x, y
         return true
     return false
 
 private function on-motion bool; room shared ref room-state, x float64, y float64
-    if room.failed
-        return false
-    room.yaw-delta = room.yaw-delta + x * 0.0025
-    pitch = room.requested-pitch - y * 0.0025
-    room.requested-pitch = ((pitch.maximum; -1.48).minimum; 1.48)
-    return true
+    if not room.failed and room.playing
+        client = room.client
+        if client != none
+            return turn-client; client, x, y
+    return false
 
 private function bind-room throws scene-error; run shared ref room-run, root scene-node-3d
     room = shared ref (instance room-state; root)
-    room.diamond.show; false
-    room.octagon.show; false
+    join = function;
+        room.joining = true
+    leave = function;
+        room.leaving = true
+    quit = function;
+        room.quitting = true
+    engage = function;
+        room.engaging = true
+    room.join-button.connect-pressed; join
+    room.engage-button.connect-pressed; engage
+    room.leave-button.connect-pressed; leave
+    room.quit-button.connect-pressed; quit
     forward = function; pressed bool
         room.forward = pressed
     back = function; pressed bool
@@ -254,135 +154,254 @@ private function bind-room throws scene-error; run shared ref room-run, root sce
         room.left = pressed
     right = function; pressed bool
         room.right = pressed
-    reset = function; pressed bool
-        if pressed
-            room.reset-requested = true
     escape = function; pressed bool
         if pressed
-            pointer = room.pointer
-            if pointer != none
-                pointer.release;
-            clear-input; room
+            release-pointer; room
     keyboard = instance scene-key-bindings;
     keyboard.bind; (key-w;), (room-key; room, forward)
     keyboard.bind; (key-s;), (room-key; room, back)
     keyboard.bind; (key-a;), (room-key; room, left)
     keyboard.bind; (key-d;), (room-key; room, right)
-    keyboard.bind; (key-r;), (room-key; room, reset)
     keyboard.bind; (key-escape;), (room-key; room, escape)
     motion = function bool; x float64, y float64
         return on-motion; room, x, y
     primary = function bool; pressed bool
         return on-primary; room, pressed
     interrupted = function;
-        on-interrupted; room
+        clear-input; room
     if not (keyboard.connect; room.root-id, on-interrupted = interrupted, physical = true)
-        throw instance scene-error; 'could not connect room keyboard input'
+        throw instance scene-error; 'could not connect duel keyboard input'
     pointer = connect-pointer; room.root-id, motion, primary, interrupted
     if pointer != none
         room.pointer = pointer
+        room.join-button.focus;
         run.current = room
     else
-        throw instance scene-error; 'could not connect room pointer input'
+        throw instance scene-error; 'could not connect duel pointer input'
 
-private function reset-room throws scene-error; room shared ref room-state
-    room.reset-requested = false
-    room.shots-requested = 0
-    room.yaw = 0.0
-    room.pitch = 0.0
-    room.cancel-bolts;
-    room.yaw-delta = 0.0
-    room.requested-pitch = 0.0
-    room.player.set-local-pose; room.spawn
-    room.camera.set-local-pose; room.camera-home
-    room.diamond-tagged = false
-    room.octagon-tagged = false
-    room.diamond.show; false
-    room.octagon.show; false
-    room.flash-left = 0.0
-    room.impact-left = 0.0
-    room.flash.set-visible; false
-    room.impact.set-visible; false
-    room.feedback = 'Room reset'
-    room.status-dirty = true
+private function close-client; client shared ref duel-client
+    client.close;
 
-private function update-feedback throws scene-error; room shared ref room-state, seconds float64
-    if room.flash-left > 0.0
-        room.flash-left = room.flash-left - seconds
-        if room.flash-left <= 0.0
-            room.flash.set-visible; false
-    if room.impact-left > 0.0
-        room.impact-left = room.impact-left - seconds
-        if room.impact-left <= 0.0
-            room.impact.set-visible; false
+private function stop-session; room shared ref room-state
+    release-pointer; room
+    room.engaging = false
+    client = room.client
+    if client != none
+        close-client; client
+        room.client = none
 
-private function update-status throws scene-error; room shared ref room-state, active bool
-    if not room.status-dirty and active == room.captured-shown
+private function show-menu throws scene-error; room shared ref room-state, status string
+    stop-session; room
+    if room.playing
+        room.playing = false
+        room.opponent.set-visible; false
+        room.flash.set-visible; false
+        room.impact.set-visible; false
+        for index in (range; 0, room.shown-bolts)
+            visual = room.bolts[index]
+            visual.set-visible; false
+        room.shown-bolts = 0
+        room.shown-opponent = false
+        room.shown-kill = 0
+        room.flash-until = 0
+        room.impact-until = 0
+        room.result-until = 0
+        room.shown-status = ''
+        room.shown-score = ''
+        set-spatial-layer-visible; room.root-id, 'HUD', false
+        room.shown-capture = false
+        room.engage-button.set-text; 'Engage'
+        room.engage-button.set-visible; true
+        room.leave-button.set-visible; true
+        set-spatial-layer-visible; room.root-id, 'Menu', true
+    room.menu-status.set-text; status
+    room.join-button.set-text; 'Join'
+    room.join-button.focus;
+
+private function try-join throws scene-error; room shared ref room-state, now int
+    if room.client != none
         return
-    count = 0
-    if room.diamond-tagged
-        count = count + 1
-    if room.octagon-tagged
-        count = count + 1
-    text = '' + count + ' / 2 tagged'
-    if not active
-        text = text + '  ·  Click to capture'
-    else if count == 2
-        text = text + '  ·  Room cleared! Press R to reset'
-    else if room.feedback != ''
-        text = text + '  ·  ' + room.feedback
-    room.status.set-text; text
-    room.captured-shown = active
-    room.status-dirty = false
-
-private function tick throws scene-error; room shared ref room-state, seconds float64
-    update-feedback; room, seconds
-    active = captured; room
-    if active and room.reset-requested
-        reset-room; room
+    address = (room.endpoint.text;).trim;
+    if address == ''
+        room.menu-status.set-text; 'Enter a server address (host:port)'
+        return
+    wire = connect; address
+    if wire != none
+        room.client = shared ref (instance duel-client; move wire, now)
+        room.menu-status.set-text; 'Connecting to ' + address + '…'
+        room.join-button.set-text; 'Connecting…'
     else
-        # Only a reset cancels flight; movement, turning and loss of capture do not.
-        room.advance-bolts; seconds
-        if active
-            if room.yaw-delta != 0.0 or room.pitch != room.requested-pitch
-                room.yaw = room.yaw + room.yaw-delta
-                room.yaw-delta = 0.0
-                room.pitch = room.requested-pitch
-                room.camera.set-local-pose; (look-pose; room.camera-home.position, room.yaw, room.pitch)
-            strafe = axis; room.left, room.right
-            advance = axis; room.back, room.forward
-            if strafe != 0.0 or advance != 0.0
-                velocity = walking-velocity; strafe, advance, room.yaw
-                move-character-and-slide-3d; room.player, velocity
-            if room.shots-requested > 0
-                room.launch-bolts;
-    update-status; room, active
+        room.menu-status.set-text; 'Could not open address — use an IP address and port'
 
-private function step-room; room shared ref room-state, root scene-node-3d, seconds float64
+private function show-duel throws scene-error; room shared ref room-state
+    set-spatial-layer-visible; room.root-id, 'Menu', false
+    set-spatial-layer-visible; room.root-id, 'HUD', true
+    room.playing = true
+    room.engage-button.focus;
+
+private function render-players throws scene-error; room shared ref room-state, client shared ref duel-prediction
+    feet = instance scene-vector-3d; client.x, 0.0, client.z
+    room.player.set-world-pose; (look-pose; feet, client.yaw, 0.0)
+    eyes = instance scene-vector-3d; 0.0, (eye-height;), 0.0
+    room.camera.set-local-pose; (look-pose; eyes, 0.0, client.pitch)
+    remote = client.opponent
+    visible = false
+    if remote != none
+        visible = remote.alive
+        if visible
+            position = instance scene-vector-3d; remote.x, 0.0, remote.z
+            room.opponent.set-world-pose; (look-pose; position, remote.yaw, 0.0)
+    if visible != room.shown-opponent
+        room.opponent.set-visible; visible
+        room.shown-opponent = visible
+
+private function render-bolts throws scene-error; room shared ref room-state, client shared ref duel-prediction
+    index = 0
+    for entry in client.bolts
+        if entry.visible and index < room.bolts.length
+            shot = entry.shot
+            visual = room.bolts[index]
+            visual.set-world-pose; (bolt-pose; shot.x, shot.y, shot.z, shot.dx, shot.dy, shot.dz)
+            if index >= room.shown-bolts
+                visual.set-visible; true
+            index = index + 1
+    for leftover in (range; index, room.shown-bolts)
+        visual = room.bolts[leftover]
+        visual.set-visible; false
+    room.shown-bolts = index
+
+private function render-hud throws scene-error; room shared ref room-state, client shared ref duel-prediction, now int, active bool
+    remote = client.opponent
+    their-score int64 = 0
+    status = 'Waiting for opponent'
+    if remote != none
+        their-score = remote.score
+        if not client.alive
+            status = 'Respawning…'
+        else if not active
+            status = 'Engage to capture'
+        else
+            status = 'Esc releases pointer'
+    if now < room.result-until
+        status = room.result + '  ·  ' + status
+    if status != room.shown-status
+        room.status.set-text; status
+        room.shown-status = status
+    score = 'You ' + client.score + '  —  ' + their-score + ' Opponent'
+    if score != room.shown-score
+        room.score.set-text; score
+        room.shown-score = score
+
+private function render-effects throws scene-error; room shared ref room-state, client shared ref duel-prediction, now int, fired bool
+    if fired
+        room.flash.set-visible; true
+        room.flash-until = now + 90
+    else if room.flash-until > 0 and now >= room.flash-until
+        room.flash.set-visible; false
+        room.flash-until = 0
+    if client.kill-tick != room.shown-kill
+        room.shown-kill = client.kill-tick
+        if client.kill-tick > 0
+            if client.kill-owner == client.slot
+                room.result = 'Hit confirmed'
+            else if client.kill-victim == client.slot
+                room.result = 'You were hit'
+            room.result-until = now + 1600
+            location = client.kill-position
+            if location != none
+                position = instance scene-vector-3d; location.x, location.y, location.z
+                room.impact.set-world-pose; (look-pose; position, 0.0, 0.0)
+                room.impact.set-visible; true
+                room.impact-until = now + 250
+        else
+            room.result-until = 0
+    if room.impact-until > 0 and now >= room.impact-until
+        room.impact.set-visible; false
+        room.impact-until = 0
+
+private function update-duel throws scene-error; room shared ref room-state, client shared ref duel-client, now int
+    client.poll; now
+    problem = client.problem
+    if problem != ''
+        show-menu; room, problem
+        return
+    prediction = client.prediction
+    if not (prediction.ready;)
+        return
+    if not room.playing
+        show-duel; room
+    if room.engaging
+        room.engaging = false
+        pointer = room.pointer
+        if pointer != none
+            pointer.capture;
+    active = captured; room
+    if active != room.shown-capture
+        room.engage-button.set-visible; not active
+        room.leave-button.set-visible; not active
+        if not active
+            room.engage-button.set-text; 'Resume'
+            room.engage-button.focus;
+        room.shown-capture = active
+    forward = axis; room.back, room.forward
+    strafe = axis; room.left, room.right
+    if not active or not prediction.alive
+        forward = 0.0
+        strafe = 0.0
+    if not active or not prediction.alive or prediction.opponent == none
+        room.fire = false
+    pulse = client.input; now, forward, strafe, room.fire
+    fired = false
+    if pulse != none
+        room.fire = false
+        fired = pulse
+    render-players; room, prediction
+    render-bolts; room, prediction
+    render-effects; room, prediction, now, fired
+    render-hud; room, prediction, now, active
+
+private function step-duel throws scene-error; room shared ref room-state, now int
+    if room.quitting
+        stop-session; room
+        quit-spatial-scene; room.root-id
+        return
+    if room.leaving
+        room.leaving = false
+        show-menu; room, 'Left the duel'
+        return
+    if room.joining
+        room.joining = false
+        try-join; room, now
+    client = room.client
+    if client != none
+        update-duel; room, client, now
+
+private function step-room; room shared ref room-state, root scene-node-3d
     if room.failed or room.root-id != (root.identity;)
         return
     try
-        tick; room, seconds
+        step-duel; room, (monotonic-ms;)
     catch scene-error as error
+        stop-session; room
         room.failed = true
-        pointer = room.pointer
-        if pointer != none
-            pointer.release;
-        print; 'Target room: ' + error.message
+        print; 'Light Relay Duel: ' + error.message
 
 function main;
     run = shared ref (instance room-run;)
     ready = function; root scene-node-3d
+        previous = run.current
+        if previous != none
+            stop-session; previous
         run.current = none
         try
             bind-room; run, root
         catch scene-error as error
-            print; 'Target room: ' + error.message
+            print; 'Light Relay Duel: ' + error.message
     step = function; root scene-node-3d, seconds float64
         room = run.current
         if room != none
-            step-room; room, root, seconds
+            step-room; room, root
     ready-registered = register-spatial-ready; 'target-room', ready
     physics-registered = register-spatial-physics; 'target-room', step
     if not (ready-registered and physics-registered)
-        print; 'Target room: could not register scene callbacks'
+        print; 'Light Relay Duel: could not register scene callbacks'

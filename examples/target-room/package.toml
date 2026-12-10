@@ -6,7 +6,13 @@ rust-toolchain = "pinned"
 target-room = "src"
 
 [profile]
-capabilities = ["build"]
+capabilities = ["build", "networking"]
 
 [terrane-dependencies.streaky.godot]
 path = "../.."
+
+[terrane-dependencies.streaky.relay-net]
+path = "net"
+
+[terrane-dependencies.example.target-room-model]
+path = "model"
