@@ -1,0 +1,12 @@
+package = "spatial-menu-test"
+artifact = "dynamic-library"
+rust-toolchain = "pinned"
+
+[namespaces]
+spatial-menu-test = "src"
+
+[profile]
+capabilities = ["build"]
+
+[terrane-dependencies.streaky.godot]
+path = "../.."

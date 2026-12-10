@@ -607,7 +607,10 @@ fn control(owner: i64, path: &str) -> Option<Gd<Node>> {
         .filter(|node| node.is_class("Control"))
 }
 
-// The minimal bindings omit CanvasLayer. Validate the engine class before dispatch.
+// The minimal bindings omit CanvasLayer, so resolve the layer by path, check
+// its engine class, and dispatch its visibility setter dynamically. Replace
+// this bridge when Terrane can resolve checked descendants, downcast to a
+// projected CanvasLayer, and call its typed setter.
 pub(crate) fn set_spatial_layer_visible(owner: i64, path: &str, visible: bool) -> Result<(), String> {
     let mut layer = crate::spatial::resolve_descendant(owner, path)?;
     if !layer.is_class("CanvasLayer") {
