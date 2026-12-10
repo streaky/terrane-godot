@@ -36,6 +36,8 @@ examples/suspension/playtest/test.sh "$rig"
 
 The first command needs no running Godot instance. It tests the same function the game calls, including equal nonzero chassis and surface speeds, compression and rebound, lost contact, and disabling damping without disabling the spring.
 
+The [Terrain Workbench](terrain-workbench.md) uses the same spring model on editable ground. When changing the force law, run both games' drive tests: one checks a moving support, the other checks a restored ridge.
+
 The [Terrane playtest](../examples/suspension/playtest/) runs as a separate extension against the staged game. It sends real keys and measures actual spatial motion over physics ticks. It does not call the spring model or change the chassis transform to make an expectation pass. These tests answer different questions: a numerical unit test catches the wrong damping sign; a correct formula can still be applied at the wrong point or to the wrong body in-game.
 
 Run `godot --path "$rig"` to play. **Space** releases or resets the chassis, **Right** changes the platform target, and **Left** toggles damping. On a rendering display, pass `--capture DIRECTORY` to the playtest to capture the real viewport. Edit the [Terrane scene generator](../examples/suspension/configure/), not the disposable files in `.trn/game`.

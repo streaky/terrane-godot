@@ -1,0 +1,121 @@
+namespace terrain
+
+from /example/terrain-model import sample-width, sample-world-x
+from /example/suspension-model import suspension-force
+from /streaky/godot import scene-error, scene-node-3d, scene-pose-3d, scene-vector-3d
+from /streaky/godot import rigid-point-3d, cast-body-ray-3d, apply-body-force-3d, reset-rigid-body-3d
+
+function require-child scene-node-3d throws scene-error; parent scene-node-3d, node-path string
+    child = parent.child; node-path
+    if child != none
+        return child
+    throw instance scene-error; 'missing terrain node ' + node-path
+
+private function full-droop float64;
+    return 0.65
+
+private function dot float64; a scene-vector-3d, b scene-vector-3d
+    return a.x * b.x + a.y * b.y + a.z * b.z
+
+private function bounded float64; value float64, low float64, high float64
+    if value < low
+        return low
+    if value > high
+        return high
+    return value
+
+private class wheel
+    visual scene-node-3d
+    pose scene-pose-3d
+    mount scene-vector-3d
+    travel float64
+
+    function construct throws scene-error; chassis scene-node-3d, node-path string, x float64, z float64
+        this.visual = require-child; chassis, node-path
+        this.pose = this.visual.local-pose;
+        this.mount = instance scene-vector-3d; x, -0.12, z
+        this.travel = this.mount.y - this.pose.position.y
+
+    mutable function show-travel throws scene-error; length float64
+        if this.travel == length
+            return
+        pose = this.pose
+        mount = this.mount
+        center = instance scene-vector-3d; mount.x, mount.y - length, mount.z
+        this.visual.set-local-pose; (instance scene-pose-3d; pose.basis-x, pose.basis-y, pose.basis-z, center)
+        this.travel = length
+
+    mutable function sample int64 throws scene-error; chassis scene-node-3d, up scene-vector-3d
+        rest = full-droop;
+        tire-radius float64 = 0.26
+        ray-length = rest + tire-radius
+        mount = rigid-point-3d; chassis, this.mount
+        start = mount.position
+        end = instance scene-vector-3d; start.x - up.x * ray-length, start.y - up.y * ray-length, start.z - up.z * ray-length
+        hit = cast-body-ray-3d; chassis, start, end, 1
+        if hit != none
+            separation = instance scene-vector-3d; start.x - hit.position.x, start.y - hit.position.y, start.z - hit.position.z
+            length = bounded; ((dot; separation, up) - tire-radius), 0.0, rest
+            force = suspension-force; true, rest, length, (dot; mount.velocity, up), (dot; hit.velocity, up), 6500.0, 650.0
+            if force > 0.0
+                apply-body-force-3d; chassis, (instance scene-vector-3d; up.x * force, up.y * force, up.z * force), start
+            this.show-travel; length
+            return 1
+        this.show-travel; rest
+        return 0
+
+class terrain-rig
+    chassis scene-node-3d
+    home scene-pose-3d
+    front-left wheel
+    front-right wheel
+    rear-left wheel
+    rear-right wheel
+    west-stop float64
+    east-stop float64
+
+    function construct throws scene-error; root scene-node-3d
+        chassis = require-child; root, 'Chassis'
+        this.chassis = chassis
+        this.home = chassis.world-pose;
+        this.front-left = instance wheel; chassis, 'WheelFL', 1.06, -0.78
+        this.front-right = instance wheel; chassis, 'WheelFR', 1.06, 0.78
+        this.rear-left = instance wheel; chassis, 'WheelRL', -1.06, -0.78
+        this.rear-right = instance wheel; chassis, 'WheelRR', -1.06, 0.78
+        this.west-stop = (sample-world-x; 0) + 2.5
+        this.east-stop = (sample-world-x; (sample-width;) - 1) - 2.5
+
+    mutable function reset throws scene-error;
+        reset-rigid-body-3d; this.chassis, this.home
+        rest = full-droop;
+        this.front-left.show-travel; rest
+        this.front-right.show-travel; rest
+        this.rear-left.show-travel; rest
+        this.rear-right.show-travel; rest
+
+    mutable function step int64 throws scene-error; west bool, east bool
+        chassis = this.chassis
+        center = rigid-point-3d; chassis, (instance scene-vector-3d; 0.0, 0.0, 0.0)
+        if center.position.y < -3.0
+            this.reset;
+            return 0
+        pose = chassis.world-pose;
+        fl = this.front-left.sample; chassis, pose.basis-y
+        fr = this.front-right.sample; chassis, pose.basis-y
+        rl = this.rear-left.sample; chassis, pose.basis-y
+        rr = this.rear-right.sample; chassis, pose.basis-y
+        contacts = fl + fr + rl + rr
+        if contacts > 0
+            target float64 = 0.0
+            x = center.position.x
+            # Brake before the last wheel reaches an edge, without pinning Y or pitch.
+            if west and not east
+                target = bounded; ((x - this.west-stop) * -2.5), -4.0, 0.0
+            else if east and not west
+                target = bounded; ((this.east-stop - x) * 2.5), 0.0, 4.0
+            # Cancel the horizontal component of suspension support on a hill as
+            # part of the speed controller, and limit traction to a finite force.
+            drive = bounded; ((target - center.velocity.x) * 440.0), -1600.0, 1600.0
+            if drive != 0.0
+                apply-body-force-3d; chassis, (instance scene-vector-3d; drive, 0.0, 0.0), center.position
+        return contacts

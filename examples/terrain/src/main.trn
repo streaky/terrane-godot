@@ -1,0 +1,310 @@
+namespace terrain
+
+from /core/collections import list, unordered-map
+from /example/terrain-model import player-overlay, brush-mode, empty-overlay, height-metres, overlay-count, apply-brush, dirty-chunks
+from /example/terrain-model import height-units
+from /example/terrain-model import chunk-layout, west-chunk, east-chunk, sample-depth, sample-spacing, seam-x, lane-z, sample-world-x, sample-world-z, valid-sample
+from /streaky/godot import scene-error, scene-node-2d, scene-node-3d, scene-vector-3d, update-grid-chunk
+from /streaky/godot import connect-raw-key, key-a, key-d, key-r, set-text, register-scene-ready, register-spatial-ready, register-spatial-physics
+
+private function require-hud scene-node-2d throws scene-error; root scene-node-3d
+    hud = root.child-node-2d; 'HUD'
+    if hud != none
+        return hud
+    throw instance scene-error; 'missing terrain node HUD'
+
+private class terrain-chunk
+    mesh scene-node-3d
+    shape scene-node-3d
+    layout chunk-layout
+
+    function construct throws scene-error; root scene-node-3d, node-path string, layout chunk-layout
+        chunk = require-child; root, node-path
+        this.mesh = require-child; chunk, 'Mesh'
+        this.shape = require-child; chunk, 'Body/Shape'
+        this.layout = layout
+
+    function rebuild throws scene-error; overlay ref player-overlay
+        heights list of float64 = list;
+        depth = sample-depth;
+        first-x = this.layout.first-x
+        width = this.layout.width
+        end-x = first-x + width
+        z int32 = 0
+        while z < depth
+            x = first-x
+            while x < end-x
+                heights.append; (height-metres; overlay, x, z)
+                x = x + 1
+            z = z + 1
+        update-grid-chunk; this.mesh, this.shape, width, depth, (sample-spacing;), heights
+
+private function height-label string; units int64
+    magnitude = units
+    sign = ''
+    if units < 0
+        magnitude = -units
+        sign = '-'
+    metres = magnitude.div-rem; 4
+    whole = metres.quotient
+    if metres.remainder == 0
+        return "{sign}{whole}.00"
+    hundredths = metres.remainder * 25
+    return "{sign}{whole}.{hundredths}"
+
+private class workbench
+    hud scene-node-2d
+    cursor scene-node-3d
+    west terrain-chunk
+    east terrain-chunk
+    rig terrain-rig
+    profile player-profile = player-profile::a
+    overlay player-overlay = empty-overlay;
+    snapshot overlay-snapshot|none = none
+    diagnostic string = ''
+    edit-refused bool = false
+    brush-x int32 = seam-x;
+    brush-z int32 = lane-z;
+    drive-west bool = false
+    drive-east bool = false
+    reset-rig bool = false
+    contacts int64 = 0
+    stopped bool = false
+
+    function construct throws scene-error; root scene-node-3d
+        this.hud = require-hud; root
+        this.cursor = require-child; root, 'Brush'
+        this.west = instance terrain-chunk; root, 'TerrainWest', (west-chunk;)
+        this.east = instance terrain-chunk; root, 'TerrainEast', (east-chunk;)
+        this.rig = instance terrain-rig; root
+
+    private function profile-label string;
+        match ref this.profile
+            case player-profile::a
+                return 'ALICE'
+            case player-profile::b
+                return 'BOB'
+
+    private function reload-hint string;
+        match ref this.profile
+            case player-profile::a
+                return 'Press 1 to reload Alice.'
+            case player-profile::b
+                return 'Press 2 to reload Bob.'
+
+    private function show-status throws scene-error;
+        profile = this.profile-label;
+        count = overlay-count; this.overlay
+        lock = ''
+        if this.snapshot == none
+            lock = '  |  READ ONLY'
+        x = this.brush-x
+        z = this.brush-z
+        height = height-label; (height-units; this.overlay, x, z)
+        contacts = this.contacts
+        refusal = ''
+        if this.edit-refused
+            refusal = "Edit refused: profile is read-only.\n"
+        text = "PROFILE {profile}  |  EDITS {count}" + lock + "\nBRUSH x={x} z={z}  |  HEIGHT {height} m\nCONTACTS {contacts}/4\n" + refusal + this.diagnostic
+        if not (set-text; this.hud, 'Status', text)
+            throw instance scene-error; 'could not write HUD/Status'
+
+    private function position-brush throws scene-error;
+        x = this.brush-x
+        z = this.brush-z
+        world-x = sample-world-x; x
+        world-z = sample-world-z; z
+        y = (height-metres; this.overlay, x, z) + 0.06
+        this.cursor.set-world-position; (instance scene-vector-3d; world-x, y, world-z)
+
+    private function rebuild-chunks throws scene-error; chunks ref list of int64, overlay ref player-overlay
+        for chunk in chunks
+            if chunk == 0
+                this.west.rebuild; overlay
+            else
+                this.east.rebuild; overlay
+
+    mutable function select-profile throws scene-error; profile player-profile, first bool = false
+        # Input is handled in order. No edit from the former profile is queued across a load.
+        loaded = load-player-overlay; profile
+        overlay = empty-overlay;
+        chosen = move loaded.overlay
+        if chosen != none
+            overlay = move chosen
+        if first
+            this.west.rebuild; overlay
+            this.east.rebuild; overlay
+        else
+            chunks = dirty-chunks; this.overlay, overlay
+            this.rebuild-chunks; chunks, overlay
+        this.profile = profile
+        this.overlay = move overlay
+        this.snapshot = move loaded.snapshot
+        this.edit-refused = false
+        if loaded.status == 'loaded'
+            this.diagnostic = 'Saved terrain loaded'
+        else if loaded.status == 'missing'
+            this.diagnostic = 'No save yet; showing base terrain'
+        else
+            this.diagnostic = 'Load ' + loaded.status + ': ' + loaded.message
+            print; 'Terrain Workbench: ' + this.diagnostic
+        this.position-brush;
+        this.show-status;
+
+    private mutable function edit-brush throws scene-error; mode brush-mode
+        expected = move this.snapshot
+        if expected != none
+            next = apply-brush; this.overlay, this.brush-x, this.brush-z, mode
+            chunks = dirty-chunks; this.overlay, next
+            if chunks.length == 0
+                this.snapshot = move expected
+                this.diagnostic = 'Brush made no changes'
+            else
+                saved = save-player-overlay; this.profile, expected, next
+                committed = move saved.snapshot
+                if committed != none
+                    this.snapshot = move committed
+                    this.rebuild-chunks; chunks, next
+                    this.overlay = move next
+                    this.position-brush;
+                    this.diagnostic = 'Saved'
+                else
+                    # Reload explicitly before editing again; a newer or rejected save may be on disk.
+                    this.diagnostic = 'Save failed: ' + saved.message + "\n" + (this.reload-hint;)
+                    print; 'Terrain Workbench: ' + this.diagnostic
+        else
+            this.edit-refused = true
+        this.show-status;
+
+    private mutable function move-brush throws scene-error; dx int32, dz int32
+        x = this.brush-x + dx
+        z = this.brush-z + dz
+        if not (valid-sample; x, z)
+            return
+        this.brush-x = x
+        this.brush-z = z
+        this.position-brush;
+        this.show-status;
+
+    mutable function clear-drive;
+        this.drive-west = false
+        this.drive-east = false
+
+    mutable function stop; message string
+        this.stopped = true
+        set-text; this.hud, 'Status', 'WORKBENCH STOPPED: ' + message
+        print; 'Terrain Workbench: ' + message
+
+    mutable function handle-key bool throws scene-error; key int64, pressed bool, echo bool
+        key-left int64 = 4194319
+        key-up int64 = 4194320
+        key-right int64 = 4194321
+        key-down int64 = 4194322
+        key-q int64 = 81
+        key-e int64 = 69
+        key-one int64 = 49
+        key-two int64 = 50
+        key-space int64 = 32
+        if key == (key-a;)
+            this.drive-west = pressed
+        else if key == (key-d;)
+            this.drive-east = pressed
+        else if not pressed or echo
+            return false
+        else if key == key-left
+            this.move-brush; -1, 0
+        else if key == key-right
+            this.move-brush; 1, 0
+        else if key == key-up
+            this.move-brush; 0, -1
+        else if key == key-down
+            this.move-brush; 0, 1
+        else if key == key-q
+            this.edit-brush; brush-mode::lower
+        else if key == key-e
+            this.edit-brush; brush-mode::raise
+        else if key == (key-r;)
+            this.edit-brush; brush-mode::reset
+        else if key == key-one
+            this.select-profile; player-profile::a
+        else if key == key-two
+            this.select-profile; player-profile::b
+        else if key == key-space
+            this.reset-rig = true
+        else
+            return false
+        return true
+
+    mutable function step throws scene-error;
+        contacts int64 = 0
+        if this.reset-rig
+            this.reset-rig = false
+            this.rig.reset;
+        else
+            contacts = this.rig.step; this.drive-west, this.drive-east
+        if this.contacts != contacts
+            this.contacts = contacts
+            this.show-status;
+
+private class workbench-entry
+    root scene-node-3d
+    game shared ref workbench
+
+    function construct; root scene-node-3d, game shared ref workbench
+        this.root = root
+        this.game = game
+
+private class active-workbenches
+    by-root unordered-map of int64, workbench-entry = unordered-map;
+
+    mutable function enter throws scene-error; root scene-node-3d
+        for id in (this.by-root.keys;)
+            previous = this.by-root.get.checked; id
+            if previous != none
+                if not (previous.root.is-live;)
+                    this.by-root.remove.checked; id
+        game = shared ref (instance workbench; root)
+        try
+            game.select-profile; player-profile::a, true
+            handler = function bool; key int64, pressed bool, echo bool
+                if game.stopped
+                    return false
+                try
+                    return game.handle-key; key, pressed, echo
+                catch scene-error as error
+                    game.stop; error.message
+                    return false
+            interrupted = function;
+                game.clear-drive;
+            if not (connect-raw-key; game.hud, handler, interrupted)
+                throw instance scene-error; 'could not connect keyboard controls'
+            this.by-root.set; (root.identity;), (instance workbench-entry; root, game)
+        catch scene-error as error
+            game.stop; error.message
+
+    mutable function tick; root scene-node-3d
+        entry = this.by-root.get.checked; (root.identity;)
+        if entry != none
+            game = entry.game
+            if not game.stopped
+                try
+                    game.step;
+                catch scene-error as error
+                    game.stop; error.message
+
+function main;
+    games = shared ref (instance active-workbenches;)
+    hud-ready = function; hud scene-node-2d
+        return
+    ready = function; root scene-node-3d
+        try
+            games.enter; root
+        catch scene-error as error
+            print; 'Terrain Workbench: ' + error.message
+    tick = function; root scene-node-3d, seconds float64
+        games.tick; root
+    hud-registered = register-scene-ready; 'terrain.hud', hud-ready
+    ready-registered = register-spatial-ready; 'terrain.workbench', ready
+    physics-registered = register-spatial-physics; 'terrain.workbench', tick
+    if not (hud-registered and ready-registered and physics-registered)
+        print; 'Terrain Workbench: could not register callbacks'

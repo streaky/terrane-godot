@@ -1,0 +1,131 @@
+namespace terrain
+
+from /core/encodings import utf8
+from /core/errors import decode-error
+from /core/filesystem import filesystem, filesystem-capability, filesystem-create-directories
+from /core/filesystem import filesystem-read-bounded, filesystem-symlink-metadata, filesystem-write-atomic
+from /core/filesystem/paths import path
+from /example/terrain-model import player-overlay, decode-overlay, encode-overlay, overlay-file-size-limit
+from /streaky/godot import user-data-directory
+
+enum player-profile
+    a
+    b
+
+# Missing files have no source; existing files carry their exact UTF-8 content.
+public class overlay-snapshot
+    private location string
+    private source string|none
+
+    private function construct; location string, source string|none = none
+        this.location = move location
+        this.source = move source
+
+    private function same-snapshot bool; other ref overlay-snapshot
+        if this.location != other.location
+            return false
+        expected = ref this.source
+        actual = ref other.source
+        if expected != none
+            if actual != none
+                return expected == actual
+            return false
+        return actual == none
+
+public class overlay-load
+    status string
+    message string
+    overlay player-overlay|none
+    snapshot overlay-snapshot|none
+
+    private function construct; status string, message string, overlay player-overlay|none = none, snapshot overlay-snapshot|none = none
+        this.status = move status
+        this.message = move message
+        this.overlay = move overlay
+        this.snapshot = move snapshot
+
+public class overlay-save
+    message string
+    snapshot overlay-snapshot|none
+
+    private function construct; message string, snapshot overlay-snapshot|none = none
+        this.message = move message
+        this.snapshot = move snapshot
+
+private class overlay-file
+    problem string
+    message string
+    snapshot overlay-snapshot|none
+
+    function construct; problem string, message string, snapshot overlay-snapshot|none = none
+        this.problem = move problem
+        this.message = move message
+        this.snapshot = move snapshot
+
+private function profile-path path; root ref string, profile player-profile
+    match profile
+        case player-profile::a
+            return instance path; (root.concat; '/profile-a.overlay')
+        case player-profile::b
+            return instance path; (root.concat; '/profile-b.overlay')
+
+private function read-overlay-file overlay-file; authority filesystem, target path
+    metadata = filesystem-symlink-metadata; authority, target
+    if metadata.failed
+        if metadata.error-kind == 'not-found'
+            return instance overlay-file; '', '', (instance overlay-snapshot; target.text)
+        return instance overlay-file; 'unreadable', 'Cannot inspect the player save: ' + metadata.message
+    if metadata.kind != 'regular-file'
+        return instance overlay-file; 'unreadable', 'The player save is not a regular file.'
+    data = filesystem-read-bounded; authority, target, overlay-file-size-limit
+    if data.failed
+        if data.error-kind == 'file-too-large'
+            return instance overlay-file; 'invalid', 'The player save exceeds the terrain overlay size limit.'
+        return instance overlay-file; 'unreadable', 'Cannot read the player save: ' + data.message
+    try
+        content = data.data.decode; utf8
+        return instance overlay-file; '', '', (instance overlay-snapshot; target.text, move content)
+    catch decode-error
+        return instance overlay-file; 'invalid', 'The player save is not valid UTF-8.'
+
+public function load-player-overlay overlay-load; profile player-profile
+    root = user-data-directory;
+    if root != none
+        file = read-overlay-file; (filesystem-capability;), (profile-path; root, profile)
+        snapshot = file.snapshot
+        if snapshot != none
+            content = ref snapshot.source
+            if content != none
+                decoded = decode-overlay; content
+                if decoded.status == 'loaded'
+                    return instance overlay-load; 'loaded', '', decoded.overlay, move snapshot
+                if decoded.status == 'mismatch'
+                    return instance overlay-load; 'mismatch', 'The player save belongs to a different terrain map or revision.'
+                return instance overlay-load; 'invalid', 'The player save is not a valid terrain overlay.'
+            return instance overlay-load; 'missing', '', snapshot = move snapshot
+        return instance overlay-load; file.problem, file.message
+    return instance overlay-load; 'unreadable', 'The game user data directory is unavailable.'
+
+# Assume one writer per profile. The recheck catches changes already on disk,
+# but it is not atomic with the replacement. Return our own written snapshot.
+public function save-player-overlay overlay-save; profile player-profile, expected ref overlay-snapshot, overlay ref player-overlay
+    root = user-data-directory;
+    if root != none
+        target = profile-path; root, profile
+        authority = filesystem-capability;
+        file = read-overlay-file; authority, target
+        previous = ref file.snapshot
+        if previous != none
+            if not (expected.same-snapshot; previous)
+                return instance overlay-save; 'The player save changed since it was loaded.'
+            if previous.source == none
+                created = filesystem-create-directories; authority, (instance path; root)
+                if created.failed
+                    return instance overlay-save; 'Cannot prepare the game user data directory: ' + created.message
+            content = encode-overlay; overlay
+            stored = filesystem-write-atomic; authority, target, (content.encode; utf8)
+            if stored.failed
+                return instance overlay-save; 'Cannot save the terrain overlay: ' + stored.message
+            return instance overlay-save; '', (instance overlay-snapshot; target.text, move content)
+        return instance overlay-save; file.message
+    return instance overlay-save; 'The game user data directory is unavailable.'

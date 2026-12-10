@@ -1,0 +1,41 @@
+namespace terrain-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-call, gd-float, gd-int, gd-sub
+
+function vector3 godot-value; x float64, y float64, z float64
+    return gd-call; 'Vector3', (list; (gd-float; x), (gd-float; y), (gd-float; z))
+
+function color godot-value; red float64, green float64, blue float64, alpha float64 = 1.0
+    return gd-call; 'Color', (list; (gd-float; red), (gd-float; green), (gd-float; blue), (gd-float; alpha))
+
+function position; writer ref godot-text-writer, x float64, y float64, z float64
+    writer.property; 'position', (vector3; x, y, z)
+
+function rotation; writer ref godot-text-writer, x float64, y float64, z float64
+    writer.property; 'rotation', (vector3; x, y, z)
+
+function paint; writer ref godot-text-writer, id string, tint godot-value, roughness float64, luminous bool = false
+    writer.subresource; 'StandardMaterial3D', id
+    writer.property; 'albedo_color', move tint
+    writer.property; 'roughness', (gd-float; roughness)
+    if luminous
+        writer.property; 'shading_mode', (gd-int; 0)
+
+function box; writer ref godot-text-writer, id string, material string, width float64, height float64, depth float64
+    writer.subresource; 'BoxMesh', id
+    writer.property; 'material', (gd-sub; material)
+    writer.property; 'size', (vector3; width, height, depth)
+
+function cylinder; writer ref godot-text-writer, id string, material string, radius float64, height float64
+    writer.subresource; 'CylinderMesh', id
+    writer.property; 'material', (gd-sub; material)
+    writer.property; 'top_radius', (gd-float; radius)
+    writer.property; 'bottom_radius', (gd-float; radius)
+    writer.property; 'height', (gd-float; height)
+    writer.property; 'radial_segments', (gd-int; 24)
+
+function mesh; writer ref godot-text-writer, name string, parent string, resource string, x float64, y float64, z float64
+    writer.node; name, 'MeshInstance3D', parent
+    position; writer, x, y, z
+    writer.property; 'mesh', (gd-sub; resource)

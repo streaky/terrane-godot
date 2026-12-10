@@ -1,0 +1,46 @@
+namespace terrain-configure
+
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-float, gd-int, gd-name, gd-sub
+
+private function lighting-resources; writer ref godot-text-writer
+    writer.subresource; 'Environment', 'SurveyLight'
+    writer.property; 'background_mode', (gd-int; 1)
+    writer.property; 'background_color', (color; 0.046, 0.062, 0.084)
+    writer.property; 'ambient_light_source', (gd-int; 2)
+    writer.property; 'ambient_light_color', (color; 0.72, 0.84, 1.0)
+    writer.property; 'ambient_light_energy', (gd-float; 0.69)
+
+private function light; writer ref godot-text-writer, name string, pitch float64, yaw float64, tint godot-value, energy float64, shadows bool
+    writer.node; name, 'DirectionalLight3D', '.'
+    rotation; writer, pitch, yaw, 0.0
+    writer.property; 'light_color', move tint
+    writer.property; 'light_energy', (gd-float; energy)
+    writer.property; 'shadow_enabled', (gd-bool; shadows)
+
+private function write-view; writer ref godot-text-writer
+    writer.node; 'Environment', 'WorldEnvironment', '.'
+    writer.property; 'environment', (gd-sub; 'SurveyLight')
+    light; writer, 'KeyLight', -0.94, -0.66, (color; 1.0, 0.91, 0.78), 1.16, true
+    light; writer, 'RimLight', -0.45, 2.40, (color; 0.55, 0.77, 1.0), 0.48, false
+    writer.node; 'Camera', 'Camera3D', '.'
+    position; writer, 5.21, 16.35, 28.65
+    rotation; writer, -0.50, 0.18, 0.0
+    writer.property; 'projection', (gd-int; 1)
+    writer.property; 'size', (gd-float; 22.75)
+    writer.property; 'far', (gd-float; 70.0)
+    writer.property; 'current', (gd-bool; true)
+
+function write-workbench; writer ref godot-text-writer
+    writer.scene;
+    lighting-resources; writer
+    course-resources; writer
+    rig-resources; writer
+    hud-resources; writer
+    writer.node; 'TerrainWorkbench', 'TerraneSpatialController'
+    writer.property; 'ready_key', (gd-name; 'terrain.workbench')
+    writer.property; 'physics_key', (gd-name; 'terrain.workbench')
+    write-view; writer
+    write-course; writer
+    write-rig; writer
+    write-brush; writer
+    write-hud; writer

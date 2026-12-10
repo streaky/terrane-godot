@@ -1,0 +1,106 @@
+namespace example/terrain-model
+
+from /core/collections import map, range
+from /core/errors import coercion-error
+
+constant overlay-version string = 'terrain-overlay-v1'
+
+# Global file cap, independent of the current map's dimensions.
+public constant overlay-file-size-limit = 16384
+
+public class overlay-decode
+    status string
+    overlay player-overlay|none
+
+    private function construct; status string, overlay player-overlay|none
+        this.status = status
+        this.overlay = move overlay
+
+public function encode-overlay string; overlay ref player-overlay
+    id = base-map-id;
+    revision = base-map-revision;
+    output = "{overlay-version} {id} {revision}\n"
+    keys = overlay.samples.keys;
+    keys.sort;
+    stride int64 = sample-width;
+    for key in keys
+        coordinate = key.div-rem; stride
+        height = overlay.samples[key]
+        x = coordinate.remainder
+        z = coordinate.quotient
+        output = (move output) + "{x} {z} {height}\n"
+    return output
+
+private function canonical-integer int64|none; text string
+    if text.length == 0 or text.length > 20
+        return none
+    try
+        parsed int = text.radix; 10
+        value = parsed.coerce.checked; int64
+        if value != none
+            if (value.to-string;) == text
+                return value
+    catch coercion-error
+        return none
+    return none
+
+private function valid-map-id bool; text string
+    if text.bytes.length == 0 or text.bytes.length > 64
+        return false
+    for byte in text.bytes
+        if not ((byte >= 97 and byte <= 122) or (byte >= 48 and byte <= 57) or byte == 45)
+            return false
+    return true
+
+private function invalid-overlay overlay-decode;
+    return instance overlay-decode; 'invalid', none
+
+private function map-revision-number int64; field string
+    value = canonical-integer; field
+    if value != none
+        return value
+    return 0
+
+# Classify a foreign header without applying this revision's record limits.
+# For matching saves, validate all records before publishing any state.
+public function decode-overlay overlay-decode; payload string
+    if payload.bytes.length > overlay-file-size-limit
+        return invalid-overlay;
+    lines = payload.split; "\n"
+    if lines.length < 2 or lines[lines.length - 1] != ''
+        return invalid-overlay;
+    header = lines[0].split; ' '
+    if header.length != 3 or header[0] != overlay-version or not (valid-map-id; header[1])
+        return invalid-overlay;
+    revision = map-revision-number; header[2]
+    if revision < 1
+        return invalid-overlay;
+    if header[1] != (base-map-id;) or revision != (base-map-revision;)
+        return instance overlay-decode; 'mismatch', none
+    stride int64 = sample-width;
+    if lines.length - 2 > stride * (sample-depth;)
+        return invalid-overlay;
+    samples map of int64, int64 = map;
+    for index in (range; 1, lines.length - 1)
+        fields = lines[index].split; ' '
+        if fields.length != 3
+            return invalid-overlay;
+        x = canonical-integer; fields[0]
+        z = canonical-integer; fields[1]
+        height = canonical-integer; fields[2]
+        if x != none
+            if z != none
+                if height != none
+                    if not (valid-sample; x, z) or height < (min-height;) or height > (max-height;)
+                        return invalid-overlay;
+                    key = sample-key; x, z
+                    if (samples.get.checked; key) != none
+                        return invalid-overlay;
+                    samples.set; key, height
+                    continue
+        return invalid-overlay;
+    for key, height in samples
+        coordinate = key.div-rem; stride
+        if height == (base-height-units; coordinate.remainder, coordinate.quotient)
+            samples.remove.checked; key
+    return instance overlay-decode; 'loaded', (instance player-overlay; move samples)

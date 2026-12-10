@@ -1,0 +1,128 @@
+namespace example/terrain-model
+
+from /core/collections import list, range
+from /core/testing import assert-equal-bool, assert-equal-int, assert-equal-string, assert-near, test-failure
+from /example/terrain-model import apply-brush, base-map-id, base-map-revision, brush-mode, decode-overlay, dirty-chunks, empty-overlay, encode-overlay, height-metres, height-units, overlay-count, overlay-file-size-limit, player-overlay
+
+private function read-overlay player-overlay; payload string
+    parsed = decode-overlay; payload
+    assert-equal-string; parsed.status, 'loaded'
+    overlay = move parsed.overlay
+    if overlay != none
+        return overlay
+    throw instance test-failure; 'Valid overlay did not produce a player map'
+
+function test-authored-lane-and-relief;
+    base = empty-overlay;
+    assert-equal-string; (base-map-id;), 'ridge-run'
+    assert-equal-int; (base-map-revision;), 1
+    for x in (range; 0, 33)
+        for z in (range; 6, 11)
+            assert-equal-int; (height-units; base, x, z), 0
+    assert-equal-int; (height-units; base, 8, 0), 10
+    assert-equal-int; (height-units; base, 20, 0), 2
+    assert-equal-int; (height-units; base, 16, 16), -3
+
+function test-seam-brush-is-one-global-footprint;
+    base = empty-overlay;
+    raised = apply-brush; base, 16, 8, (instance brush-mode::raise;)
+    assert-equal-int; (overlay-count; raised), 13
+    assert-near; (height-metres; raised, 15, 8), 0.5, 0.00001
+    assert-near; (height-metres; raised, 16, 8), 0.75, 0.00001
+    assert-near; (height-metres; raised, 17, 8), 0.5, 0.00001
+    assert-equal-int; (height-units; raised, 14, 8), 1
+    assert-equal-int; (height-units; raised, 14, 7), 0
+    assert-equal-string; (encode-overlay; raised), "terrain-overlay-v1 ridge-run 1\n16 6 1\n15 7 1\n16 7 2\n17 7 1\n14 8 1\n15 8 2\n16 8 3\n17 8 2\n18 8 1\n15 9 1\n16 9 2\n17 9 1\n16 10 1\n"
+
+function test-dirty-chunks-include-both-for-only-a-shared-sample;
+    base = empty-overlay;
+    seam = read-overlay; "terrain-overlay-v1 ridge-run 1\n16 8 3\n"
+    dirty = dirty-chunks; base, seam
+    assert-equal-int; dirty.length, 2
+    assert-equal-int; dirty[0], 0
+    assert-equal-int; dirty[1], 1
+    # Removing an override also dirties each chunk that used it.
+    reverted = dirty-chunks; seam, base
+    assert-equal-int; reverted.length, 2
+    west = read-overlay; "terrain-overlay-v1 ridge-run 1\n15 8 3\n"
+    east = read-overlay; "terrain-overlay-v1 ridge-run 1\n17 8 3\n"
+    west-only = dirty-chunks; base, west
+    east-only = dirty-chunks; east, base
+    assert-equal-int; west-only.length, 1
+    assert-equal-int; east-only.length, 1
+    assert-equal-int; west-only[0], 0
+    assert-equal-int; east-only[0], 1
+
+function test-opposite-stroke-and-reset-remove-overrides;
+    base = empty-overlay;
+    raised = apply-brush; base, 16, 8, (instance brush-mode::raise;)
+    lowered = apply-brush; raised, 16, 8, (instance brush-mode::lower;)
+    assert-equal-string; (encode-overlay; lowered), "terrain-overlay-v1 ridge-run 1\n"
+    reset = apply-brush; raised, 16, 8, (instance brush-mode::reset;)
+    assert-equal-int; (overlay-count; reset), 0
+    unchanged = dirty-chunks; base, reset
+    assert-equal-int; unchanged.length, 0
+
+function test-corner-brush-does-not-wrap-to-another-row;
+    base = empty-overlay;
+    raised = apply-brush; base, 0, 0, (instance brush-mode::raise;)
+    assert-equal-int; (overlay-count; raised), 6
+    assert-equal-int; (height-units; raised, 0, 0), 9
+    assert-equal-int; (height-units; raised, 32, 0), (height-units; base, 32, 0)
+    assert-equal-int; (height-units; raised, 0, 2), (height-units; base, 0, 2) + 1
+
+function test-player-overlays-are-independent-and-absolute;
+    base = empty-overlay;
+    alice = apply-brush; base, 8, 0, (instance brush-mode::raise;)
+    bob = apply-brush; base, 8, 0, (instance brush-mode::lower;)
+    saved-alice = encode-overlay; alice
+    restored-alice = read-overlay; saved-alice
+    restored-again = read-overlay; saved-alice
+    assert-equal-int; (height-units; base, 8, 0), 10
+    assert-equal-int; (height-units; alice, 8, 0), 13
+    assert-equal-int; (height-units; bob, 8, 0), 7
+    assert-equal-int; (height-units; restored-again, 8, 0), 13
+    assert-equal-string; (encode-overlay; restored-alice), saved-alice
+    unchanged = dirty-chunks; restored-alice, restored-again
+    assert-equal-int; unchanged.length, 0
+
+function test-codec-sorts-absolute-overrides-and-drops-base-equals;
+    overlay = read-overlay; "terrain-overlay-v1 ridge-run 1\n16 16 -4\n8 0 10\n22 8 3\n3 8 -1\n"
+    assert-equal-string; (encode-overlay; overlay), "terrain-overlay-v1 ridge-run 1\n3 8 -1\n22 8 3\n16 16 -4\n"
+    assert-equal-int; (height-units; overlay, 16, 16), -4
+    assert-equal-int; (height-units; overlay, 8, 0), 10
+
+function test-codec-rejects-other-authored-maps;
+    for payload in (list; "terrain-overlay-v1 ridge-run 2\n40 8 3\n", "terrain-overlay-v1 other-map 1\n1 1 20\n")
+        decoded = decode-overlay; payload
+        assert-equal-string; decoded.status, 'mismatch'
+        assert-equal-bool; decoded.overlay == none, true
+
+function test-codec-classifies-max-length-foreign-header-before-local-size;
+    map-id = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    foreign = "terrain-overlay-v1 {map-id} 9223372036854775807\n"
+    # The 104-byte header and 1628 ten-byte records exactly fill the file budget.
+    for x in (range; 1000, 2627)
+        foreign = (move foreign) + "{x} 1 20\n"
+    at-limit = foreign + "2627 1 20\n"
+    assert-equal-int; at-limit.bytes.length, overlay-file-size-limit
+    decoded = decode-overlay; at-limit
+    assert-equal-string; decoded.status, 'mismatch'
+    assert-equal-bool; decoded.overlay == none, true
+    over-limit = decode-overlay; (move foreign) + "10000 1 20\n"
+    assert-equal-string; over-limit.status, 'invalid'
+    assert-equal-bool; over-limit.overlay == none, true
+    for payload in (list; "terrain-overlay-v1 {map-id}0 9223372036854775807\n", "terrain-overlay-v1 {map-id} 9223372036854775808\n")
+        invalid = decode-overlay; payload
+        assert-equal-string; invalid.status, 'invalid'
+        assert-equal-bool; invalid.overlay == none, true
+
+function test-codec-rejects-malformed-records-without-publishing-prefix;
+    prefix = "terrain-overlay-v1 ridge-run 1\n16 8 3\n"
+    for damaged in (list; "16 8 5\n", "-1 8 5\n", "33 8 5\n", "0 17 5\n", "0 0 17\n", "0 0 -17\n", "1  2 3\n", "01 2 3\n", "1 2 -0\n", "1 2 9999999999999999999999\n", '1 2 3', "1 2 3\r\n", "\n")
+        decoded = decode-overlay; prefix + damaged
+        assert-equal-string; decoded.status, 'invalid'
+        assert-equal-bool; decoded.overlay == none, true
+    duplicate-base = decode-overlay; "terrain-overlay-v1 ridge-run 1\n8 0 10\n8 0 12\n"
+    assert-equal-string; duplicate-base.status, 'invalid'
+    assert-equal-bool; duplicate-base.overlay == none, true

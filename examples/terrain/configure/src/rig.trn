@@ -1,0 +1,78 @@
+namespace terrain-configure
+
+from /example/terrain-model import lane-z, sample-world-x, sample-world-z
+from /streaky/godot-authoring import godot-text-writer, gd-bool, gd-float, gd-int, gd-sub
+
+function rig-resources; writer ref godot-text-writer
+    paint; writer, 'FramePaint', (color; 0.19, 0.25, 0.30), 0.78
+    paint; writer, 'ChassisPaint', (color; 0.78, 0.47, 0.17), 0.52
+    paint; writer, 'CanopyPaint', (color; 0.13, 0.23, 0.28), 0.48
+    paint; writer, 'TirePaint', (color; 0.044, 0.056, 0.074), 0.94
+    paint; writer, 'MetalPaint', (color; 0.56, 0.68, 0.71), 0.57
+    paint; writer, 'HubPaint', (color; 0.95, 0.66, 0.29), 0.52
+    paint; writer, 'HeadlightPaint', (color; 0.69, 0.95, 0.97), 0.35, true
+    paint; writer, 'TailPaint', (color; 1.0, 0.32, 0.24), 0.40, true
+
+    box; writer, 'ChassisShell', 'ChassisPaint', 2.68, 0.38, 1.45
+    writer.subresource; 'BoxShape3D', 'ChassisShape'
+    writer.property; 'size', (vector3; 2.68, 0.43, 1.45)
+    box; writer, 'BellyPan', 'FramePaint', 2.51, 0.14, 1.31
+    box; writer, 'Canopy', 'CanopyPaint', 1.14, 0.33, 1.02
+    box; writer, 'Roof', 'MetalPaint', 1.24, 0.065, 1.08
+    box; writer, 'Bumper', 'FramePaint', 0.13, 0.13, 1.47
+    box; writer, 'Rail', 'MetalPaint', 1.10, 0.07, 0.056
+    box; writer, 'Headlight', 'HeadlightPaint', 0.043, 0.105, 0.31
+    box; writer, 'Taillight', 'TailPaint', 0.045, 0.085, 0.26
+    cylinder; writer, 'Tire', 'TirePaint', 0.26, 0.28
+    cylinder; writer, 'HubRim', 'MetalPaint', 0.163, 0.297
+    cylinder; writer, 'HubCore', 'HubPaint', 0.112, 0.324
+    cylinder; writer, 'StrutHousing', 'FramePaint', 0.108, 0.28
+    cylinder; writer, 'StrutRod', 'MetalPaint', 0.060, 0.36
+
+private function wheel; writer ref godot-text-writer, name string, x float64, z float64
+    mesh; writer, (name + 'Housing'), 'Chassis', 'StrutHousing', x, -0.23, z
+    mesh; writer, (name + 'Rod'), 'Chassis', 'StrutRod', x, -0.40, z
+    writer.node; name, 'Node3D', 'Chassis'
+    position; writer, x, -0.77, z
+    parent = 'Chassis/' + name
+    mesh; writer, 'Tire', parent, 'Tire', 0.0, 0.0, 0.0
+    rotation; writer, 1.5707963267948966, 0.0, 0.0
+    mesh; writer, 'Rim', parent, 'HubRim', 0.0, 0.0, 0.0
+    rotation; writer, 1.5707963267948966, 0.0, 0.0
+    mesh; writer, 'Hub', parent, 'HubCore', 0.0, 0.0, 0.0
+    rotation; writer, 1.5707963267948966, 0.0, 0.0
+
+function write-rig; writer ref godot-text-writer
+    writer.node; 'Chassis', 'RigidBody3D', '.'
+    position; writer, ((sample-world-x; 0) + 6.0), 1.2, (sample-world-z; (lane-z;))
+    writer.property; 'collision_layer', (gd-int; 2)
+    writer.property; 'collision_mask', (gd-int; 1)
+    writer.property; 'mass', (gd-float; 118.0)
+    writer.property; 'can_sleep', (gd-bool; false)
+    # The straight survey lane keeps the test focused on suspension travel and pitch.
+    writer.property; 'axis_lock_linear_z', (gd-bool; true)
+    writer.property; 'axis_lock_angular_x', (gd-bool; true)
+    writer.property; 'axis_lock_angular_y', (gd-bool; true)
+    writer.property; 'linear_damp_mode', (gd-int; 1)
+    writer.property; 'linear_damp', (gd-float; 0.0)
+    writer.property; 'angular_damp_mode', (gd-int; 1)
+    writer.property; 'angular_damp', (gd-float; 0.0)
+
+    writer.node; 'Collider', 'CollisionShape3D', 'Chassis'
+    writer.property; 'shape', (gd-sub; 'ChassisShape')
+    mesh; writer, 'Shell', 'Chassis', 'ChassisShell', 0.0, 0.0, 0.0
+    mesh; writer, 'Belly', 'Chassis', 'BellyPan', 0.0, -0.15, 0.0
+    mesh; writer, 'Cab', 'Chassis', 'Canopy', -0.27, 0.32, 0.0
+    mesh; writer, 'Roof', 'Chassis', 'Roof', -0.27, 0.50, 0.0
+    mesh; writer, 'FrontBumper', 'Chassis', 'Bumper', 1.36, -0.12, 0.0
+    mesh; writer, 'RearBumper', 'Chassis', 'Bumper', -1.36, -0.12, 0.0
+    mesh; writer, 'NearRail', 'Chassis', 'Rail', -0.30, 0.21, 0.62
+    mesh; writer, 'FarRail', 'Chassis', 'Rail', -0.30, 0.21, -0.62
+    mesh; writer, 'HeadlightLeft', 'Chassis', 'Headlight', 1.35, 0.069, -0.46
+    mesh; writer, 'HeadlightRight', 'Chassis', 'Headlight', 1.35, 0.069, 0.46
+    mesh; writer, 'TaillightLeft', 'Chassis', 'Taillight', -1.35, 0.069, -0.47
+    mesh; writer, 'TaillightRight', 'Chassis', 'Taillight', -1.35, 0.069, 0.47
+    wheel; writer, 'WheelFL', 1.06, -0.78
+    wheel; writer, 'WheelFR', 1.06, 0.78
+    wheel; writer, 'WheelRL', -1.06, -0.78
+    wheel; writer, 'WheelRR', -1.06, 0.78

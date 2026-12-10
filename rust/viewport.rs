@@ -7,64 +7,13 @@
 
 use godot::classes::Resource;
 use godot::prelude::*;
-use godot::sys::{self, GodotFfi};
 
+use crate::native_method::NativeMethod;
 use crate::scene_runtime::live_descendant;
 use crate::spatial::{resolve, resolve_descendant, resolve_in_tree};
 
 // BaseMaterial3D.TextureParam.TEXTURE_ALBEDO (omitted by minimal gdext).
 const TEXTURE_ALBEDO: i64 = 0;
-
-struct MeshMethod {
-    name: &'static str,
-    bind: sys::GDExtensionMethodBindPtr,
-}
-
-impl MeshMethod {
-    fn bind(class: &StringName, name: &'static str, hash: i64) -> Result<Self, String> {
-        let method = StringName::from(name);
-        // SAFETY: Both names are live and the scene extension has initialized the interface.
-        let bind = unsafe {
-            sys::interface_fn!(classdb_get_method_bind)(class.string_sys(), method.string_sys(), hash)
-        };
-        if bind.is_null() {
-            return Err(format!("Godot does not bind {class}.{name}"));
-        }
-        Ok(Self { name, bind })
-    }
-
-    // The receiver must be live and an instance of the bind's declaring class.
-    // Godot validates the Variant arguments.
-    unsafe fn call<T: GodotClass, const N: usize>(
-        &self,
-        receiver: &Gd<T>,
-        args: [&Variant; N],
-    ) -> Result<Variant, String> {
-        let args = args.map(Variant::var_sys);
-        let mut error = sys::default_call_error();
-        // SAFETY: The caller checks the receiver and bind. The argument array
-        // stays live and the varcall initializes the returned Variant even on error.
-        let value = unsafe {
-            Variant::new_with_uninit(|result| {
-                sys::interface_fn!(object_method_bind_call)(
-                    self.bind,
-                    receiver.obj_sys(),
-                    args.as_ptr(),
-                    N as i64,
-                    result.cast(),
-                    &mut error,
-                )
-            })
-        };
-        if error.error != sys::GDEXTENSION_CALL_OK {
-            return Err(format!(
-                "Godot rejected native mesh method {} (code {})",
-                self.name, error.error
-            ));
-        }
-        Ok(value)
-    }
-}
 
 pub(crate) fn bind_private_surface(
     target: i64,
@@ -82,16 +31,17 @@ pub(crate) fn bind_private_surface(
     // would let a script replace any of these operations, even the final write.
     let geometry_class = StringName::from("GeometryInstance3D");
     let mesh_class = StringName::from("MeshInstance3D");
-    let get_material_override = MeshMethod::bind(&geometry_class, "get_material_override", 5_934_680)?;
-    let get_mesh = MeshMethod::bind(&mesh_class, "get_mesh", 1_808_005_922)?;
+    let get_material_override =
+        NativeMethod::bind(&geometry_class, "get_material_override", 5_934_680)?;
+    let get_mesh = NativeMethod::bind(&mesh_class, "get_mesh", 1_808_005_922)?;
     let get_surface_count =
-        MeshMethod::bind(&mesh_class, "get_surface_override_material_count", 3_905_245_786)?;
+        NativeMethod::bind(&mesh_class, "get_surface_override_material_count", 3_905_245_786)?;
     let get_surface_override =
-        MeshMethod::bind(&mesh_class, "get_surface_override_material", 2_897_466_400)?;
+        NativeMethod::bind(&mesh_class, "get_surface_override_material", 2_897_466_400)?;
     let set_surface_override =
-        MeshMethod::bind(&mesh_class, "set_surface_override_material", 3_671_737_478)?;
+        NativeMethod::bind(&mesh_class, "set_surface_override_material", 3_671_737_478)?;
     let get_asset_material =
-        MeshMethod::bind(&StringName::from("Mesh"), "surface_get_material", 2_897_466_400)?;
+        NativeMethod::bind(&StringName::from("Mesh"), "surface_get_material", 2_897_466_400)?;
 
     let surface_arg = surface.to_variant();
     let surface_state = |mesh: &Gd<Node3D>| {

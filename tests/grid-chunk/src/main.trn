@@ -1,0 +1,68 @@
+namespace grid-chunk-test
+
+from /core/collections import list
+from /streaky/godot import register-editor-behavior, register-spatial-ready, scene-error, scene-node-3d, update-grid-chunk
+
+private function child scene-node-3d throws scene-error; root scene-node-3d, path string
+    found = root.child; path
+    if found != none
+        return found
+    throw scene-error; 'Missing fixture node: ' + path
+
+private function probe throws scene-error; root scene-node-3d, command string
+    west = child; root, 'West/Surface'
+    west-shape = child; root, 'West/Ground/Shape'
+    west-heights list of float64 = list; 0.0, 0.0, 0.75, 0.125, 0.25, 1.25
+    if command == 'initial'
+        east = child; root, 'East/Surface'
+        east-shape = child; root, 'East/Ground/Shape'
+        left list of float64 = list; 0.0, 0.0, 0.25, 0.125, 0.25, 0.75
+        right list of float64 = list; 0.25, 0.625, 0.25, 0.75, 0.5, 0.125
+        update-grid-chunk; west, west-shape, 3, 2, 0.5, left
+        update-grid-chunk; east, east-shape, 3, 2, 0.5, right
+    else if command == 'raise'
+        east = child; root, 'East/Surface'
+        east-shape = child; root, 'East/Ground/Shape'
+        right list of float64 = list; 0.75, 0.625, 0.25, 1.25, 0.5, 0.125
+        update-grid-chunk; west, west-shape, 3, 2, 0.5, west-heights
+        update-grid-chunk; east, east-shape, 3, 2, 0.5, right
+    else if command == 'width'
+        update-grid-chunk; west, west-shape, 1, 2, 0.5, west-heights
+    else if command == 'overflow'
+        update-grid-chunk; west, west-shape, 1000000000, 1000000000, 0.5, west-heights
+    else if command == 'count'
+        update-grid-chunk; west, west-shape, 3, 3, 0.5, west-heights
+    else if command == 'spacing'
+        update-grid-chunk; west, west-shape, 3, 2, 0.0, west-heights
+    else if command == 'nan'
+        nan float64 = rust
+            f64::NAN
+        heights list of float64 = list; 0.0, 0.0, 0.0, 0.125, 0.25, nan
+        update-grid-chunk; west, west-shape, 3, 2, 0.5, heights
+    else if command == 'wrong-class'
+        update-grid-chunk; west, west, 3, 2, 0.5, west-heights
+    else if command == 'misaligned' or command == 'multi-surface' or command == 'non-static-parent' or command == 'top-level' or command == 'mirrored' or command == 'degenerate' or command == 'mesh-changed'
+        update-grid-chunk; west, west-shape, 3, 2, 0.5, west-heights
+    else
+        throw scene-error; 'Unknown fixture command: ' + command
+
+private class fixture
+    root scene-node-3d|none = none
+
+function main;
+    state = shared ref (instance fixture;)
+    ready = function; root scene-node-3d
+        state.root = root
+    dispatch = function string; command string
+        root = state.root
+        if root != none
+            try
+                probe; root, command
+                return 'ok'
+            catch scene-error as error
+                return error.message
+        return 'Fixture root not captured'
+    a = register-spatial-ready; 'grid-chunk-test', ready
+    b = register-editor-behavior; 'grid-chunk-test', dispatch
+    if not (a and b)
+        print; 'Could not register the grid chunk fixture'

@@ -8,6 +8,8 @@
 
 Start with [Signal Run](#play-signal-run-in-2d) for a 2D pickup-and-delivery round, [Survey Station](#dispatch-a-survey-in-3d) for navigation, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, the [Observatory](#watch-a-day-at-the-observatory) for daylight, [Courier Handoff](#pass-a-lantern-between-couriers) for animated characters, or the [Target Room](#play-the-first-person-target-room) for first-person movement and hit detection. The [coverage guide](docs/coverage.md) maps their capabilities.
 
+The [Terrain Workbench](#sculpt-and-drive-a-persistent-track) combines live terrain editing with suspension physics and per-player saves.
+
 The examples build every `.tscn`, `.tres`, `project.godot`, and `.gdextension` they use from [Terrane source](docs/scene-authoring.md). The stages are disposable: edit the generators, not the generated files. Static versions live in regression fixtures, not in the example projects. This is an example policy, not a requirement for games using the library.
 
 ## Play Signal Run in 2D
@@ -97,6 +99,17 @@ godot --path "$project"
 
 Click to capture the mouse, use **WASD** to move, and click again to launch a pulse. Step clear of the pillar, aim at the amber panel, and fire. You can turn away while the bolt travels; the panel turns blue when the bolt arrives. **Escape** releases the mouse. See the [Target Room guide](docs/target-room.md) for controls and playtest instructions.
 
+## Sculpt and drive a persistent track
+
+```sh
+project=$(examples/terrain/build.sh)
+godot --path "$project"
+```
+
+In the [Terrain Workbench](docs/terrain-workbench.md), press **E** at the starting brush position to raise the ground where two chunks meet. Hold **D** to drive the suspension rig over the bump. Press **2** to see Bob's terrain, then **1** to return to Alice's.
+
+Both players use the same [immutable Terrane base map](examples/terrain/model/src/base-map.trn). Each player's file stores only the coordinates and replacement heights that differ from that map. Reopening the game restores Alice's edits to both the visible track and its collision surface; it doesn't restore the rig's position.
+
 ## Run the regression checks
 
 `tools/test-all.sh` runs the examples and the narrower regression fixtures under `tests/`. Have stock Godot on `PATH` and the [pinned embedded runtime](docs/embedded-host.md) built first (`tools/build-libgodot.sh`); use `GODOT_LIBRARY` to select its location. The runner reports display-only checks separately.
@@ -110,6 +123,8 @@ The library aims to cover much of what [godot-rust](https://godot-rust.github.io
 Convenience and direct control should work together. For example, you might load a character scene with a single helper, then use the nodes in that same scene to start a walk animation or change a material when the character takes damage. The library provides access to the engine; your game decides what a hit means and how the character reacts.
 
 When gameplay needs particular nodes, [declare a named scene view](docs/scene-authoring.md#named-scene-views). Terrane code can then work with a button or spatial node by its gameplay name, without knowing where the artist placed it in the tree. The view holds live node identities, not paths to look up again on each operation.
+
+For player saves and other per-user data, import `user-data-directory` from `/streaky/godot` and call it while the project is running. It returns the absolute host path for the project's `user://` directory, or `none` if Godot does not provide an absolute path. It neither creates the directory nor falls back to the working directory; the caller chooses the file layout and handles filesystem errors.
 
 [Library design: what belongs in `streaky/godot`, and what belongs in a game](docs/library-boundary.md)
 

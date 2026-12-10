@@ -1,0 +1,69 @@
+namespace terrain-configure
+
+from /core/collections import list
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-float, gd-int, gd-name, gd-string, gd-sub
+
+function hud-resources; writer ref godot-text-writer
+    writer.subresource; 'StyleBoxFlat', 'WorkbenchPlate'
+    writer.property; 'bg_color', (color; 0.048, 0.070, 0.092, 0.97)
+    writer.property; 'border_color', (color; 0.22, 0.33, 0.40)
+    for side in (list; 'left', 'right', 'top', 'bottom')
+        writer.property; ('border_width_' + side), (gd-int; 1)
+    for corner in (list; 'top_left', 'top_right', 'bottom_left', 'bottom_right')
+        writer.property; ('corner_radius_' + corner), (gd-int; 8)
+
+private function bounds; writer ref godot-text-writer, x float64, y float64, width float64, height float64
+    writer.property; 'offset_left', (gd-float; x)
+    writer.property; 'offset_top', (gd-float; y)
+    writer.property; 'offset_right', (gd-float; x + width)
+    writer.property; 'offset_bottom', (gd-float; y + height)
+    writer.property; 'mouse_filter', (gd-int; 2)
+
+private function panel; writer ref godot-text-writer, name string, x float64, y float64, width float64, height float64
+    writer.node; name, 'Panel', 'HUD'
+    bounds; writer, x, y, width, height
+    writer.property; 'theme_override_styles/panel', (gd-sub; 'WorkbenchPlate')
+
+private function rect; writer ref godot-text-writer, name string, x float64, y float64, width float64, height float64, tint godot-value
+    writer.node; name, 'ColorRect', 'HUD'
+    bounds; writer, x, y, width, height
+    writer.property; 'color', move tint
+
+private function caption; writer ref godot-text-writer, name string, text string, x float64, y float64, width float64, height float64, points int64, ink godot-value
+    writer.node; name, 'Label', 'HUD'
+    bounds; writer, x, y, width, height
+    writer.property; 'text', (gd-string; text)
+    writer.property; 'theme_override_font_sizes/font_size', (gd-int; points)
+    writer.property; 'theme_override_colors/font_color', move ink
+
+private function key-card; writer ref godot-text-writer, name string, keys string, action string, x float64, width float64, tint godot-value
+    panel; writer, (name + 'Card'), x, 634.0, width, 62.0
+    caption; writer, (name + 'Key'), keys, (x + 13.0), 642.0, (width - 26.0), 22.0, 17, move tint
+    caption; writer, (name + 'Action'), action, (x + 13.0), 666.0, (width - 26.0), 20.0, 15, (color; 0.76, 0.83, 0.87)
+
+function write-hud; writer ref godot-text-writer
+    writer.node; 'HUD', 'TerraneUiNode2D', '.'
+    writer.property; 'behavior', (gd-name; 'terrain.hud')
+    panel; writer, 'Identity', 24.0, 22.0, 558.0, 124.0
+    rect; writer, 'IdentityAccent', 25.0, 42.0, 2.0, 84.0, (color; 0.38, 0.87, 0.83)
+    caption; writer, 'Station', 'FIELD SYSTEMS   /   SURVEY COURSE 02', 42.0, 35.0, 524.0, 21.0, 14, (color; 0.48, 0.85, 0.82)
+    caption; writer, 'Title', 'Terrain Workbench', 41.0, 56.0, 524.0, 47.0, 36, (color; 0.95, 0.97, 1.0)
+    caption; writer, 'Brief', 'Sculpt the seam, then drive the suspension rig across it.', 43.0, 111.0, 524.0, 23.0, 16, (color; 0.73, 0.82, 0.88)
+
+    panel; writer, 'Telemetry', 742.0, 22.0, 394.0, 180.0
+    rect; writer, 'TelemetryRule', 756.0, 55.0, 365.0, 1.0, (color; 0.22, 0.34, 0.40)
+    caption; writer, 'TelemetryTitle', 'ACTIVE PROFILE   /   LIVE TELEMETRY', 757.0, 33.0, 363.0, 20.0, 14, (color; 0.48, 0.85, 0.82)
+    caption; writer, 'Status', 'Loading terrain and profile…', 757.0, 63.0, 364.0, 129.0, 15, (color; 0.92, 0.95, 0.98)
+
+    rect; writer, 'SeamSwatch', 25.0, 600.0, 10.0, 10.0, (color; 0.38, 0.87, 0.83)
+    caption; writer, 'SeamLegend', 'CHUNK SEAM', 42.0, 592.0, 118.0, 24.0, 14, (color; 0.71, 0.83, 0.86)
+    rect; writer, 'BrushSwatch', 171.0, 600.0, 10.0, 10.0, (color; 1.0, 0.82, 0.28)
+    caption; writer, 'BrushLegend', 'SCULPT BRUSH', 188.0, 592.0, 132.0, 24.0, 14, (color; 0.71, 0.83, 0.86)
+    caption; writer, 'SaveScope', 'Each profile saves only its changed heights.', 727.0, 592.0, 409.0, 24.0, 15, (color; 0.71, 0.83, 0.86)
+    writer.property; 'horizontal_alignment', (gd-int; 2)
+
+    key-card; writer, 'Drive', 'A  /  D', 'Drive along the course', 24.0, 192.0, (color; 0.53, 0.91, 0.89)
+    key-card; writer, 'Brush', '↑  ↓  ←  →', 'Move the sculpt brush', 228.0, 210.0, (color; 1.0, 0.81, 0.43)
+    key-card; writer, 'Sculpt', 'Q  /  E  /  R', 'Lower  /  raise  /  restore', 450.0, 218.0, (color; 1.0, 0.81, 0.43)
+    key-card; writer, 'Profiles', '1  /  2', 'Switch to Alice  /  Bob', 680.0, 220.0, (color; 0.80, 0.80, 1.0)
+    key-card; writer, 'Reset', 'SPACE', 'Return rig to start', 912.0, 224.0, (color; 0.53, 0.91, 0.89)
