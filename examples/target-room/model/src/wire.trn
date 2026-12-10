@@ -1,0 +1,327 @@
+namespace example/target-room-model
+
+from /core/collections import list
+from /core/errors import coercion-error
+
+public function max-bolts int64;
+    return 32
+
+public class duel-input
+    session int64
+    seq int64
+    ack-tick int64
+    forward float64
+    strafe float64
+    yaw float64
+    pitch float64
+    fire bool
+
+    function construct; session int64, seq int64, ack-tick int64, forward float64, strafe float64, yaw float64, pitch float64, fire bool
+        this.session = session
+        this.seq = seq
+        this.ack-tick = ack-tick
+        this.forward = forward
+        this.strafe = strafe
+        this.yaw = yaw
+        this.pitch = pitch
+        this.fire = fire
+
+public class hit-report
+    session int64
+    kind string
+    shot-owner int64
+    shot-seq int64
+    victim int64
+    tick int64
+
+    function construct; session int64, kind string, shot-owner int64, shot-seq int64, victim int64, tick int64
+        this.session = session
+        this.kind = move kind
+        this.shot-owner = shot-owner
+        this.shot-seq = shot-seq
+        this.victim = victim
+        this.tick = tick
+
+public class duel-player
+    session int64
+    last-seq int64
+    x float64
+    z float64
+    yaw float64
+    pitch float64
+    alive bool
+    score int64
+
+    function construct; session int64, last-seq int64, x float64, z float64, yaw float64, pitch float64, alive bool, score int64
+        this.session = session
+        this.last-seq = last-seq
+        this.x = x
+        this.z = z
+        this.yaw = yaw
+        this.pitch = pitch
+        this.alive = alive
+        this.score = score
+
+public class duel-bolt
+    owner int64
+    seq int64
+    x float64
+    y float64
+    z float64
+    dx float64
+    dy float64
+    dz float64
+
+    function construct; owner int64, seq int64, x float64, y float64, z float64, dx float64, dy float64, dz float64
+        this.owner = owner
+        this.seq = seq
+        this.x = x
+        this.y = y
+        this.z = z
+        this.dx = dx
+        this.dy = dy
+        this.dz = dz
+
+public class duel-snapshot
+    tick int64
+    round int64
+    p1 duel-player
+    p2 duel-player
+    bolts list of duel-bolt
+    kill-owner int64
+    kill-seq int64
+    kill-victim int64
+    kill-tick int64
+    kill-x float64
+    kill-y float64
+    kill-z float64
+
+    function construct; tick int64, round int64, p1 duel-player, p2 duel-player, bolts list of duel-bolt, kill-owner int64, kill-seq int64, kill-victim int64, kill-tick int64, kill-x float64, kill-y float64, kill-z float64
+        this.tick = tick
+        this.round = round
+        this.p1 = move p1
+        this.p2 = move p2
+        this.bolts = move bolts
+        this.kill-owner = kill-owner
+        this.kill-seq = kill-seq
+        this.kill-victim = kill-victim
+        this.kill-tick = kill-tick
+        this.kill-x = kill-x
+        this.kill-y = kill-y
+        this.kill-z = kill-z
+
+public class duel-welcome
+    session int64
+    slot int64
+    tick int64
+
+    function construct; session int64, slot int64, tick int64
+        this.session = session
+        this.slot = slot
+        this.tick = tick
+
+private function int-token int64 throws coercion-error; text string
+    if text.bytes.length == 0 or text.bytes.length > 19
+        throw coercion-error
+    for byte in text.bytes
+        if byte < 48 or byte > 57
+            throw coercion-error
+    value = (text.radix; 10).coerce.checked; int64
+    if value != none
+        return value
+    throw coercion-error
+
+# Game numbers are finite, bounded decimals, not the general float text grammar.
+private function real-token float64 throws coercion-error; text string
+    if text.bytes.length == 0 or text.bytes.length > 32
+        throw coercion-error
+    value float64 = 0.0
+    divisor float64 = 1.0
+    negative = false
+    fractional = false
+    start = true
+    digits int64 = 0
+    for byte in text.bytes
+        if start and byte == 45
+            negative = true
+        else if not fractional and byte == 46
+            fractional = true
+        else
+            if byte < 48 or byte > 57
+                throw coercion-error
+            digit float64 = byte - 48
+            value = value * 10.0 + digit
+            if fractional
+                divisor = divisor * 10.0
+            digits = digits + 1
+        start = false
+    if digits == 0
+        throw coercion-error
+    if negative
+        value = -value
+    return value * (divisor.integer-power; -1)
+
+private function boolean-token bool throws coercion-error; text string
+    if text == '1'
+        return true
+    if text != '0'
+        throw coercion-error
+    return false
+
+private function real-text string; value float64
+    # Keep extremely small float display values from expanding the bounded frame.
+    if value > -0.000000000001 and value < 0.000000000001
+        return '0'
+    return value.to-string;
+
+private function bit string; state bool
+    if state
+        return '1'
+    return '0'
+
+public function encode-input string; input ref duel-input
+    forward = real-text; input.forward
+    strafe = real-text; input.strafe
+    yaw = real-text; input.yaw
+    pitch = real-text; input.pitch
+    fire = bit; input.fire
+    return "I {input.session} {input.seq} {input.ack-tick} {forward} {strafe} {yaw} {pitch} {fire}"
+
+public function decode-input duel-input|none; message string
+    if message.bytes.length > 256
+        return none
+    parts = message.split; ' '
+    if parts.length != 9 or parts[0] != 'I'
+        return none
+    try
+        session = int-token; parts[1]
+        seq = int-token; parts[2]
+        ack-tick = int-token; parts[3]
+        forward = real-token; parts[4]
+        strafe = real-token; parts[5]
+        yaw = real-token; parts[6]
+        pitch = real-token; parts[7]
+        fire = boolean-token; parts[8]
+        return instance duel-input; session, seq, ack-tick, forward, strafe, yaw, pitch, fire
+    catch coercion-error
+        return none
+
+public function encode-report string; report ref hit-report
+    return "R {report.session} {report.kind} {report.shot-owner} {report.shot-seq} {report.victim} {report.tick}"
+
+public function decode-report hit-report|none; message string
+    if message.bytes.length > 112
+        return none
+    parts = message.split; ' '
+    if parts.length != 7 or parts[0] != 'R' or (parts[2] != 'S' and parts[2] != 'V')
+        return none
+    try
+        session = int-token; parts[1]
+        owner = int-token; parts[3]
+        seq = int-token; parts[4]
+        victim = int-token; parts[5]
+        tick = int-token; parts[6]
+        return instance hit-report; session, parts[2], owner, seq, victim, tick
+    catch coercion-error
+        return none
+
+public function encode-welcome string; welcome ref duel-welcome
+    return "W {welcome.session} {welcome.slot} {welcome.tick}"
+
+public function decode-welcome duel-welcome|none; message string
+    if message.bytes.length > 64
+        return none
+    parts = message.split; ' '
+    if parts.length != 4 or parts[0] != 'W'
+        return none
+    try
+        session = int-token; parts[1]
+        slot = int-token; parts[2]
+        tick = int-token; parts[3]
+        if session < 1 or (slot != 1 and slot != 2)
+            return none
+        return instance duel-welcome; session, slot, tick
+    catch coercion-error
+        return none
+
+private function encode-player string; player ref duel-player
+    x = real-text; player.x
+    z = real-text; player.z
+    yaw = real-text; player.yaw
+    pitch = real-text; player.pitch
+    alive = bit; player.alive
+    return "{player.session} {player.last-seq} {x} {z} {yaw} {pitch} {alive} {player.score}"
+
+private function decode-player duel-player throws coercion-error; session string, seq string, px string, pz string, aim string, tilt string, live string, points string
+    player-session = int-token; session
+    player-seq = int-token; seq
+    x = real-token; px
+    z = real-token; pz
+    yaw = real-token; aim
+    pitch = real-token; tilt
+    alive = boolean-token; live
+    score = int-token; points
+    return instance duel-player; player-session, player-seq, x, z, yaw, pitch, alive, score
+
+private function encode-bolt string; bolt ref duel-bolt
+    x = real-text; bolt.x
+    y = real-text; bolt.y
+    z = real-text; bolt.z
+    dx = real-text; bolt.dx
+    dy = real-text; bolt.dy
+    dz = real-text; bolt.dz
+    return " {bolt.owner} {bolt.seq} {x} {y} {z} {dx} {dy} {dz}"
+
+public function encode-snapshot string; snapshot ref duel-snapshot
+    p1 = encode-player; snapshot.p1
+    p2 = encode-player; snapshot.p2
+    count = snapshot.bolts.length
+    text = "S {snapshot.tick} {snapshot.round} {p1} {p2} {count}"
+    for bolt in snapshot.bolts
+        text = (move text) + (encode-bolt; bolt)
+    x = real-text; snapshot.kill-x
+    y = real-text; snapshot.kill-y
+    z = real-text; snapshot.kill-z
+    return (move text) + " {snapshot.kill-owner} {snapshot.kill-seq} {snapshot.kill-victim} {snapshot.kill-tick} {x} {y} {z}"
+
+public function decode-snapshot duel-snapshot|none; message string
+    if message.bytes.length > 4096
+        return none
+    parts = message.split; ' '
+    length = parts.length
+    if length < 27 or parts[0] != 'S'
+        return none
+    try
+        tick = int-token; parts[1]
+        round = int-token; parts[2]
+        count = int-token; parts[19]
+        if count > (max-bolts;) or length != 27 + 8 * count
+            return none
+        p1 = decode-player; parts[3], parts[4], parts[5], parts[6], parts[7], parts[8], parts[9], parts[10]
+        p2 = decode-player; parts[11], parts[12], parts[13], parts[14], parts[15], parts[16], parts[17], parts[18]
+        bolts list of duel-bolt = list;
+        index int64 = 20
+        stop = 20 + 8 * count
+        while index < stop
+            owner = int-token; parts[index]
+            seq = int-token; parts[index + 1]
+            if (owner != 1 and owner != 2) or seq < 1
+                return none
+            x = real-token; parts[index + 2]
+            y = real-token; parts[index + 3]
+            z = real-token; parts[index + 4]
+            dx = real-token; parts[index + 5]
+            dy = real-token; parts[index + 6]
+            dz = real-token; parts[index + 7]
+            bolts.append; (instance duel-bolt; owner, seq, x, y, z, dx, dy, dz)
+            index = index + 8
+        owner = int-token; parts[index]
+        seq = int-token; parts[index + 1]
+        victim = int-token; parts[index + 2]
+        hit-tick = int-token; parts[index + 3]
+        x = real-token; parts[index + 4]
+        y = real-token; parts[index + 5]
+        z = real-token; parts[index + 6]
+        return instance duel-snapshot; tick, round, (move p1), (move p2), (move bolts), owner, seq, victim, hit-tick, x, y, z
+    catch coercion-error
+        return none

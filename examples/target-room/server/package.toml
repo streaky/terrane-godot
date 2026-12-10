@@ -1,0 +1,15 @@
+package = "target-room-server"
+artifact = "executable"
+rust-toolchain = "pinned"
+
+[namespaces]
+target-room-server = "src"
+
+[profile]
+capabilities = ["build", "clocks", "networking", "process"]
+
+[terrane-dependencies.example.target-room-model]
+path = "../model"
+
+[terrane-dependencies.streaky.relay-net]
+path = "../net"

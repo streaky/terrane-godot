@@ -1,0 +1,163 @@
+namespace target-room-server
+
+from /core/process import arguments, exit, make-exit-status
+from /core/streams import stderr, stdout
+from /core/time import clock, duration
+from /example/target-room-model import duel-authority, decode-input, decode-report, encode-snapshot, encode-welcome, tick-rate
+from /streaky/relay-net import listen, monotonic-ms, relay-connection, relay-listener
+
+private constant default-address = '127.0.0.1:47070'
+private constant handshake-ms = 5000
+
+private class duel-peer
+    private slot int64
+    private connection relay-connection|none = none
+    private accepted-ms int = 0
+    private session int64 = 0
+    private welcome string = ''
+
+    function construct; slot int64
+        this.slot = slot
+
+    function available bool;
+        return this.connection == none
+
+    function ready bool;
+        return this.session > 0 and this.welcome == ''
+
+    mutable function attach; connection relay-connection, now-ms int
+        this.connection = move connection
+        this.accepted-ms = now-ms
+
+    mutable function poll; authority mutable ref duel-authority, now-ms int
+        connection = move this.connection
+        if connection != none
+            this.connection = this.poll-open; (move connection), authority, now-ms
+
+    private mutable function poll-open relay-connection|none; connection relay-connection, authority mutable ref duel-authority, now-ms int
+        connection.poll; now-ms
+        if (connection.state;) == 'closed' or (not (this.ready;) and now-ms - this.accepted-ms >= handshake-ms)
+            connection.close;
+            if this.session > 0
+                _ = authority.leave; this.slot, this.session
+            this.session = 0
+            this.welcome = ''
+            return none
+        # Bound each poll's work even when the other end floods tiny frames.
+        read int64 = 0
+        while read < 32
+            message = connection.receive;
+            if message != none
+                read = read + 1
+                if this.session == 0
+                    if message == 'H'
+                        welcome = authority.enroll; this.slot
+                        if welcome != none
+                            this.session = welcome.session
+                            this.welcome = encode-welcome; welcome
+                else if this.welcome == ''
+                    if message.contains; 'I '
+                        command = decode-input; message
+                        if command != none
+                            _ = authority.input; this.slot, command
+                    else if message.contains; 'R '
+                        prediction = decode-report; message
+                        if prediction != none
+                            verdict = authority.report; this.slot, prediction
+                            if verdict != 'rejected'
+                                print; "REPORT {prediction.kind} {prediction.shot-owner} {prediction.shot-seq} {prediction.victim} {prediction.tick} {verdict}"
+            else
+                break
+        if this.welcome != ''
+            if connection.send; this.welcome, now-ms
+                this.welcome = ''
+        return move connection
+
+    mutable function publish; snapshot ref string, now-ms int
+        if not (this.ready;)
+            return
+        connection = move this.connection
+        if connection != none
+            # Drop this snapshot under backpressure. The next snapshot carries
+            # cumulative score, acknowledgement, and the last confirmed kill.
+            _ = connection.send; snapshot, now-ms
+            this.connection = move connection
+
+private function fail; message string
+    output = (stderr;).text; utf8
+    _ = output.line; message
+    _ = output.flush;
+    exit; (make-exit-status; 1)
+
+async function main;
+    args = arguments;
+    address = default-address
+    impaired = false
+    if args.length > 2
+        fail; 'usage: target-room-server [address [--impaired]]'
+        return
+    if args.length > 0
+        address = args[0].text
+    if args.length == 2
+        if args[1].text != '--impaired'
+            fail; 'usage: target-room-server [address [--impaired]]'
+            return
+        impaired = true
+    listener = listen; address
+    if listener != none
+        await serve; (move listener), impaired
+    else
+        fail; "could not bind {address}"
+
+private async function serve; listener relay-listener, impaired bool
+    actual = listener.address;
+    output = (stdout;).text; utf8
+    line = output.line; "LISTEN {actual}"
+    flushed = output.flush;
+    if line.failed or flushed.failed
+        fail; 'could not publish server address'
+        return
+
+    room = instance duel-authority;
+    first = instance duel-peer; 1
+    second = instance duel-peer; 2
+    latency int = 0
+    jitter int = 0
+    bandwidth int = 0
+    if impaired
+        latency = 65
+        jitter = 20
+        bandwidth = 12288
+    rate = (tick-rate;).coerce; int
+    next-tick int = (monotonic-ms;) * rate + 1000
+    while true
+        now = monotonic-ms;
+        first.poll; room, now
+        second.poll; room, now
+        seed int = 1
+        if not (first.available;)
+            seed = 2
+        arriving = listener.accept; latency, jitter, bandwidth, seed
+        if arriving != none
+            if first.available;
+                first.attach; (move arriving), now
+            else if second.available;
+                second.attach; (move arriving), now
+            else
+                arriving.close;
+        # Use rational tick deadlines so 30 Hz does not round to 33 ms. Limit
+        # catch-up after a host stall rather than accumulate unbounded work.
+        scaled int = now * rate
+        advanced int = 0
+        while (scaled >= next-tick) and (advanced < 4)
+            room.step;
+            next-tick = next-tick + 1000
+            advanced = advanced + 1
+        if scaled >= next-tick
+            next-tick = scaled + 1000
+        if advanced > 0 and ((first.ready;) or (second.ready;))
+            snapshot = room.snapshot;
+            message = encode-snapshot; snapshot
+            first.publish; message, now
+            second.publish; message, now
+        _ = await clock::sleep; (duration::milliseconds; 2)

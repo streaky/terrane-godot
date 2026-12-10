@@ -1,0 +1,6 @@
+package = "example/target-room-model"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"example/target-room-model" = "src"
