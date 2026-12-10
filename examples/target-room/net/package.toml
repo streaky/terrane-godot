@@ -1,0 +1,16 @@
+package = "streaky/relay-net"
+artifact = "library"
+rust-toolchain = "pinned"
+
+[namespaces]
+"streaky/relay-net" = "src"
+
+[profile]
+capabilities = ["build", "networking"]
+
+[rust-dependencies.socket2]
+version = "=0.6.5"
+effects = ["networking"]
+
+[rust-modules]
+relay_socket = "rust/relay_socket.rs"

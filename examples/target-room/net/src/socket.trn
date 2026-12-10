@@ -1,0 +1,255 @@
+namespace streaky/relay-net
+
+from /core/collections import list
+from /deps/socket2 import Socket as relay-native-socket
+
+# Typed adapters for the synchronous, nonblocking host TCP operations. Replace
+# when Terrane exposes poll-owned TCP sockets and immediate partial byte I/O.
+private function native-listen relay-native-socket|none; address ref string
+    return rust
+        crate::relay_socket::listen(&address)
+
+private function native-connect relay-native-socket|none; address ref string
+    return rust
+        crate::relay_socket::connect(&address)
+
+private function native-accept relay-native-socket|none; listener ref relay-native-socket
+    return rust
+        crate::relay_socket::accept(listener)
+
+private function native-address string; listener ref relay-native-socket
+    return rust
+        crate::relay_socket::address(listener)
+
+private function native-status int; socket ref (relay-native-socket|none)
+    return rust
+        socket.as_ref().map_or(-1, crate::relay_socket::status).into()
+
+private function native-read int; socket ref (relay-native-socket|none), buffer mutable ref bytes, limit int
+    return rust
+        socket.as_ref().map_or(-1, |fd| crate::relay_socket::read(fd, buffer, limit.as_usize().expect("bounded relay read size"))).into()
+
+private function native-write int; socket ref (relay-native-socket|none), data ref bytes, offset int
+    count int = rust
+        socket.as_ref().map_or(-1, |fd| crate::relay_socket::write(fd, data, offset.as_usize().expect("bounded relay write offset"))).into()
+    return count
+
+# Host time advances independently of Terrane's controlled test clock. The
+# simulator consumes explicit timestamps and does not call this helper.
+public function monotonic-ms int;
+    return rust
+        crate::relay_socket::monotonic_ms().into()
+
+private function encode-frame bytes|none; message ref string
+    return rust
+        crate::relay_socket::encode_frame(&message).map(Into::into)
+
+private function frame-size int; header ref bytes
+    return rust
+        i128::from(u16::from_be_bytes([header[0], header[1]])).into()
+
+private function clear-frame; buffer mutable ref bytes
+    rust
+        buffer.clear();
+
+private class relay-outbound
+    data bytes
+    ready-ms int
+
+    function construct; data bytes, ready-ms int
+        this.data = data
+        this.ready-ms = ready-ms
+
+private class relay-link
+    private latency int
+    private jitter int
+    private rate int
+    private random-state int
+    private serialized-until int = 0
+    private ready-until int = 0
+
+    function construct; latency-ms int, jitter-ms int, bytes-per-second int, seed int
+        this.latency = latency-ms
+        this.jitter = jitter-ms
+        this.rate = bytes-per-second
+        this.random-state = seed
+
+    mutable function schedule int; now-ms int, wire-size int
+        finish-ms = now-ms
+        if this.rate > 0
+            start = now-ms * this.rate
+            if this.serialized-until > start
+                start = this.serialized-until
+            this.serialized-until = start + 1000 * wire-size
+            rounded-ms = (this.serialized-until + this.rate - 1).divide.checked; this.rate
+            if rounded-ms != none
+                finish-ms = rounded-ms
+        delay = this.latency
+        if this.jitter > 0
+            this.random-state = link-remainder; (1664525 * this.random-state + 1013904223), 4294967296
+            offset = link-remainder; this.random-state, (2 * this.jitter + 1)
+            delay = delay + offset - this.jitter
+            if delay < 0
+                delay = 0
+        finish-ms = finish-ms + delay
+        if finish-ms > this.ready-until
+            this.ready-until = finish-ms
+        return this.ready-until
+
+# Source effect inference does not prove a positive denominator, even for the
+# constant PRNG modulus. Confine the checked arithmetic to the link scheduler.
+private function link-remainder int; value int, modulus int
+    remainder = value.remainder.checked; modulus
+    if remainder != none
+        return remainder
+    return 0
+
+private function valid-link bool; latency-ms int, jitter-ms int, bytes-per-second int, seed int
+    return latency-ms >= 0 and latency-ms <= 60000 and jitter-ms >= 0 and jitter-ms <= 60000 and bytes-per-second >= 0 and bytes-per-second <= 1000000000 and seed >= 0 and seed < 4294967296
+
+public class relay-connection
+    private socket relay-native-socket|none
+    private status string
+    private link relay-link
+    private observed-ms int = 0
+    private outbound list of relay-outbound = list;
+    private written int = 0
+    private inbound list of string = list;
+    private partial bytes = b''
+    private payload-size int = -1
+    private connect-start int
+
+    private function construct; socket relay-native-socket, status string, link relay-link
+        this.socket = move socket
+        this.status = status
+        this.link = link
+        this.connect-start = monotonic-ms;
+
+    public function state string;
+        return this.status
+
+    public mutable function send bool; message string, now-ms int
+        if this.status == 'closed' or this.outbound.length >= 64
+            return false
+        frame = encode-frame; message
+        if frame != none
+            now = this.observe; now-ms
+            ready = this.link.schedule; now, frame.length
+            this.outbound.append; (instance relay-outbound; move frame, ready)
+            return true
+        return false
+
+    public mutable function receive string|none;
+        if this.inbound.length == 0
+            return none
+        return this.inbound.remove; 0
+
+    public mutable function close;
+        this.socket = none
+        this.status = 'closed'
+        this.outbound.clear;
+        this.partial = b''
+
+    private mutable function observe int; now-ms int
+        if now-ms > this.observed-ms
+            this.observed-ms = now-ms
+        return this.observed-ms
+
+    public mutable function poll; now-ms int
+        if this.status == 'closed'
+            return
+        now = this.observe; now-ms
+        if this.status == 'connecting'
+            current = native-status; this.socket
+            if current < 0 or (current == 0 and (monotonic-ms;) >= this.connect-start + 5000)
+                this.close;
+                return
+            if current == 0
+                return
+            this.status = 'open'
+        incoming = this.poll-incoming;
+        if not incoming
+            this.close;
+            return
+        if not (this.poll-outgoing; now)
+            this.close;
+
+    private mutable function poll-incoming bool;
+        attempts = 0
+        while attempts < 32 and this.inbound.length < 64
+            wanted = this.payload-size
+            if wanted < 0
+                wanted = 2
+            remaining = wanted - this.partial.length
+            if remaining > 0
+                count = native-read; this.socket, this.partial, remaining
+                if count < 0
+                    return false
+                if count == 0
+                    return true
+                attempts = attempts + 1
+            if this.partial.length == wanted
+                if this.payload-size < 0
+                    this.payload-size = frame-size; this.partial
+                    if this.payload-size > 4096
+                        return false
+                else
+                    try
+                        message = this.partial.decode; utf8
+                        this.inbound.append; message
+                    catch
+                        return false
+                    this.payload-size = -1
+                clear-frame; this.partial
+        return true
+
+    private mutable function poll-outgoing bool; now-ms int
+        attempts = 0
+        while attempts < 32 and this.outbound.length > 0
+            frame = ref this.outbound[0]
+            if frame.ready-ms > now-ms
+                return true
+            count = native-write; this.socket, frame.data, this.written
+            if count < 0
+                return false
+            if count == 0
+                return true
+            written = this.written + count
+            complete = written == frame.data.length
+            this.written = written
+            if complete
+                this.outbound.remove; 0
+                this.written = 0
+            attempts = attempts + 1
+        return true
+
+public class relay-listener
+    private socket relay-native-socket
+
+    private function construct; socket relay-native-socket
+        this.socket = move socket
+
+    public function address string;
+        return native-address; this.socket
+
+    public mutable function accept relay-connection|none; latency-ms int = 0, jitter-ms int = 0, bytes-per-second int = 0, seed int = 1
+        if not (valid-link; latency-ms, jitter-ms, bytes-per-second, seed)
+            return none
+        socket = native-accept; this.socket
+        if socket != none
+            return instance relay-connection; move socket, 'open', (instance relay-link; latency-ms, jitter-ms, bytes-per-second, seed)
+        return none
+
+public function listen relay-listener|none; address string
+    socket = native-listen; address
+    if socket != none
+        return instance relay-listener; move socket
+    return none
+
+public function connect relay-connection|none; address string, latency-ms int = 0, jitter-ms int = 0, bytes-per-second int = 0, seed int = 1
+    if not (valid-link; latency-ms, jitter-ms, bytes-per-second, seed)
+        return none
+    socket = native-connect; address
+    if socket != none
+        return instance relay-connection; move socket, 'connecting', (instance relay-link; latency-ms, jitter-ms, bytes-per-second, seed)
+    return none
