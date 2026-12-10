@@ -120,14 +120,14 @@ private function base-height-units int64; x int64, z int64
     south-edge = (lane-z;) + (lane-radius;)
     if z >= north-edge and z <= south-edge
         return 0
-    spacing int64 = 4
-    segment = x.div-rem; spacing
+    knot-interval int64 = 4
+    segment = x.div-rem; knot-interval
     knot = segment.quotient
     offset = segment.remainder
     if z < north-edge
         left = north-ridge; knot
         right = north-ridge; knot + 1
-        return round-ramp; ((spacing - offset) * left + offset * right) * (north-edge - z), spacing * north-edge
+        return round-ramp; ((knot-interval - offset) * left + offset * right) * (north-edge - z), knot-interval * north-edge
     left = south-bank; knot
     right = south-bank; knot + 1
-    return round-ramp; ((spacing - offset) * left + offset * right) * (z - south-edge), spacing * ((sample-depth;) - 1 - south-edge)
+    return round-ramp; ((knot-interval - offset) * left + offset * right) * (z - south-edge), knot-interval * ((sample-depth;) - 1 - south-edge)
