@@ -66,6 +66,8 @@ run bash tests/animation-tree/test.sh
 courier=$(run examples/courier/build.sh)
 run examples/courier/playtest/test.sh "$courier"
 run bash tests/keyboard-input/test.sh
+run terrane test examples/target-room/net
+run terrane test examples/target-room/model
 room=$(run examples/target-room/build.sh)
 run examples/target-room/playtest/test.sh "$room"
 run bash tests/grid-chunk/test.sh

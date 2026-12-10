@@ -1,6 +1,7 @@
 namespace target-room-configure
 
 from /streaky/godot-authoring import godot-text-writer, gd-bool, gd-float, gd-int, gd-sub
+from /example/target-room-model import eye-height, player-height, player-radius, spawn-position, spawn-yaw
 
 private function ring; writer ref godot-text-writer, id string, material string, inner float64, outer float64
     writer.subresource; 'TorusMesh', id
@@ -18,9 +19,6 @@ function view-resources; writer ref godot-text-writer
     writer.property; 'ambient_light_sky_contribution', (gd-float; 0.0)
     writer.property; 'ambient_light_color', (color; 0.82, 0.90, 1.0)
     writer.property; 'ambient_light_energy', (gd-float; 0.55)
-    writer.subresource; 'CapsuleShape3D', 'PlayerCapsule'
-    writer.property; 'radius', (gd-float; 0.29)
-    writer.property; 'height', (gd-float; 1.74)
 
     paint; writer, 'EmitterBodyPaint', (color; 0.12, 0.17, 0.21)
     paint; writer, 'EmitterRailPaint', (color; 0.45, 0.54, 0.59), 0.24
@@ -33,6 +31,36 @@ function view-resources; writer ref godot-text-writer
     ring; writer, 'FlashRing', 'PulseLight', 0.11, 0.16
     ring; writer, 'ImpactRing', 'PulseLight', 0.058, 0.080
     box; writer, 'BoltMesh', 'PulseLight', 0.085, 0.085, 0.55
+
+    paint; writer, 'SuitPaint', (color; 0.22, 0.16, 0.18), 0.15
+    paint; writer, 'ArmorPaint', (color; 0.70, 0.25, 0.15), 0.26
+    glow; writer, 'VisorPaint', 1.0, 0.49, 0.22, 1.30
+    box; writer, 'SuitBoot', 'SuitPaint', (player-radius * 0.72), (player-height * 0.12), 0.35
+    box; writer, 'SuitLeg', 'SuitPaint', (player-radius * 0.69), (player-height * 0.37), 0.23
+    box; writer, 'SuitChest', 'ArmorPaint', (player-radius * 1.55), (player-height * 0.39), 0.32
+    box; writer, 'SuitArm', 'ArmorPaint', (player-radius * 0.45), (player-height * 0.30), 0.19
+    box; writer, 'Helmet', 'SuitPaint', (player-radius * 0.97), (player-height * 0.19), 0.30
+    box; writer, 'Visor', 'VisorPaint', (player-radius * 0.79), 0.075, 0.025
+    box; writer, 'SuitID', 'VisorPaint', (player-radius * 0.96), 0.05, 0.025
+
+private function write-opponent; writer ref godot-text-writer
+    writer.node; 'Opponent', 'Node3D', '.'
+    writer.property; 'visible', (gd-bool; false)
+    mesh; writer, 'LeftBoot', 'Opponent', 'SuitBoot', (player-radius * -0.48), (player-height * 0.06), -0.045
+    mesh; writer, 'RightBoot', 'Opponent', 'SuitBoot', (player-radius * 0.48), (player-height * 0.06), -0.045
+    mesh; writer, 'LeftLeg', 'Opponent', 'SuitLeg', (player-radius * -0.48), (player-height * 0.29), 0.0
+    mesh; writer, 'RightLeg', 'Opponent', 'SuitLeg', (player-radius * 0.48), (player-height * 0.29), 0.0
+    mesh; writer, 'Chest', 'Opponent', 'SuitChest', 0.0, (player-height * 0.625), 0.0
+    mesh; writer, 'LeftArm', 'Opponent', 'SuitArm', (player-radius * -0.77), (player-height * 0.64), -0.04
+    writer.property; 'rotation', (vector3; 0.18, 0.0, -0.14)
+    mesh; writer, 'RightArm', 'Opponent', 'SuitArm', (player-radius * 0.77), (player-height * 0.68), -0.13
+    writer.property; 'rotation', (vector3; 0.74, 0.0, 0.10)
+    mesh; writer, 'Helmet', 'Opponent', 'Helmet', 0.0, (player-height * 0.905), 0.0
+    mesh; writer, 'Visor', 'Opponent', 'Visor', 0.0, (player-height * 0.92), -0.15
+    mesh; writer, 'ChestLight', 'Opponent', 'SuitID', 0.0, (player-height * 0.70), -0.16
+    mesh; writer, 'BackLight', 'Opponent', 'SuitID', 0.0, (player-height * 0.70), 0.16
+    mesh; writer, 'Emitter', 'Opponent', 'EmitterBody', (player-radius * 0.73), (player-height * 0.64), -0.31
+    mesh; writer, 'EmitterCharge', 'Opponent', 'EmitterLight', (player-radius * 0.73), (player-height * 0.64 + 0.068), -0.33
 
 private function emitter-part; writer ref godot-text-writer, name string, id string, x float64, y float64, z float64
     mesh; writer, name, 'Player/Camera3D/PulseTool', id, x, y, z
@@ -49,16 +77,12 @@ function write-view; writer ref godot-text-writer
     writer.property; 'rotation', (vector3; -0.34, 2.50, 0.0)
     writer.property; 'light_color', (color; 0.66, 0.82, 1.0)
     writer.property; 'light_energy', (gd-float; 0.52)
-    writer.node; 'Player', 'CharacterBody3D', '.'
-    writer.property; 'position', (vector3; 0.0, 0.0, 4.0)
-    writer.property; 'motion_mode', (gd-int; 1)
-    writer.property; 'collision_layer', (gd-int; 4)
-    writer.property; 'collision_mask', (gd-int; 3)
-    writer.node; 'Collision', 'CollisionShape3D', 'Player'
-    writer.property; 'position', (vector3; 0.0, 0.89, 0.0)
-    writer.property; 'shape', (gd-sub; 'PlayerCapsule')
+    writer.node; 'Player', 'Node3D', '.'
+    spawn = spawn-position; 1
+    writer.property; 'position', (vector3; spawn.x, spawn.y, spawn.z)
+    writer.property; 'rotation', (vector3; 0.0, (0.0 - (spawn-yaw; 1)), 0.0)
     writer.node; 'Camera3D', 'Camera3D', 'Player'
-    writer.property; 'position', (vector3; 0.0, 1.6, 0.0)
+    writer.property; 'position', (vector3; 0.0, (eye-height + 0.0), 0.0)
     writer.property; 'current', (gd-bool; true)
     writer.property; 'fov', (gd-float; 70.0)
     writer.node; 'PulseTool', 'Node3D', 'Player/Camera3D'
@@ -74,6 +98,8 @@ function write-view; writer ref godot-text-writer
     writer.property; 'rotation', (vector3; 1.5707963267948966, 0.0, 0.0)
     writer.property; 'visible', (gd-bool; false)
 
+    write-opponent; writer
+
     writer.node; 'Impact', 'Node3D', '.'
     writer.property; 'visible', (gd-bool; false)
     mesh; writer, 'Marker', 'Impact', 'ImpactRing', 0.0, 0.0, 0.0
@@ -81,7 +107,7 @@ function write-view; writer ref godot-text-writer
     writer.property; 'cast_shadow', (gd-int; 0)
 
     slot = 0
-    while slot < 8
+    while slot < 32
         mesh; writer, "Bolt{slot}", '.', 'BoltMesh', 0.0, 0.0, 0.0
         writer.property; 'cast_shadow', (gd-int; 0)
         writer.property; 'visible', (gd-bool; false)

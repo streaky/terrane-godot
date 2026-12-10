@@ -1,7 +1,7 @@
 namespace target-room-configure
 
 from /core/collections import list
-from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-int, gd-name, gd-sub
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-name, gd-sub
 
 function vector3 godot-value; x float64, y float64, z float64
     return gd-call; 'Vector3', (list; (gd-float; x), (gd-float; y), (gd-float; z))
@@ -35,13 +35,12 @@ function mesh; writer ref godot-text-writer, name string, parent string, id stri
 function write-target-room; writer ref godot-text-writer
     writer.scene;
     room-resources; writer
-    receiver-resources; writer
     view-resources; writer
     hud-resources; writer
     writer.node; 'TargetRoom', 'TerraneSpatialController'
     writer.property; 'ready_key', (gd-name; 'target-room')
     writer.property; 'physics_key', (gd-name; 'target-room')
     write-room; writer
-    write-receivers; writer
     write-view; writer
     write-hud; writer
+    write-menu; writer

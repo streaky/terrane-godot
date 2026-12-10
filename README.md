@@ -6,7 +6,7 @@
 
 ## Playable examples
 
-Start with [Signal Run](#play-signal-run-in-2d) for a 2D pickup-and-delivery round, [Survey Station](#dispatch-a-survey-in-3d) for navigation, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, the [Observatory](#watch-a-day-at-the-observatory) for daylight, [Courier Handoff](#pass-a-lantern-between-couriers) for animated characters, or the [Target Room](#play-the-first-person-target-room) for first-person movement and hit detection. The [coverage guide](docs/coverage.md) maps their capabilities.
+Start with [Signal Run](#play-signal-run-in-2d) for a 2D pickup-and-delivery round, [Survey Station](#dispatch-a-survey-in-3d) for navigation, the [Suspension Playground](#drop-a-four-point-suspension-rig) for rigid-body physics, the [Observatory](#watch-a-day-at-the-observatory) for daylight, [Courier Handoff](#pass-a-lantern-between-couriers) for animated characters, or [Light Relay](#play-a-light-relay-duel) for a networked first-person duel. The [coverage guide](docs/coverage.md) maps their capabilities.
 
 The [Terrain Workbench](#sculpt-and-drive-a-persistent-track) combines live terrain editing with suspension physics and per-player saves.
 
@@ -90,14 +90,23 @@ godot --path "$project"
 
 Move up to the waiting courier and start a handoff. Back away before release and the lantern stays in your hand. The [courier guide](docs/courier.md) explains how two instances of one imported character can share clips without sharing a pose.
 
-## Play the first-person Target Room
+## Play a Light Relay duel
+
+In one terminal, start the dedicated Terrane server:
+
+```sh
+server=$(terrane build examples/target-room/server)
+"$server" 127.0.0.1:47070
+```
+
+In another, start the game. Open a second client and choose **Join** in both:
 
 ```sh
 project=$(examples/target-room/build.sh)
 godot --path "$project"
 ```
 
-Click to capture the mouse, use **WASD** to move, and click again to launch a pulse. Step clear of the pillar, aim at the amber panel, and fire. You can turn away while the bolt travels; the panel turns blue when the bolt arrives. **Escape** releases the mouse. See the [Target Room guide](docs/target-room.md) for controls and playtest instructions.
+Both players see the same arena, but the server decides whose bolt connected. See the [Light Relay guide](docs/target-room.md) for controls, network tests, and the two-client playtest.
 
 ## Sculpt and drive a persistent track
 

@@ -1,16 +1,29 @@
 namespace target-room-configure
 
 from /core/collections import list
-from /streaky/godot-authoring import godot-text-writer, godot-value, gd-float, gd-int, gd-string, gd-sub
+from /streaky/godot-authoring import godot-text-writer, godot-value, gd-bool, gd-call, gd-float, gd-int, gd-string, gd-sub
+
+private function style; writer ref godot-text-writer, name string, fill godot-value, stroke godot-value, radius int64, thickness int64, draw-fill bool = true, padding float64 = 0.0
+    writer.subresource; 'StyleBoxFlat', name
+    writer.property; 'bg_color', move fill
+    writer.property; 'border_color', move stroke
+    writer.property; 'draw_center', (gd-bool; draw-fill)
+    for side in (list; 'left', 'right', 'top', 'bottom')
+        writer.property; ('border_width_' + side), (gd-int; thickness)
+    if padding > 0.0
+        writer.property; 'content_margin_left', (gd-float; padding)
+        writer.property; 'content_margin_right', (gd-float; padding)
+    for corner in (list; 'top_left', 'top_right', 'bottom_left', 'bottom_right')
+        writer.property; ('corner_radius_' + corner), (gd-int; radius)
 
 function hud-resources; writer ref godot-text-writer
-    writer.subresource; 'StyleBoxFlat', 'HUDPlate'
-    writer.property; 'bg_color', (color; 0.028, 0.045, 0.070, 0.95)
-    writer.property; 'border_color', (color; 0.25, 0.39, 0.49)
-    for side in (list; 'left', 'right', 'top', 'bottom')
-        writer.property; ('border_width_' + side), (gd-int; 1)
-    for corner in (list; 'top_left', 'top_right', 'bottom_left', 'bottom_right')
-        writer.property; ('corner_radius_' + corner), (gd-int; 5)
+    style; writer, 'HUDPlate', (color; 0.028, 0.045, 0.070, 0.95), (color; 0.25, 0.39, 0.49), 6, 1
+    style; writer, 'MenuPlate', (color; 0.029, 0.049, 0.077, 0.98), (color; 0.32, 0.46, 0.55), 12, 1
+    style; writer, 'Entry', (color; 0.057, 0.092, 0.135), (color; 0.33, 0.47, 0.56), 6, 1, true, 12.0
+    style; writer, 'Action', (color; 0.17, 0.31, 0.35), (color; 0.40, 0.68, 0.71), 6, 1
+    style; writer, 'ActionHover', (color; 0.24, 0.43, 0.46), (color; 0.58, 0.81, 0.82), 6, 1
+    style; writer, 'ActionPressed', (color; 0.12, 0.23, 0.28), (color; 0.40, 0.68, 0.71), 6, 1
+    style; writer, 'KeyboardFocus', (color; 0.0, 0.0, 0.0, 0.0), (color; 1.0, 0.78, 0.47), 6, 2, false
 
 private function bounds; writer ref godot-text-writer, x float64, y float64, width float64, height float64, horizontal float64 = 0.0, vertical float64 = 0.0
     writer.property; 'anchor_left', (gd-float; horizontal)
@@ -21,16 +34,20 @@ private function bounds; writer ref godot-text-writer, x float64, y float64, wid
     writer.property; 'offset_top', (gd-float; y)
     writer.property; 'offset_right', (gd-float; x + width)
     writer.property; 'offset_bottom', (gd-float; y + height)
+
+private function passive; writer ref godot-text-writer
     writer.property; 'mouse_filter', (gd-int; 2)
 
-private function panel; writer ref godot-text-writer, name string, x float64, y float64, width float64, height float64, horizontal float64 = 0.0, vertical float64 = 0.0
-    writer.node; name, 'Panel', 'HUD'
+private function panel; writer ref godot-text-writer, name string, parent string, skin string, x float64, y float64, width float64, height float64, horizontal float64 = 0.0, vertical float64 = 0.0
+    writer.node; name, 'Panel', parent
     bounds; writer, x, y, width, height, horizontal, vertical
-    writer.property; 'theme_override_styles/panel', (gd-sub; 'HUDPlate')
+    passive; writer
+    writer.property; 'theme_override_styles/panel', (gd-sub; skin)
 
-private function caption; writer ref godot-text-writer, name string, parent string, words string, x float64, y float64, width float64, points int64, ink godot-value, horizontal float64 = 0.0, vertical float64 = 0.0
+private function caption; writer ref godot-text-writer, name string, parent string, words string, x float64, y float64, width float64, points int64, ink godot-value, horizontal float64 = 0.0, vertical float64 = 0.0, height float64 = 26.0
     writer.node; name, 'Label', parent
-    bounds; writer, x, y, width, 24.0, horizontal, vertical
+    bounds; writer, x, y, width, height, horizontal, vertical
+    passive; writer
     writer.property; 'text', (gd-string; words)
     writer.property; 'theme_override_font_sizes/font_size', (gd-int; points)
     writer.property; 'theme_override_colors/font_color', move ink
@@ -38,6 +55,7 @@ private function caption; writer ref godot-text-writer, name string, parent stri
 private function rect; writer ref godot-text-writer, name string, parent string, x float64, y float64, width float64, height float64, ink godot-value, anchor float64 = 0.0
     writer.node; name, 'ColorRect', parent
     bounds; writer, x, y, width, height, anchor, anchor
+    passive; writer
     writer.property; 'color', move ink
 
 private function reticle-mark; writer ref godot-text-writer, name string, x float64, y float64, width float64, height float64
@@ -46,23 +64,70 @@ private function reticle-mark; writer ref godot-text-writer, name string, x floa
 
 function write-hud; writer ref godot-text-writer
     writer.node; 'HUD', 'CanvasLayer', '.'
-    panel; writer, 'Identity', 24.0, 24.0, 306.0, 102.0
-    rect; writer, 'Accent', 'HUD/Identity', 0.0, 15.0, 2.0, 68.0, (color; 0.41, 0.79, 0.87)
-    caption; writer, 'Index', 'HUD/Identity', 'OPTICS LAB   /   BAY 07', 17.0, 9.0, 250.0, 14, (color; 0.52, 0.79, 0.85)
-    caption; writer, 'Title', 'HUD/Identity', 'Light Relay', 16.0, 28.0, 270.0, 30, (color; 0.91, 0.97, 1.0)
-    caption; writer, 'Objective', 'HUD/Identity', 'Turn both receivers blue.', 17.0, 70.0, 270.0, 17, (color; 0.67, 0.78, 0.84)
+    writer.property; 'visible', (gd-bool; false)
+    panel; writer, 'Match', 'HUD', 'HUDPlate', -131.0, 20.0, 262.0, 77.0, 0.5
+    caption; writer, 'Heading', 'HUD', 'LIGHT RELAY   /   DUEL', -117.0, 30.0, 234.0, 13, (color; 0.52, 0.79, 0.85), 0.5
+    writer.property; 'horizontal_alignment', (gd-int; 1)
+    caption; writer, 'Score', 'HUD', 'YOU  0 : 0  RIVAL', -117.0, 52.0, 234.0, 24, (color; 0.91, 0.97, 1.0), 0.5, height = 33.0
+    writer.property; 'horizontal_alignment', (gd-int; 1)
 
-    panel; writer, 'Receivers', -245.0, 24.0, 221.0, 107.0, 1.0
-    caption; writer, 'Heading', 'HUD/Receivers', 'RECEIVER TELEMETRY', 14.0, 10.0, 193.0, 14, (color; 0.52, 0.79, 0.85)
-    caption; writer, 'Diamond', 'HUD', 'DIAMOND  /  AMBER', -231.0, 60.0, 193.0, 16, (color; 0.94, 0.89, 0.79), 1.0
-    caption; writer, 'Octagon', 'HUD', 'OCTAGON  /  AMBER', -231.0, 89.0, 193.0, 16, (color; 0.94, 0.89, 0.79), 1.0
-
-    panel; writer, 'Controls', 24.0, -91.0, 770.0, 67.0, 0.0, 1.0
-    rect; writer, 'Accent', 'HUD/Controls', 0.0, 13.0, 2.0, 41.0, (color; 0.41, 0.79, 0.87)
-    caption; writer, 'Status', 'HUD', 'Click to link with the pulse emitter.', 42.0, -83.0, 734.0, 18, (color; 0.88, 0.95, 0.97), 0.0, 1.0
-    caption; writer, 'Keys', 'HUD/Controls', 'WASD  Move     •     Mouse  Aim     •     Click  Pulse     •     R  Reset     •     Esc  Release', 18.0, 34.0, 734.0, 15, (color; 0.60, 0.73, 0.81)
+    panel; writer, 'Controls', 'HUD', 'HUDPlate', 24.0, -90.0, 722.0, 66.0, 0.0, 1.0
+    rect; writer, 'Accent', 'HUD/Controls', 0.0, 13.0, 2.0, 40.0, (color; 0.41, 0.79, 0.87)
+    caption; writer, 'Status', 'HUD', 'Waiting for an opponent…', 42.0, -81.0, 686.0, 18, (color; 0.88, 0.95, 0.97), 0.0, 1.0
+    caption; writer, 'Keys', 'HUD/Controls', 'WASD  Move    •    Mouse  Aim    •    Click  Pulse    •    Esc  Release cursor', 18.0, 35.0, 686.0, 15, (color; 0.60, 0.73, 0.81)
+    button; writer, 'Engage', 'HUD', 'Engage', -322.0, -68.0, 142.0, 44.0, 1.0, 1.0
+    tab-order; writer, 'Leave', 'Leave'
+    button; writer, 'Leave', 'HUD', 'Leave duel', -166.0, -68.0, 142.0, 44.0, 1.0, 1.0
+    tab-order; writer, 'Engage', 'Engage'
     reticle-mark; writer, 'North', -1.0, -16.0, 2.0, 8.0
     reticle-mark; writer, 'South', -1.0, 8.0, 2.0, 8.0
     reticle-mark; writer, 'West', -16.0, -1.0, 8.0, 2.0
     reticle-mark; writer, 'East', 8.0, -1.0, 8.0, 2.0
     reticle-mark; writer, 'Dot', -1.0, -1.0, 2.0, 2.0
+
+private function button; writer ref godot-text-writer, name string, parent string, text string, x float64, y float64, width float64, height float64, horizontal float64, vertical float64
+    writer.node; name, 'Button', parent
+    bounds; writer, x, y, width, height, horizontal, vertical
+    writer.property; 'text', (gd-string; text)
+    writer.property; 'theme_override_font_sizes/font_size', (gd-int; 17)
+    writer.property; 'theme_override_styles/normal', (gd-sub; 'Action')
+    writer.property; 'theme_override_styles/hover', (gd-sub; 'ActionHover')
+    writer.property; 'theme_override_styles/pressed', (gd-sub; 'ActionPressed')
+    writer.property; 'theme_override_styles/focus', (gd-sub; 'KeyboardFocus')
+
+private function tab-order; writer ref godot-text-writer, after string, before string
+    writer.property; 'focus_next', (gd-call; 'NodePath', (list; (gd-string; ('../' + after))))
+    writer.property; 'focus_previous', (gd-call; 'NodePath', (list; (gd-string; ('../' + before))))
+
+function write-menu; writer ref godot-text-writer
+    writer.node; 'Menu', 'CanvasLayer', '.'
+    writer.property; 'layer', (gd-int; 2)
+    writer.node; 'Scrim', 'ColorRect', 'Menu'
+    writer.property; 'anchor_right', (gd-float; 1.0)
+    writer.property; 'anchor_bottom', (gd-float; 1.0)
+    passive; writer
+    writer.property; 'color', (color; 0.014, 0.024, 0.043, 0.62)
+    panel; writer, 'Panel', 'Menu', 'MenuPlate', -284.0, -174.0, 568.0, 348.0, 0.5, 0.5
+    rect; writer, 'Accent', 'Menu', -252.0, -142.0, 25.0, 2.0, (color; 0.46, 0.84, 0.89), 0.5
+    caption; writer, 'Heading', 'Menu', 'OPTICS LAB   /   BAY 07', -216.0, -154.0, 468.0, 14, (color; 0.49, 0.84, 0.89), 0.5, 0.5
+    caption; writer, 'Title', 'Menu', 'Light Relay Duel', -252.0, -118.0, 504.0, 40, (color; 0.92, 0.97, 1.0), 0.5, 0.5, 49.0
+    caption; writer, 'Subtitle', 'Menu', 'A first-person pulse duel for two players.', -251.0, -62.0, 504.0, 18, (color; 0.71, 0.80, 0.87), 0.5, 0.5
+    caption; writer, 'EndpointLabel', 'Menu', 'SERVER ENDPOINT', -251.0, -17.0, 504.0, 14, (color; 0.49, 0.84, 0.89), 0.5, 0.5
+    writer.node; 'Endpoint', 'LineEdit', 'Menu'
+    bounds; writer, -252.0, 11.0, 308.0, 44.0, 0.5, 0.5
+    writer.property; 'text', (gd-string; '127.0.0.1:47070')
+    writer.property; 'placeholder_text', (gd-string; 'host:port')
+    writer.property; 'select_all_on_focus', (gd-bool; true)
+    writer.property; 'accessibility_name', (gd-string; 'Server endpoint')
+    writer.property; 'theme_override_font_sizes/font_size', (gd-int; 18)
+    writer.property; 'theme_override_styles/normal', (gd-sub; 'Entry')
+    writer.property; 'theme_override_styles/focus', (gd-sub; 'KeyboardFocus')
+    tab-order; writer, 'Join', 'Quit'
+    button; writer, 'Join', 'Menu', 'Join', 68.0, 11.0, 88.0, 44.0, 0.5, 0.5
+    tab-order; writer, 'Quit', 'Endpoint'
+    button; writer, 'Quit', 'Menu', 'Quit', 168.0, 11.0, 84.0, 44.0, 0.5, 0.5
+    tab-order; writer, 'Endpoint', 'Join'
+    rect; writer, 'Divider', 'Menu', -252.0, 80.0, 504.0, 1.0, (color; 0.25, 0.39, 0.49), 0.5
+    caption; writer, 'Status', 'Menu', 'Enter the host and port of a running server.', -251.0, 97.0, 503.0, 17, (color; 0.77, 0.90, 0.93), 0.5, 0.5, 56.0
+    writer.property; 'custom_maximum_size', (gd-call; 'Vector2', (list; (gd-float; 503.0), (gd-float; 56.0)))
+    writer.property; 'autowrap_mode', (gd-int; 3)

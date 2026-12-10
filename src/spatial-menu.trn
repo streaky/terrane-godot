@@ -1,0 +1,11 @@
+namespace streaky/godot
+
+public function set-spatial-layer-visible throws scene-error; root-id int64, path string, visible bool
+    failure string|none = rust
+        crate::playable_ui::set_spatial_layer_visible(root_id, &path, visible).err()
+    check-scene-failure; failure
+
+public function quit-spatial-scene throws scene-error; root-id int64
+    failure string|none = rust
+        crate::spatial::resolve_in_tree(root_id).map(|node| node.get_tree().quit()).err()
+    check-scene-failure; failure
