@@ -1,0 +1,231 @@
+namespace target-room-playtest
+
+from /core/errors import throwable
+from /streaky/godot-playtest import current-scene, key, key-escape, key-w, mouse-button, mouse-captured, mouse-motion, physics-frame, playtest-pose-3d, playtest-timeline, pose-3d, text, visible-3d
+
+private function external-mode; captured bool, hidden bool = false
+    # Test-only bypass of scene-pointer: model an independent Godot caller.
+    # The minimal binding does not project these mouse modes into Terrane;
+    # replace this bridge when the playtest can set them through projection.
+    rust
+        use ::godot::classes::{Input, input::MouseMode};
+        use ::godot::obj::Singleton;
+        Input::singleton().set_mouse_mode(if captured { MouseMode::CAPTURED } else if hidden { MouseMode::HIDDEN } else { MouseMode::VISIBLE });
+
+private function mouse-hidden bool;
+    # Read the exact mode rather than just "not captured". Remove when the
+    # test can compare the projected Godot mouse mode from Terrane.
+    return rust
+        use ::godot::classes::{Input, input::MouseMode};
+        use ::godot::obj::Singleton;
+        Input::singleton().get_mouse_mode() == MouseMode::HIDDEN
+
+private function pointer-focus-out; scene int64
+    # Notify only the pointer listener so the keyboard callback cannot hide a
+    # missing pointer interruption callback by clearing the same game state.
+    # Remove when the test can target a node with projected Godot notifications.
+    rust
+        use ::godot::{classes::Node, obj::{Gd, InstanceId}};
+        const APPLICATION_FOCUS_OUT: i32 = 2017; // Node.NOTIFICATION_APPLICATION_FOCUS_OUT
+        let root = Gd::<Node>::try_from_instance_id(InstanceId::from_i64(scene)).unwrap();
+        let mut pointer = root.get_children().iter_shared()
+            .find(|child| child.is_class("TerranePointerListener"))
+            .expect("Light Relay pointer listener was not attached");
+        pointer.propagate_notification(APPLICATION_FOCUS_OUT);
+
+private function set-tree-paused; scene int64, paused bool
+    # The playtest must pause the real SceneTree so Godot delivers PAUSED.
+    # Replace this with a playtest SceneTree pause setter when available.
+    rust
+        use ::godot::{classes::Node, obj::{Gd, InstanceId}};
+        let root = Gd::<Node>::try_from_instance_id(InstanceId::from_i64(scene)).unwrap();
+        root.get_tree().set_pause(paused);
+
+private class pointer-probe
+    x float64 = 0.0
+    z float64 = 0.0
+    yaw-axis float64 = 0.0
+    pitch-axis float64 = 0.0
+
+private function camera-pose playtest-pose-3d throws throwable;
+    return pose-3d; (child; 'Player/Camera3D')
+
+private function remember throws throwable; probe shared ref pointer-probe
+    at = camera-pose;
+    probe.x = at.origin.x
+    probe.z = at.origin.z
+    probe.yaw-axis = at.basis-z.x
+    probe.pitch-axis = at.basis-z.y
+
+private function near bool; a float64, b float64
+    return a > b - 0.03 and a < b + 0.03
+
+private function still throws throwable; before shared ref pointer-probe, reason string
+    at = camera-pose;
+    require; (near; at.origin.x, before.x) and (near; at.origin.z, before.z), 'Walking ' + reason
+    require; (near; at.basis-z.x, before.yaw-axis) and (near; at.basis-z.y, before.pitch-axis), 'Looking ' + reason
+
+private function silent throws throwable; reason string
+    # Probe a live duel. With no opponent the game suppresses all firing even
+    # when capture is held. The render pool fills from Bolt0; also watch the
+    # local flash to catch a predicted shot before any server snapshot arrives.
+    require; (opponent-visible;), 'Opponent vanished while checking ' + reason
+    require; not (visible-3d; (child; 'Bolt0')) and not (visible-3d; (child; 'Player/Camera3D/PulseTool/Flash')), 'Unexpected fire ' + reason
+
+private function watch; plan mutable ref playtest-timeline, frames int, inspect function to none throws throwable
+    remaining = frames
+    while remaining > 0
+        plan.physics; 1
+        plan.action; inspect
+        remaining = remaining - 1
+
+private function click;
+    mouse-button; true
+    mouse-button; false
+
+private function plan-uncaptured; plan mutable ref playtest-timeline
+    probe = shared ref (instance pointer-probe;)
+    engage = function;
+        require; not (mouse-captured;), 'Headless Godot unexpectedly owned the pointer'
+        activate; 'HUD/Engage'
+    attempt = function;
+        require; not (mouse-captured;), 'Headless Godot captured the pointer after Engage'
+        remember; probe
+        click;
+        mouse-motion; 132.0, -36.0
+        key; (key-w;), true
+    check = function;
+        require; not (mouse-captured;), 'A headless click claimed the pointer'
+        still; probe, 'without capture'
+        silent; 'after a headless click'
+    release = function;
+        key; (key-w;), false
+    plan.action; engage
+    plan.physics; 2
+    plan.action; attempt
+    watch; plan, 24, check
+    plan.action; release
+
+private function resume-capture throws throwable;
+    require; (text; (child; 'HUD/Engage')) == 'Resume', 'Capture interruption did not present Resume'
+    activate; 'HUD/Engage'
+
+private function expect-capture bool;
+    return mouse-captured;
+
+private function expect-release bool;
+    return not (mouse-captured;)
+
+private function plan-interruption; plan mutable ref playtest-timeline, pause-tree bool, reason string
+    probe = shared ref (instance pointer-probe;)
+    walk = function;
+        remember; probe
+        key; (key-w;), true
+    walking = function bool;
+        at = camera-pose;
+        return not (near; at.origin.z, probe.z)
+    interrupt = function;
+        remember; probe
+        # Queue a click before the next game update. Withhold both releases to
+        # model the input the game loses while focus is away or the tree paused.
+        mouse-button; true
+        if pause-tree
+            set-tree-paused; (current-scene;), true
+        else
+            pointer-focus-out; (current-scene;)
+        require; not (mouse-captured;), 'The pointer stayed captured after ' + reason
+    awaken = function;
+        if pause-tree
+            set-tree-paused; (current-scene;), false
+    released = function;
+        require; not (mouse-captured;), 'The pointer recaptured on its own after ' + reason
+        still; probe, 'while interrupted by ' + reason
+        silent; 'during ' + reason
+    resumed = function;
+        require; (mouse-captured;), 'The pointer did not stay captured after Resume'
+        still; probe, 'from stale input after Resume following ' + reason
+        silent; 'after Resume following ' + reason
+    finish = function;
+        key; (key-w;), false
+    plan.action; walk
+    plan.until; (physics-frame;), 60, walking, 'Held W did not start walking before ' + reason
+    plan.action; interrupt
+    watch; plan, 4, released
+    plan.action; awaken
+    watch; plan, 8, released
+    plan.action; resume-capture
+    plan.until; (physics-frame;), 30, expect-capture, 'Resume failed after ' + reason
+    watch; plan, 24, resumed
+    plan.action; finish
+
+private function plan-pointer-capture; plan mutable ref playtest-timeline
+    probe = shared ref (instance pointer-probe;)
+    claim = function;
+        require; not (mouse-captured;), 'Duel grabbed the pointer before Engage'
+        remember; probe
+        external-mode; true
+        require; (mouse-captured;), 'The external caller failed to capture'
+        activate; 'HUD/Engage'
+    try-input = function;
+        key; (key-w;), true
+        mouse-motion; 132.0, -36.0
+        click;
+    refused = function;
+        require; (mouse-captured;), 'The duel changed the external caller’s capture'
+        still; probe, 'using external capture'
+        silent; 'using external capture'
+    acquire = function;
+        key; (key-w;), false
+        external-mode; false, hidden = true
+        require; (mouse-hidden;), 'The external caller failed to hide the pointer'
+        activate; 'HUD/Engage'
+    look = function;
+        silent; 'when Engage captured the pointer'
+        mouse-motion; 64.0, 0.0
+    turned = function;
+        at = camera-pose;
+        require; not (near; at.basis-z.x, probe.yaw-axis), 'Captured relative motion did not turn the camera'
+        mouse-motion; -64.0, 0.0
+    displace = function;
+        still; probe, 'after reversing the captured motion'
+        external-mode; false
+    restore = function;
+        require; (mouse-hidden;), 'Escape did not restore the original hidden mode after recovering capture'
+        click;
+        mouse-motion; 132.0, -36.0
+        key; (key-w;), true
+    escaped = function;
+        require; not (mouse-captured;), 'Click recaptured after Escape instead of waiting for Resume'
+        still; probe, 'while released by Escape'
+        silent; 'after Escape'
+    resume = function;
+        key; (key-w;), false
+        external-mode; false
+        resume-capture;
+    active = function;
+        require; (mouse-captured;), 'Resume did not retain capture'
+        silent; 'on Resume'
+    plan.action; claim
+    plan.physics; 2
+    plan.action; try-input
+    watch; plan, 12, refused
+    plan.action; acquire
+    plan.until; (physics-frame;), 30, expect-capture, 'Engage failed after the external owner released'
+    plan.action; look
+    plan.physics; 2
+    plan.action; turned
+    plan.physics; 2
+    plan.action; displace
+    plan.physics; 2
+    plan.action; resume-capture
+    plan.until; (physics-frame;), 30, expect-capture, 'Resume could not recover capture after an external mode change'
+    watch; plan, 12, active
+    plan.tap; (key-escape;)
+    plan.until; (physics-frame;), 30, expect-release, 'Escape did not release the pointer'
+    plan.action; restore
+    watch; plan, 12, escaped
+    plan.action; resume
+    plan.until; (physics-frame;), 30, expect-capture, 'Resume did not capture after Escape'
+    watch; plan, 12, active
+    plan-interruption; plan, false, 'application focus-out'
+    plan-interruption; plan, true, 'tree pause'

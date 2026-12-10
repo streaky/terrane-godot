@@ -13,10 +13,11 @@ if (( $# == 3 )); then
 fi
 godot=${GODOT:-godot}
 work=$(mktemp -d)
-server_pid= peer_pid= other_pid=
+server_pid= peer_pid= other_pid= overflow_pid=
 cleanup() {
     if [[ -n $peer_pid ]]; then kill "$peer_pid" 2>/dev/null || :; wait "$peer_pid" 2>/dev/null || :; fi
     if [[ -n $other_pid ]]; then kill "$other_pid" 2>/dev/null || :; wait "$other_pid" 2>/dev/null || :; fi
+    if [[ -n $overflow_pid ]]; then kill "$overflow_pid" 2>/dev/null || :; wait "$overflow_pid" 2>/dev/null || :; fi
     if [[ -n $server_pid ]]; then kill "$server_pid" 2>/dev/null || :; wait "$server_pid" 2>/dev/null || :; fi
     rm -rf -- "$work"
 }
@@ -43,14 +44,48 @@ client() {
     local role=$1 dest=$2
     local -a mode=(--headless --max-fps 60)
     if [[ -n $dest ]]; then mode=(--audio-driver Dummy --max-fps 60); fi
+    mkdir -p -- "$work/$role-data"
     # Do not use --fixed-fps: a server tick is measured in real time.
     export XDG_DATA_HOME="$work/$role-data"
-    exec timeout 35 "$godot" --path "$project" "${mode[@]}" --script "$shared/bootstrap.gd" -- "$work/driver.gdextension" "$role" "$endpoint" "$dest"
+    exec timeout 35 "$godot" --path "$project" "${mode[@]}" --script "$shared/bootstrap.gd" -- "$work/driver.gdextension" "$role" "$endpoint" "$dest" "$work"
+}
+await_marker() {
+    local marker=$1 i log all
+    shift
+    for (( i=0; i<200; ++i )); do
+        all=true
+        for log; do
+            if ! grep -Fxq -- "$marker" "$log"; then all=false; break; fi
+        done
+        if $all; then return; fi
+        sleep .05
+    done
+    cat "$work/first.log" "$work/second.log" "$work/server.log" >&2
+    printf 'Timed out waiting for: %s\n' "$marker" >&2
+    return 1
 }
 if [[ -n $capture ]]; then first=victim; second=shooter; else first=observer; second=visitor; fi
 client "$first" '' >"$work/first.log" 2>&1 & peer_pid=$!
 result=0
 client "$second" "$capture" >"$work/second.log" 2>&1 & other_pid=$!
+if [[ -z $capture ]]; then
+    # Both clients must observe the other live peer. The visitor won't leave
+    # until the third client's rejection has been verified.
+    await_marker 'Duel seats occupied' "$work/first.log" "$work/second.log"
+    client overflow '' >"$work/overflow.log" 2>&1 & overflow_pid=$!
+    wait "$overflow_pid" || result=1
+    overflow_pid=
+    cat "$work/overflow.log"
+    if (( result )) || ! grep -Fxq 'Duel playtest passed: overflow' "$work/overflow.log"; then
+        cat "$work/first.log" "$work/second.log" "$work/server.log" >&2
+        exit 1
+    fi
+    touch "$work/release"
+    await_marker 'Observer saw disconnect' "$work/first.log"
+    touch "$work/rejoin"
+    await_marker 'Observer saw rejoin' "$work/first.log"
+    touch "$work/leave"
+fi
 wait "$other_pid" || result=1
 other_pid=
 wait "$peer_pid" || result=1

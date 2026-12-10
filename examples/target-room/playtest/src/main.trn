@@ -1,6 +1,8 @@
 namespace target-room-playtest
 
 from /core/errors import throwable
+from /core/filesystem import filesystem-capability, filesystem-symlink-metadata
+from /core/filesystem/paths import path as gate-path
 from /streaky/godot-playtest import current-scene, fail, focus-owner, key, key-a, key-space, key-tab, mouse-button, mouse-captured, mouse-motion, node, on-frame, physics-frame, playtest-error, playtest-timeline, pose-3d, quit, text, type-text, user-args, visible-3d
 
 private function require throws playtest-error; ok bool, why string
@@ -47,10 +49,8 @@ private function aim throws playtest-error;
     mouse-motion; (right.arc-tangent-two; forward) / 0.0025, 0.0
 
 private function duel; plan mutable ref playtest-timeline, captures string
-    capture = function;
-        activate; 'HUD/Engage'
-    captured = function bool;
-        return mouse-captured;
+    ready = function;
+        require; (mouse-captured;), 'The scored duel requires a captured pointer'
     fire = function;
         mouse-button; true
         mouse-button; false
@@ -68,8 +68,7 @@ private function duel; plan mutable ref playtest-timeline, captures string
         key; (key-a;), true
     stop = function;
         key; (key-a;), false
-    plan.action; capture
-    plan.until; (physics-frame;), 30, captured, 'Engage did not capture the pointer'
+    plan.action; ready
     plan.action; fire
     plan.until; (physics-frame;), 120, flying, 'No traveling bolt after the first shot'
     plan.until; (physics-frame;), 180, covered, 'Bolt did not stop at cover'
@@ -87,7 +86,11 @@ private function duel; plan mutable ref playtest-timeline, captures string
     plan.screenshot; captures, 'duel'
     plan.physics; 30
 
-private function make-plan playtest-timeline; role string, endpoint string, captures string
+private function gate-open bool; directory string, name string
+    signal = filesystem-symlink-metadata; (filesystem-capability;), (instance gate-path; directory + '/' + name)
+    return not signal.failed and signal.kind == 'regular-file'
+
+private function make-plan playtest-timeline; role string, endpoint string, captures string, gate string
     plan = instance playtest-timeline;
     plan.scene; 'res://target-room.tscn'
     plan.physics; 3
@@ -106,8 +109,20 @@ private function make-plan playtest-timeline; role string, endpoint string, capt
     join = function;
         enter; endpoint
     plan.action; join
+    if role == 'overflow'
+        refused = function bool;
+            return (text; (child; 'Menu/Status')) == 'Could not join — server unavailable or room full'
+        rejected = function;
+            require; (focus-owner;) == (child; 'Menu/Join'), 'Room-full rejection did not restore the Join button'
+            require; not (opponent-visible;), 'Third client entered the duel'
+            print; 'Duel playtest passed: overflow'
+            quit; 0
+        plan.until; (physics-frame;), 180, refused, 'Third client did not report that the room was full'
+        plan.action; rejected
+        return move plan
     plan.until; (physics-frame;), 720, opponent-visible, 'Two peers never appeared in the same duel'
     if role == 'shooter'
+        plan-pointer-capture; plan
         duel; plan, captures
     if role == 'victim'
         lost = function bool;
@@ -115,23 +130,46 @@ private function make-plan playtest-timeline; role string, endpoint string, capt
         plan.until; (physics-frame;), 600, lost, 'Authoritative kill did not reach victim'
         plan.physics; 60
     if role == 'observer'
+        announce = function;
+            print; 'Duel seats occupied'
+        plan.action; announce
         missing = function bool;
             return not (opponent-visible;)
-        plan.until; (physics-frame;), 420, missing, 'Remaining player did not observe disconnect'
+        left = function;
+            print; 'Observer saw disconnect'
+        returned = function;
+            print; 'Observer saw rejoin'
+        plan.until; (physics-frame;), 720, missing, 'Remaining player did not observe disconnect'
+        plan.action; left
         plan.until; (physics-frame;), 420, opponent-visible, 'Remaining player did not observe rejoin'
-        plan.physics; 30
+        plan.action; returned
+        plan.until; (physics-frame;), 420, missing, 'Remaining player did not observe the second disconnect'
     if role == 'visitor'
+        plan-uncaptured; plan
+        announce = function;
+            print; 'Duel seats occupied'
+        release = function bool;
+            return gate-open; gate, 'release'
+        can-rejoin = function bool;
+            return gate-open; gate, 'rejoin'
+        can-leave = function bool;
+            return gate-open; gate, 'leave'
+        both-still-connected = function;
+            require; (opponent-visible;), 'Third connection displaced a seated player'
         leave = function;
             activate; 'HUD/Leave'
         menu = function bool;
             return (focus-owner;) == (child; 'Menu/Join')
-        plan.physics; 30
+        # Keep both seats occupied until the runner verifies the third client's rejection.
+        plan.action; announce
+        plan.until; (physics-frame;), 600, release, 'Third-client rejection was not acknowledged by the runner'
+        plan.action; both-still-connected
         plan.action; leave
         plan.until; (physics-frame;), 120, menu, 'Leave did not return to menu'
-        plan.physics; 30
+        plan.until; (physics-frame;), 420, can-rejoin, 'Observer did not acknowledge the first leave'
         plan.action; join
         plan.until; (physics-frame;), 360, opponent-visible, 'Rejoin failed'
-        plan.physics; 15
+        plan.until; (physics-frame;), 420, can-leave, 'Observer did not acknowledge rejoin'
         plan.action; leave
         plan.until; (physics-frame;), 120, menu, 'Second leave did not restore the menu'
     finish = function;
@@ -153,7 +191,7 @@ private function drive; plan shared ref playtest-timeline
 
 function main;
     args = user-args;
-    if args.length != 4
-        fail; 'Duel driver expects a role, endpoint and capture directory'
+    if args.length != 5
+        fail; 'Duel driver expects a role, endpoint, capture directory and lifecycle gate'
         return
-    drive; (shared ref (make-plan; args[1], args[2], args[3]))
+    drive; (shared ref (make-plan; args[1], args[2], args[3], args[4]))
