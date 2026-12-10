@@ -68,7 +68,7 @@ function write-hud; writer ref godot-text-writer
     panel; writer, 'Match', 'HUD', 'HUDPlate', -131.0, 20.0, 262.0, 77.0, 0.5
     caption; writer, 'Heading', 'HUD', 'LIGHT RELAY   /   DUEL', -117.0, 30.0, 234.0, 13, (color; 0.52, 0.79, 0.85), 0.5
     writer.property; 'horizontal_alignment', (gd-int; 1)
-    caption; writer, 'Score', 'HUD', 'YOU  0 : 0  RIVAL', -117.0, 52.0, 234.0, 24, (color; 0.91, 0.97, 1.0), 0.5, height = 33.0
+    caption; writer, 'Score', 'HUD', 'You 0  —  0 Opponent', -117.0, 52.0, 234.0, 24, (color; 0.91, 0.97, 1.0), 0.5, height = 33.0
     writer.property; 'horizontal_alignment', (gd-int; 1)
 
     panel; writer, 'Controls', 'HUD', 'HUDPlate', 24.0, -90.0, 722.0, 66.0, 0.0, 1.0

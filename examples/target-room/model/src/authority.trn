@@ -8,13 +8,23 @@ public function respawn-delay int64;
 public function fire-cooldown int64;
     return 9
 
-public constant pitch-limit float64 = 1.45
+# The launch command plus the next eight commands occupy the cooldown.
+private function next-fire-wait int64; wait int64, pulse bool
+    if wait > 0
+        return wait - 1
+    if pulse
+        return (fire-cooldown;) - 1
+    return 0
+
+# Use a value-returning function until public float64 constants lower by value.
+public function pitch-limit float64;
+    return 1.45
 
 private function input-window int64;
     return 60
 
-private function movement-hold int64;
-    return 6
+private function command-capacity int;
+    return 8
 
 private function bolt-lifetime int64;
     return 45
@@ -30,16 +40,14 @@ private class duel-seat
     player duel-player
     newest-seq int64 = 0
     newest-ack int64 = 0
-    last-ingress int64 = 0
     first-life-tick int64 = 0
     respawn-tick int64 = 0
-    fire-ready int64 = 0
-    latest-input duel-input|none = none
-    fire-command duel-input|none = none
+    commands list of duel-input = list;
+    movement-credit int = 1
 
     function construct; slot int64
         this.slot = slot
-        this.player = instance duel-player; 0, 0, 0.0, 0.0, 0.0, 0.0, false, 0
+        this.player = instance duel-player; 0, 0, 0.0, 0.0, 0.0, 0.0, false, 0, 0
 
     mutable function spawn; tick int64
         origin = spawn-position; this.slot
@@ -50,9 +58,9 @@ private class duel-seat
         this.player.alive = this.player.session > 0
         this.first-life-tick = tick
         this.respawn-tick = 0
-        this.fire-ready = tick
-        this.latest-input = none
-        this.fire-command = none
+        this.player.fire-wait = 0
+        this.commands.clear;
+        this.movement-credit = 1
 
     mutable function reset; session int64, tick int64
         this.player.session = session
@@ -72,13 +80,11 @@ private class duel-seat
         # Permit the final ULP of error from decimal decoding at the angle limits.
         if not (incoming.yaw >= -3.141592653589794 and incoming.yaw <= 3.141592653589794 and incoming.pitch >= -1.450000000000001 and incoming.pitch <= 1.450000000000001)
             return false
+        if this.commands.length >= (command-capacity;)
+            return false
         this.newest-seq = incoming.seq
         this.newest-ack = incoming.ack-tick
-        this.last-ingress = tick
-        stored = instance duel-input; incoming.session, incoming.seq, incoming.ack-tick, incoming.forward, incoming.strafe, incoming.yaw, incoming.pitch, incoming.fire
-        this.latest-input = stored
-        if incoming.fire and this.fire-command == none and tick + 1 >= this.fire-ready
-            this.fire-command = move stored
+        this.commands.append; (instance duel-input; incoming.session, incoming.seq, incoming.ack-tick, incoming.forward, incoming.strafe, incoming.yaw, incoming.pitch, incoming.fire)
         return true
 
     mutable function advance duel-bolt|none; tick int64, active bool
@@ -86,35 +92,38 @@ private class duel-seat
             if this.respawn-tick != 0 and tick >= this.respawn-tick
                 this.spawn; tick
             return none
-        control = this.latest-input
-        if control != none
+        # Spend at most two commands in one tick and earn just one credit per
+        # tick. An idle tick can absorb ordinary coalescing, not bank a burst.
+        if this.movement-credit < 2
+            this.movement-credit = this.movement-credit + 1
+        launched duel-bolt|none = none
+        while this.movement-credit > 0 and this.commands.length > 0
+            control = this.commands.remove; 0
+            this.movement-credit = this.movement-credit - 1
             this.player.last-seq = control.seq
-            this.player.yaw = clamp; control.yaw, (0.0 - yaw-limit), (yaw-limit + 0.0)
-            this.player.pitch = clamp; control.pitch, (0.0 - pitch-limit), (pitch-limit + 0.0)
-            if tick - this.last-ingress <= (movement-hold;)
+            yaw-cap = yaw-limit;
+            pitch-cap = pitch-limit;
+            this.player.yaw = clamp; control.yaw, (0.0 - yaw-cap), yaw-cap
+            this.player.pitch = clamp; control.pitch, (0.0 - pitch-cap), pitch-cap
+            if control.forward != 0.0 or control.strafe != 0.0
                 point = walking-step; this.player.x, this.player.z, control.forward, control.strafe, this.player.yaw
                 this.player.x = point.x
                 this.player.z = point.z
-            else
-                this.latest-input = none
-        fire = this.fire-command
-        this.fire-command = none
-        if not active
-            return none
-        if fire != none
-            this.fire-ready = tick + (fire-cooldown;)
-            origin = shot-origin; this.player.x, this.player.z
-            yaw = clamp; fire.yaw, (0.0 - yaw-limit), (yaw-limit + 0.0)
-            pitch = clamp; fire.pitch, (0.0 - pitch-limit), (pitch-limit + 0.0)
-            direction = aim-direction; yaw, pitch
-            return instance duel-bolt; this.slot, fire.seq, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z
-        return none
+            # Cooldown, like movement, counts applied commands, not sequence
+            # numbers. The shared credits bound both rates even during bursts.
+            pulse = control.fire and active
+            can-launch = pulse and this.player.fire-wait == 0
+            this.player.fire-wait = next-fire-wait; this.player.fire-wait, pulse
+            if can-launch
+                origin = shot-origin; this.player.x, this.player.z
+                direction = aim-direction; this.player.yaw, this.player.pitch
+                launched = instance duel-bolt; this.slot, control.seq, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z
+        return move launched
 
     mutable function die; tick int64
         this.player.alive = false
         this.respawn-tick = tick + (respawn-delay;)
-        this.latest-input = none
-        this.fire-command = none
+        this.commands.clear;
 
 private function near-report bool; report-tick int64, impact-tick int64
     tolerance = report-tolerance;
@@ -245,6 +254,8 @@ public class duel-authority
             this.shots.set; index, move shot
         return verdict
 
+    # Diagnostic only: reports can match a retained impact but never drive
+    # scoring. Returns false for invalid kinds, misses, and expired impacts.
     function report-confirmed bool; owner int64, seq int64, kind string
         for shot in this.shots
             if shot.bolt.owner == owner and shot.bolt.seq == seq and shot.impact-tick > 0
@@ -316,6 +327,8 @@ public class duel-authority
         for shot in this.shots
             if shot.impact-tick == 0
                 bolts.append; shot.bolt
+        # Scores include every kill; the presentation payload carries only the
+        # latest, so a mutual kill or a skipped snapshot can omit one banner.
         return instance duel-snapshot;
             this.tick, this.round, this.p1.player, this.p2.player, (move bolts),
             this.kill-owner, this.kill-seq, this.kill-victim, this.kill-tick,

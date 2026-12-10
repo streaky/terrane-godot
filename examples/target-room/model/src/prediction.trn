@@ -1,0 +1,203 @@
+namespace example/target-room-model
+
+from /core/collections import list, range
+
+public class client-bolt
+    shot duel-bolt
+    visible bool = true
+    replicated bool = false
+    reported bool = false
+    observed-tick int64
+
+    function construct; shot duel-bolt, at-tick int64
+        this.shot = move shot
+        this.observed-tick = at-tick
+
+# Prediction owns no clock, transport or scene objects. The caller commits a
+# prepared input only after sending it, and consumes reports after sending them.
+public class duel-prediction
+    private seq int64 = 0
+    private tick int64 = -1
+    private round int64 = -1
+    private queued list of duel-input = list;
+    private reports list of hit-report = list;
+    private fire-wait int64 = 0
+    session int64 = 0
+    slot int64 = 0
+    x float64 = 0.0
+    z float64 = 0.0
+    yaw float64 = 0.0
+    pitch float64 = 0.0
+    alive bool = false
+    score int64 = 0
+    opponent duel-player|none = none
+    bolts list of client-bolt = list;
+    kill-tick int64 = 0
+    kill-owner int64 = 0
+    kill-victim int64 = 0
+    kill-position duel-point|none = none
+    problem string = ''
+
+    function ready bool;
+        return this.tick >= 0
+
+    mutable function welcome; welcome ref duel-welcome
+        this.session = welcome.session
+        this.slot = welcome.slot
+
+    mutable function reconcile bool; snapshot duel-snapshot
+        if snapshot.tick <= this.tick
+            return false
+        local = snapshot.p1
+        remote = snapshot.p2
+        if this.slot == 2
+            local = snapshot.p2
+            remote = snapshot.p1
+        if local.session != this.session
+            this.problem = 'Server ended your session'
+            return false
+        round-changed = this.round != snapshot.round
+        respawned = local.alive and not this.alive
+        if round-changed or respawned
+            this.yaw = local.yaw
+            this.pitch = local.pitch
+        if round-changed or not local.alive
+            this.queued.clear;
+        if round-changed
+            this.bolts.clear;
+            this.reports.clear;
+        this.tick = snapshot.tick
+        this.round = snapshot.round
+        this.alive = local.alive
+        this.score = local.score
+        this.x = local.x
+        this.z = local.z
+        this.fire-wait = local.fire-wait
+        if remote.session > 0
+            this.opponent = remote
+        else
+            this.opponent = none
+        while this.queued.length > 0 and this.queued[0].seq <= local.last-seq
+            _ = this.queued.remove; 0
+        for pending in this.queued
+            this.walk; pending
+            this.fire-wait = next-fire-wait; this.fire-wait, pending.fire
+        this.sync-bolts; (move snapshot.bolts), local.last-seq
+        this.kill-owner = snapshot.kill-owner
+        this.kill-victim = snapshot.kill-victim
+        if snapshot.kill-tick == 0
+            this.kill-position = none
+        else if snapshot.kill-tick > this.kill-tick
+            this.kill-position = instance duel-point; snapshot.kill-x, snapshot.kill-y, snapshot.kill-z
+        this.kill-tick = snapshot.kill-tick
+        this.observe; false
+        return true
+
+    private mutable function sync-bolts; incoming list of duel-bolt, ack int64
+        confirmed list of client-bolt = list;
+        for shot in incoming
+            entry = instance client-bolt; shot, this.tick
+            entry.replicated = true
+            for prior in this.bolts
+                if prior.shot.owner == shot.owner and prior.shot.seq == shot.seq
+                    entry.reported = prior.reported
+                    break
+            confirmed.append; move entry
+        if this.alive
+            for prior in this.bolts
+                if not prior.replicated and prior.shot.seq > ack
+                    confirmed.append; prior
+        this.bolts = move confirmed
+
+    private mutable function walk; input ref duel-input
+        if input.forward != 0.0 or input.strafe != 0.0
+            next = walking-step; this.x, this.z, input.forward, input.strafe, input.yaw
+            this.x = next.x
+            this.z = next.z
+
+    mutable function look; x float64, y float64
+        if x != 0.0
+            new-yaw = this.yaw + x * 0.0025
+            turn = new-yaw.sine-cosine;
+            sine = turn[0]
+            this.yaw = sine.arc-tangent-two; turn[1]
+        pitch = this.pitch - y * 0.0025
+        limit = pitch-limit;
+        this.pitch = ((pitch.maximum; (0.0 - limit)).minimum; limit)
+
+    function prepare-input duel-input; forward float64, strafe float64, fire bool
+        seq = this.seq + 1
+        shooting = fire and this.alive and this.opponent != none and this.fire-wait == 0
+        return instance duel-input; this.session, seq, this.tick, forward, strafe, this.yaw, this.pitch, shooting
+
+    mutable function sent; input duel-input
+        seq = input.seq
+        shooting = input.fire
+        this.seq = seq
+        if this.alive
+            this.walk; input
+            this.fire-wait = next-fire-wait; this.fire-wait, shooting
+            if this.queued.length >= 90
+                _ = this.queued.remove; 0
+            this.queued.append; move input
+        this.observe; true
+        if shooting
+            capacity int = max-bolts;
+            if this.bolts.length < capacity
+                origin = shot-origin; this.x, this.z
+                direction = aim-direction; this.yaw, this.pitch
+                shot = instance duel-bolt; this.slot, seq, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z
+                this.bolts.append; (instance client-bolt; move shot, this.tick)
+
+    private mutable function observe; advance-bolts bool
+        for index in (range; 0, this.bolts.length)
+            entry = this.bolts[index]
+            if entry.visible
+                shot = entry.shot
+                owner = shot.owner
+                own = owner == this.slot
+                victim = 3 - owner
+                vx = this.x
+                vz = this.z
+                can-hit = this.alive
+                if own
+                    remote = this.opponent
+                    can-hit = false
+                    if remote != none
+                        can-hit = remote.alive
+                        vx = remote.x
+                        vz = remote.z
+                start = instance duel-point; shot.x, shot.y, shot.z
+                direction = instance duel-point; shot.dx, shot.dy, shot.dz
+                end = bolt-endpoint; start, direction
+                contact = bolt-contact; start, end, vx, vz, can-hit
+                # Wait until the server knows the shot ID before witnessing it.
+                witness = contact == 2 and entry.replicated and not entry.reported
+                if witness
+                    kind = 'V'
+                    if own
+                        kind = 'S'
+                    # Under write backpressure, favor the newest observations.
+                    capacity int = max-bolts;
+                    if this.reports.length >= capacity
+                        _ = this.reports.remove; 0
+                    this.reports.append; (instance hit-report; this.session, kind, owner, shot.seq, victim, (entry.observed-tick + 1))
+                    entry.reported = true
+                if advance-bolts
+                    entry.observed-tick = entry.observed-tick + 1
+                    entry.visible = contact == 0
+                    if entry.visible
+                        shot.x = end.x
+                        shot.y = end.y
+                        shot.z = end.z
+                        entry.shot = move shot
+                if advance-bolts or witness
+                    this.bolts[index] = move entry
+
+    function pending-report hit-report|none;
+        if this.reports.length > 0
+            return this.reports[0]
+        return none
+
+    mutable function report-sent;
+        _ = this.reports.remove; 0

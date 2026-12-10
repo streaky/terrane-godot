@@ -56,11 +56,11 @@ private class duel-peer
                             this.session = welcome.session
                             this.welcome = encode-welcome; welcome
                 else if this.welcome == ''
-                    if message.contains; 'I '
+                    if message.contains.start; 'I '
                         command = decode-input; message
                         if command != none
                             _ = authority.input; this.slot, command
-                    else if message.contains; 'R '
+                    else if message.contains.start; 'R '
                         prediction = decode-report; message
                         if prediction != none
                             verdict = authority.report; this.slot, prediction

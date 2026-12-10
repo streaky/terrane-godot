@@ -82,7 +82,7 @@ function write-view; writer ref godot-text-writer
     writer.property; 'position', (vector3; spawn.x, spawn.y, spawn.z)
     writer.property; 'rotation', (vector3; 0.0, (0.0 - (spawn-yaw; 1)), 0.0)
     writer.node; 'Camera3D', 'Camera3D', 'Player'
-    writer.property; 'position', (vector3; 0.0, (eye-height + 0.0), 0.0)
+    writer.property; 'position', (vector3; 0.0, (eye-height;), 0.0)
     writer.property; 'current', (gd-bool; true)
     writer.property; 'fov', (gd-float; 70.0)
     writer.node; 'PulseTool', 'Node3D', 'Player/Camera3D'

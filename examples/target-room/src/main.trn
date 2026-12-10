@@ -6,7 +6,7 @@ from /streaky/godot import bind-view-label, bind-view-line-edit, bind-view-butto
 from /streaky/godot import register-spatial-physics, register-spatial-ready, set-spatial-layer-visible, quit-spatial-scene
 from /streaky/godot import key-a, key-d, key-escape, key-s, key-w
 from /streaky/relay-net import connect, monotonic-ms
-from /example/target-room-model import eye-height, max-bolts
+from /example/target-room-model import duel-prediction, eye-height, max-bolts
 
 private class room-state
     root-id int64
@@ -119,8 +119,9 @@ private function on-primary bool; room shared ref room-state, pressed bool
     return false
 
 private function turn-client bool; client shared ref duel-client, x float64, y float64
-    if client.alive
-        client.look; x, y
+    prediction = client.prediction
+    if prediction.alive
+        prediction.look; x, y
         return true
     return false
 
@@ -238,11 +239,10 @@ private function show-duel throws scene-error; room shared ref room-state
     room.playing = true
     room.engage-button.focus;
 
-private function render-players throws scene-error; room shared ref room-state, client shared ref duel-client
+private function render-players throws scene-error; room shared ref room-state, client shared ref duel-prediction
     feet = instance scene-vector-3d; client.x, 0.0, client.z
     room.player.set-world-pose; (look-pose; feet, client.yaw, 0.0)
-    eye float64 = eye-height + 0.0
-    eyes = instance scene-vector-3d; 0.0, eye, 0.0
+    eyes = instance scene-vector-3d; 0.0, (eye-height;), 0.0
     room.camera.set-local-pose; (look-pose; eyes, 0.0, client.pitch)
     remote = client.opponent
     visible = false
@@ -255,7 +255,7 @@ private function render-players throws scene-error; room shared ref room-state, 
         room.opponent.set-visible; visible
         room.shown-opponent = visible
 
-private function render-bolts throws scene-error; room shared ref room-state, client shared ref duel-client
+private function render-bolts throws scene-error; room shared ref room-state, client shared ref duel-prediction
     index = 0
     for entry in client.bolts
         if entry.visible and index < room.bolts.length
@@ -270,7 +270,7 @@ private function render-bolts throws scene-error; room shared ref room-state, cl
         visual.set-visible; false
     room.shown-bolts = index
 
-private function render-hud throws scene-error; room shared ref room-state, client shared ref duel-client, now int, active bool
+private function render-hud throws scene-error; room shared ref room-state, client shared ref duel-prediction, now int, active bool
     remote = client.opponent
     their-score int64 = 0
     status = 'Waiting for opponent'
@@ -292,7 +292,7 @@ private function render-hud throws scene-error; room shared ref room-state, clie
         room.score.set-text; score
         room.shown-score = score
 
-private function render-effects throws scene-error; room shared ref room-state, client shared ref duel-client, now int, fired bool
+private function render-effects throws scene-error; room shared ref room-state, client shared ref duel-prediction, now int, fired bool
     if fired
         room.flash.set-visible; true
         room.flash-until = now + 90
@@ -325,7 +325,8 @@ private function update-duel throws scene-error; room shared ref room-state, cli
     if problem != ''
         show-menu; room, problem
         return
-    if not (client.ready;)
+    prediction = client.prediction
+    if not (prediction.ready;)
         return
     if not room.playing
         show-duel; room
@@ -344,18 +345,20 @@ private function update-duel throws scene-error; room shared ref room-state, cli
         room.shown-capture = active
     forward = axis; room.back, room.forward
     strafe = axis; room.left, room.right
-    if not active or not client.alive
+    if not active or not prediction.alive
         forward = 0.0
         strafe = 0.0
-    if not active or not client.alive or client.opponent == none
+    if not active or not prediction.alive or prediction.opponent == none
         room.fire = false
-    fired = client.input; now, forward, strafe, room.fire
-    if fired
+    pulse = client.input; now, forward, strafe, room.fire
+    fired = false
+    if pulse != none
         room.fire = false
-    render-players; room, client
-    render-bolts; room, client
-    render-effects; room, client, now, fired
-    render-hud; room, client, now, active
+        fired = pulse
+    render-players; room, prediction
+    render-bolts; room, prediction
+    render-effects; room, prediction, now, fired
+    render-hud; room, prediction, now, active
 
 private function step-duel throws scene-error; room shared ref room-state, now int
     if room.quitting

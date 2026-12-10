@@ -51,8 +51,9 @@ public class duel-player
     pitch float64
     alive bool
     score int64
+    fire-wait int64
 
-    function construct; session int64, last-seq int64, x float64, z float64, yaw float64, pitch float64, alive bool, score int64
+    function construct; session int64, last-seq int64, x float64, z float64, yaw float64, pitch float64, alive bool, score int64, fire-wait int64
         this.session = session
         this.last-seq = last-seq
         this.x = x
@@ -61,6 +62,7 @@ public class duel-player
         this.pitch = pitch
         this.alive = alive
         this.score = score
+        this.fire-wait = fire-wait
 
 public class duel-bolt
     owner int64
@@ -250,9 +252,9 @@ private function encode-player string; player ref duel-player
     yaw = real-text; player.yaw
     pitch = real-text; player.pitch
     alive = bit; player.alive
-    return "{player.session} {player.last-seq} {x} {z} {yaw} {pitch} {alive} {player.score}"
+    return "{player.session} {player.last-seq} {x} {z} {yaw} {pitch} {alive} {player.score} {player.fire-wait}"
 
-private function decode-player duel-player throws coercion-error; session string, seq string, px string, pz string, aim string, tilt string, live string, points string
+private function decode-player duel-player throws coercion-error; session string, seq string, px string, pz string, aim string, tilt string, live string, points string, wait string
     player-session = int-token; session
     player-seq = int-token; seq
     x = real-token; px
@@ -261,7 +263,10 @@ private function decode-player duel-player throws coercion-error; session string
     pitch = real-token; tilt
     alive = boolean-token; live
     score = int-token; points
-    return instance duel-player; player-session, player-seq, x, z, yaw, pitch, alive, score
+    fire-wait = int-token; wait
+    if fire-wait >= (fire-cooldown;)
+        throw coercion-error
+    return instance duel-player; player-session, player-seq, x, z, yaw, pitch, alive, score, fire-wait
 
 private function encode-bolt string; bolt ref duel-bolt
     x = real-text; bolt.x
@@ -289,19 +294,19 @@ public function decode-snapshot duel-snapshot|none; message string
         return none
     parts = message.split; ' '
     length = parts.length
-    if length < 27 or parts[0] != 'S'
+    if length < 29 or parts[0] != 'S'
         return none
     try
         tick = int-token; parts[1]
         round = int-token; parts[2]
-        count = int-token; parts[19]
-        if count > (max-bolts;) or length != 27 + 8 * count
+        count = int-token; parts[21]
+        if count > (max-bolts;) or length != 29 + 8 * count
             return none
-        p1 = decode-player; parts[3], parts[4], parts[5], parts[6], parts[7], parts[8], parts[9], parts[10]
-        p2 = decode-player; parts[11], parts[12], parts[13], parts[14], parts[15], parts[16], parts[17], parts[18]
+        p1 = decode-player; parts[3], parts[4], parts[5], parts[6], parts[7], parts[8], parts[9], parts[10], parts[11]
+        p2 = decode-player; parts[12], parts[13], parts[14], parts[15], parts[16], parts[17], parts[18], parts[19], parts[20]
         bolts list of duel-bolt = list;
-        index int64 = 20
-        stop = 20 + 8 * count
+        index int64 = 22
+        stop = 22 + 8 * count
         while index < stop
             owner = int-token; parts[index]
             seq = int-token; parts[index + 1]

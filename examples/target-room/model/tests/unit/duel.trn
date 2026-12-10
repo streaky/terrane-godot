@@ -23,10 +23,13 @@ private function command bool; room mutable ref duel-authority, slot int64, sess
 
 private function open-lane; room mutable ref duel-authority, first int64, second int64
     room.step;
-    assert; (command; room, 1, first, 1, 1, 0.0, 1.0, 0.0, false)
-    assert; (command; room, 2, second, 1, 1, 0.0, -1.0, (yaw-limit + 0.0), false)
-    advance; room, 6
-    assert; (command; room, 1, first, 2, 7, 0.0, 0.0, 0.0, true)
+    seq int64 = 1
+    while seq <= 6
+        assert; (command; room, 1, first, seq, seq, 0.0, 1.0, 0.0, false)
+        assert; (command; room, 2, second, seq, seq, 0.0, -1.0, (yaw-limit;), false)
+        room.step;
+        seq = seq + 1
+    assert; (command; room, 1, first, 7, 7, 0.0, 0.0, 0.0, true)
     room.step;
 
 private function finish-hit duel-snapshot; order string
@@ -38,8 +41,8 @@ private function finish-hit duel-snapshot; order string
     assert-equal-int; launch.bolts.length, 1
     assert-near; (ref launch.bolts[0]).z, 4.0, 0.000001
     advance; room, 14
-    shooter = instance hit-report; first.session, 'S', 1, 2, 2, 25
-    victim = instance hit-report; second.session, 'V', 1, 2, 2, 25
+    shooter = instance hit-report; first.session, 'S', 1, 7, 2, 25
+    victim = instance hit-report; second.session, 'V', 1, 7, 2, 25
     if order == 'shooter-first'
         assert-equal-string; (room.report; 1, shooter), 'pending'
         assert-equal-string; (room.report; 2, victim), 'pending'
@@ -54,15 +57,15 @@ private function finish-hit duel-snapshot; order string
         assert-equal-string; (room.report; 2, victim), 'confirmed'
         assert-equal-string; (room.report; 1, shooter), 'confirmed'
     if order != 'absent'
-        assert; (room.report-confirmed; 1, 2, 'S')
-        assert; (room.report-confirmed; 1, 2, 'V')
+        assert; (room.report-confirmed; 1, 7, 'S')
+        assert; (room.report-confirmed; 1, 7, 'V')
         assert-equal-string; (room.report; 1, shooter), 'rejected'
     return room.snapshot;
 
 function test-canonical-hit-is-independent-of-reports;
     baseline = finish-hit; 'absent'
     assert-equal-int; baseline.kill-owner, 1
-    assert-equal-int; baseline.kill-seq, 2
+    assert-equal-int; baseline.kill-seq, 7
     assert-equal-int; baseline.kill-victim, 2
     assert-equal-int; baseline.kill-tick, 25
     assert-near; baseline.kill-x, 1.0, 0.000001
@@ -109,7 +112,7 @@ function test-respawn-does-not-replay-previous-life-controls;
     dead = room.snapshot;
     assert; not dead.p2.alive
     # A dead player cannot buffer a fire or movement command into its next life.
-    assert; not (command; room, 2, second.session, 2, dead.tick, 1.0, 1.0, (yaw-limit + 0.0), true)
+    assert; not (command; room, 2, second.session, 7, dead.tick, 1.0, 1.0, (yaw-limit;), true)
     advance; room, ((respawn-delay;) - 1)
     almost = room.snapshot;
     assert; not almost.p2.alive
@@ -118,7 +121,7 @@ function test-respawn-does-not-replay-previous-life-controls;
     assert; revived.p2.alive
     assert-near; revived.p2.x, 0.0, 0.000001
     assert-near; revived.p2.z, -5.0, 0.000001
-    assert; not (command; room, 2, second.session, 2, almost.tick, 1.0, 1.0, (yaw-limit + 0.0), true)
+    assert; not (command; room, 2, second.session, 7, almost.tick, 1.0, 1.0, (yaw-limit;), true)
     room.step;
     after = room.snapshot;
     assert-equal-int; after.p1.score, 1
@@ -135,7 +138,7 @@ function test-sessions-and-late-input-do-not-rewind;
     advance; room, 10
     moved = room.snapshot;
     assert-equal-int; moved.p1.last-seq, 4
-    assert-near; moved.p1.x, 1.0, 0.000001
+    assert-near; moved.p1.x, (1.0 / 6.0), 0.000001
     advance; room, 61
     stale = room.snapshot;
     assert; not (command; room, 1, first.session, 5, 1, 0.0, 1.0, 0.0, true)
@@ -152,7 +155,7 @@ function test-sessions-and-late-input-do-not-rewind;
     assert; replacement.session != first.session
     assert; not (room.leave; 1, first.session)
     assert; not (command; room, 1, first.session, 6, launched.tick, 1.0, 0.0, 0.0, true)
-    assert; not (command; room, 2, second.session, 2, launched.tick, 1.0, 0.0, (yaw-limit + 0.0), true)
+    assert; not (command; room, 2, second.session, 2, launched.tick, 1.0, 0.0, (yaw-limit;), true)
     room.step;
     reset = room.snapshot;
     assert-equal-int; reset.p1.session, replacement.session
@@ -178,8 +181,8 @@ function test-swept-cover-floor-and-wall-boundaries;
     floor-hit = trace-bolt; start, stop, 1.0, -0.81, false
     assert-equal-int; floor-hit.kind, 1
     assert-near; floor-hit.point.y, 0.0, 0.000001
-    step = walking-step; (room-right - player-radius - 0.01), 3.0, 0.0, 1.0, 0.0
-    assert-near; step.x, (room-right - player-radius), 0.000001
+    step = walking-step; ((room-right;) - player-radius - 0.01), 3.0, 0.0, 1.0, 0.0
+    assert-near; step.x, ((room-right;) - player-radius), 0.000001
     slide = walking-step; 0.0, 0.65, 1.0, 1.0, 0.0
     assert-near; slide.z, 0.65, 0.000001
     assert; slide.x > 0.1
@@ -189,11 +192,14 @@ function test-wire-bounds-and-hit-roundtrip;
     assert; (decode-input; 'I 1 1 0 nan 0 0 0 1') == none
     assert; (decode-input; 'I 1 1 0 1 0 0 0 2') == none
     assert; (decode-report; 'R 1 X 1 1 2 3') == none
-    assert; (decode-snapshot; 'S 1 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 99999 0 0 0 0 0 0 0') == none
-    command = instance duel-input; 1, 3, 2, -1.0, 0.75, (yaw-limit + 0.0), -0.13, true
+    player = '1 0 0 0 0 0 1 0 0'
+    bad-cooldown = '1 0 0 0 0 0 1 0 9'
+    assert; (decode-snapshot; "S 1 2 {player} {player} 99999 0 0 0 0 0 0 0") == none
+    assert; (decode-snapshot; "S 1 2 {bad-cooldown} {player} 0 0 0 0 0 0 0 0") == none
+    command = instance duel-input; 1, 3, 2, -1.0, 0.75, (yaw-limit;), -0.13, true
     parsed = decode-input; (encode-input; command)
     if parsed != none
-        assert-near; parsed.yaw, (yaw-limit + 0.0), 0.000001
+        assert-near; parsed.yaw, (yaw-limit;), 0.000001
         assert-near; parsed.strafe, 0.75, 0.000001
         assert; parsed.fire
     else

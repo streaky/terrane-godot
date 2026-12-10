@@ -1,0 +1,232 @@
+namespace example/target-room-model
+
+from /core/testing import assert, assert-equal-int, assert-equal-string, assert-near, test-failure
+from /example/target-room-model import duel-authority, duel-prediction, duel-input, duel-snapshot, hit-report, fire-cooldown, encode-snapshot, decode-snapshot
+
+private function join; room mutable ref duel-authority, prediction mutable ref duel-prediction, slot int64
+    welcome = room.enroll; slot
+    if welcome != none
+        prediction.welcome; welcome
+    else
+        throw instance test-failure; 'No welcome for vacant slot'
+
+private function send; room mutable ref duel-authority, prediction mutable ref duel-prediction, forward float64, strafe float64, fire bool = false
+    input = prediction.prepare-input; forward, strafe, fire
+    assert; (room.input; prediction.slot, input)
+    prediction.sent; move input
+
+private function reconcile; prediction mutable ref duel-prediction, snapshot duel-snapshot
+    decoded = decode-snapshot; (encode-snapshot; snapshot)
+    if decoded != none
+        assert; (prediction.reconcile; move decoded)
+    else
+        throw instance test-failure; 'Authority emitted a malformed snapshot'
+
+private function step-many; room mutable ref duel-authority, steps int64
+    index int64 = 0
+    while index < steps
+        room.step;
+        index = index + 1
+
+function test-prediction-replays-only-unacknowledged-steps;
+    room = instance duel-authority;
+    client = instance duel-prediction;
+    join; room, client, 1
+    room.step;
+    reconcile; client, (room.snapshot;)
+    send; room, client, 0.0, 1.0
+    delayed = client.prepare-input; 1.0, 0.0, false
+    client.sent; delayed
+    # Local movement precedes the server. It includes an input not yet delivered.
+    assert-near; client.x, (1.0 / 6.0), 0.000001
+    assert-near; client.z, (4.0 - 1.0 / 6.0), 0.000001
+    room.step;
+    one = room.snapshot;
+    assert-equal-int; one.p1.last-seq, 1
+    assert-near; one.p1.z, 4.0, 0.000001
+    reconcile; client, move one
+    assert-near; client.x, (1.0 / 6.0), 0.000001
+    assert-near; client.z, (4.0 - 1.0 / 6.0), 0.000001
+    room.step;
+    idle = room.snapshot;
+    assert-equal-int; idle.p1.last-seq, 1
+    assert-near; idle.p1.x, (1.0 / 6.0), 0.000001
+    reconcile; client, move idle
+    assert-near; client.z, (4.0 - 1.0 / 6.0), 0.000001
+    assert; (room.input; 1, delayed)
+    send; room, client, 0.0, 1.0
+    assert-near; client.x, (2.0 / 6.0), 0.000001
+    room.step;
+    two = room.snapshot;
+    assert-equal-int; two.p1.last-seq, 3
+    assert-near; two.p1.x, (2.0 / 6.0), 0.000001
+    assert-near; two.p1.z, (4.0 - 1.0 / 6.0), 0.000001
+    reconcile; client, move two
+    assert-near; client.x, (2.0 / 6.0), 0.000001
+    assert-near; client.z, (4.0 - 1.0 / 6.0), 0.000001
+    # Simulate an ingress drop (e.g. a full authority queue), then a newer ack.
+    dropped = client.prepare-input; 0.0, 1.0, false
+    client.sent; move dropped
+    send; room, client, 0.0, 0.0
+    assert-near; client.x, (3.0 / 6.0), 0.000001
+    room.step;
+    settled = room.snapshot;
+    assert-equal-int; settled.p1.last-seq, 5
+    reconcile; client, move settled
+    assert-near; client.x, (2.0 / 6.0), 0.000001
+
+function test-stalled-link-cannot-bank-a-movement-burst;
+    room = instance duel-authority;
+    client = instance duel-prediction;
+    join; room, client, 1
+    step-many; room, 20
+    ready = room.snapshot;
+    seq int64 = 1
+    while seq <= 8
+        input = instance duel-input; client.session, seq, ready.tick, 0.0, 1.0, 0.0, 0.0, false
+        assert; (room.input; 1, input)
+        seq = seq + 1
+    overflow = instance duel-input; client.session, seq, ready.tick, 0.0, 1.0, 0.0, 0.0, false
+    assert; not (room.input; 1, overflow)
+    room.step;
+    burst = room.snapshot;
+    assert-equal-int; burst.p1.last-seq, 2
+    assert-near; burst.p1.x, (2.0 / 6.0), 0.000001
+    room.step;
+    steady = room.snapshot;
+    assert-equal-int; steady.p1.last-seq, 3
+    assert-near; steady.p1.x, (3.0 / 6.0), 0.000001
+    step-many; room, 12
+    drained = room.snapshot;
+    assert-equal-int; drained.p1.last-seq, 8
+    assert-near; drained.p1.x, (8.0 / 6.0), 0.000001
+
+private function take-witness hit-report; client mutable ref duel-prediction
+    witness = client.pending-report;
+    if witness != none
+        client.report-sent;
+        return witness
+    throw instance test-failure; 'Expected a predicted hit report'
+
+function test-clients-predict-bolt-and-witness-authoritative-kill;
+    room = instance duel-authority;
+    shooter = instance duel-prediction;
+    victim = instance duel-prediction;
+    join; room, shooter, 1
+    join; room, victim, 2
+    room.step;
+    reconcile; shooter, (room.snapshot;)
+    reconcile; victim, (room.snapshot;)
+    tick int64 = 1
+    while tick <= 6
+        send; room, shooter, 0.0, 1.0
+        send; room, victim, 0.0, -1.0
+        room.step;
+        tick = tick + 1
+        reconcile; shooter, (room.snapshot;)
+        reconcile; victim, (room.snapshot;)
+    send; room, shooter, 0.0, 0.0, true
+    assert-equal-int; shooter.bolts.length, 1
+    assert; (ref shooter.bolts[0]).visible
+    assert; not (ref shooter.bolts[0]).replicated
+    assert-equal-int; (room.snapshot;).bolts.length, 0
+    assert; (shooter.pending-report;) == none
+    room.step;
+    reconcile; shooter, (room.snapshot;)
+    reconcile; victim, (room.snapshot;)
+    assert-equal-int; shooter.bolts.length, 1
+    assert; (ref shooter.bolts[0]).replicated
+    assert; (ref victim.bolts[0]).replicated
+    while tick < 23
+        room.step;
+        tick = tick + 1
+        reconcile; shooter, (room.snapshot;)
+        reconcile; victim, (room.snapshot;)
+    # Both clients see the next segment hit at tick 25 before authority does.
+    first = take-witness; shooter
+    second = take-witness; victim
+    assert-equal-string; first.kind, 'S'
+    assert-equal-string; second.kind, 'V'
+    assert-equal-int; first.tick, 25
+    assert-equal-int; second.tick, 25
+    assert-equal-string; (room.report; 1, first), 'pending'
+    assert-equal-string; (room.report; 2, second), 'pending'
+    assert-equal-int; (room.snapshot;).p1.score, 0
+    assert; victim.alive
+    room.step;
+    reconcile; shooter, (room.snapshot;)
+    reconcile; victim, (room.snapshot;)
+    assert; (shooter.pending-report;) == none
+    assert; (victim.pending-report;) == none
+    assert; (room.report-confirmed; 1, first.shot-seq, 'S')
+    assert; (room.report-confirmed; 1, second.shot-seq, 'V')
+    assert-equal-int; shooter.score, 1
+    assert; not victim.alive
+    assert-equal-int; shooter.kill-owner, 1
+    assert-equal-int; victim.kill-victim, 2
+    assert-equal-int; victim.kill-tick, 25
+    assert-equal-int; shooter.bolts.length, 0
+    impact = victim.kill-position
+    if impact != none
+        assert-near; impact.x, 1.0, 0.000001
+    else
+        throw instance test-failure; 'Missing authoritative impact position'
+
+function test-fire-cooldown-replays-across-coalesced-commands;
+    room = instance duel-authority;
+    shooter = instance duel-prediction;
+    victim = instance duel-prediction;
+    join; room, shooter, 1
+    join; room, victim, 2
+    room.step;
+    reconcile; shooter, (room.snapshot;)
+    send; room, shooter, 0.0, 1.0, true
+    too-soon = shooter.prepare-input; 0.0, 1.0, true
+    assert; not too-soon.fire
+    assert; (room.input; 1, too-soon)
+    shooter.sent; move too-soon
+    room.step;
+    launch = room.snapshot;
+    assert-equal-int; launch.p1.last-seq, 2
+    assert-equal-int; launch.bolts.length, 1
+    assert-near; (ref launch.bolts[0]).x, (1.0 / 6.0), 0.000001
+    assert-near; launch.p1.x, (2.0 / 6.0), 0.000001
+    reconcile; shooter, move launch
+    seq int64 = 3
+    cooldown = fire-cooldown;
+    while seq < cooldown
+        send; room, shooter, 0.0, 0.0
+        room.step;
+        reconcile; shooter, (room.snapshot;)
+        seq = seq + 1
+    delayed = shooter.prepare-input; 0.0, 0.0, true
+    assert; not delayed.fire
+    shooter.sent; delayed
+    room.step;
+    idle = room.snapshot;
+    assert-equal-int; idle.p1.last-seq, (cooldown - 1)
+    reconcile; shooter, move idle
+    # Replaying the one outstanding command makes a fresh pulse eligible.
+    assert; (room.input; 1, delayed)
+    fresh = shooter.prepare-input; 0.0, 0.0, true
+    assert; fresh.fire
+    assert; (room.input; 1, fresh)
+    shooter.sent; fresh
+    assert-equal-int; shooter.bolts.length, 2
+    assert; not (ref shooter.bolts[1]).replicated
+    room.step;
+    accepted = room.snapshot;
+    assert-equal-int; accepted.p1.last-seq, fresh.seq
+    assert-equal-int; accepted.bolts.length, 1
+    assert-equal-int; (ref accepted.bolts[0]).seq, fresh.seq
+    accepted-tick = accepted.tick
+    reconcile; shooter, move accepted
+    assert-equal-int; shooter.bolts.length, 1
+    assert; (ref shooter.bolts[0]).replicated
+    forged = instance duel-input; shooter.session, 1000, accepted-tick, 0.0, 0.0, 0.0, 0.0, true
+    assert; (room.input; 1, forged)
+    room.step;
+    denied = room.snapshot;
+    assert-equal-int; denied.p1.last-seq, forged.seq
+    assert-equal-int; denied.bolts.length, 1
+    assert-equal-int; (ref denied.bolts[0]).seq, fresh.seq
