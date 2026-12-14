@@ -36,7 +36,7 @@ private class observatory-state
 private class observatory-run
     current (shared ref observatory-state)|none = none
 
-private function update-sky throws scene-error; state shared ref observatory-state
+private function update-sky; state shared ref observatory-state
     clock observatory-clock = state.clock
     site observer-site = state.site
     direction = solar-direction; clock, site
