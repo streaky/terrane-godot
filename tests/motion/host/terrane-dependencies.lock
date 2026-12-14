@@ -141,7 +141,6 @@ dependencies = [
  "godot",
  "godot-core",
  "godot-ffi",
- "godot-macros",
 ]
 
 [[package]]

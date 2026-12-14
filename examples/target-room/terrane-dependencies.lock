@@ -151,7 +151,6 @@ dependencies = [
  "godot",
  "godot-core",
  "godot-ffi",
- "godot-macros",
  "socket2",
 ]
 
