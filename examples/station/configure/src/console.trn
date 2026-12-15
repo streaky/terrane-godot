@@ -84,8 +84,7 @@ function write-overlay; writer ref godot-text-writer
     style-order-button; writer, waypoint, '01   Dispatch to green waypoint', (color; 0.61, 1.0, 0.77), 'right', island
     writer.node; (island.node-name;), 'Button', (island.parent-path;)
     style-order-button; writer, island, '02   Dispatch to red island', (color; 1.0, 0.68, 0.63), 'left', waypoint
-    replay-control = replay-member;
-    place-view-member; writer, replay-control
+    place-view-member; writer, (replay-member;)
     writer.property; 'visible', (gd-bool; false)
     offsets; writer, 586.0, 86.0, 770.0, 119.0
     writer.property; 'text', (gd-string; 'Replay dispatch')

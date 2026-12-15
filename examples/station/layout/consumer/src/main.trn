@@ -10,9 +10,9 @@ function main;
         request = read-request;
         root = selected; request, 'callable'
         try
-            members = list; (waypoint-member;), (replay-member;)
-            console = station-console;
-            source = generate-scene-view; 'generated/station-console', 'station-console-view', 'bind-station-console', members, console
+            source = generate-scene-view;
+                'generated/station-console', 'station-console-view', 'bind-station-console',
+                (list; (waypoint-member;), (replay-member;)), (station-console;)
             emit-source; 'view', source
         catch scene-authoring-error as error
             emit-error; root, error.message

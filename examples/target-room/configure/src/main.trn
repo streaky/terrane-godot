@@ -32,7 +32,6 @@ function main;
         descriptor = instance extension-descriptor; 'terrane_godot_init', (instance extension-version; 4, 7), (list; library)
         write-extension-descriptor; emit, descriptor
     else if selector == 'target-room'
-        writer = instance godot-text-writer; emit
-        write-target-room; writer
+        write-target-room; (instance godot-text-writer; emit)
     else
         throw scene-authoring-error; 'unknown Target Room artifact: ' + selector

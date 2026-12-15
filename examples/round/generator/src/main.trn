@@ -23,8 +23,7 @@ private function write-relay; write function from string to none throws scene-au
             (instance scene-point-2d; 0.0, 17.0),
             (instance scene-point-2d; -13.0, 0.0)
     signal = instance authored-node-2d; 'Signal', diamond, '.'
-    nodes = list; root, signal
-    write-scene-2d; write, nodes
+    write-scene-2d; write, (list; root, signal)
 
 private function write-dispatch-theme; write function from string to none throws scene-authoring-error, file project-file-ref
     body-size int32 = 18

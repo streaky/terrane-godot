@@ -34,7 +34,6 @@ function main;
         descriptor = instance extension-descriptor; 'terrane_godot_init', (instance extension-version; 4, 7), (list; library)
         write-extension-descriptor; emit, descriptor
     else if selector == 'workbench'
-        writer = instance godot-text-writer; emit
-        write-workbench; writer
+        write-workbench; (instance godot-text-writer; emit)
     else
         throw scene-authoring-error; 'unknown Terrain Workbench artifact: ' + selector

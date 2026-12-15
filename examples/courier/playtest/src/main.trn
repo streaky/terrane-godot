@@ -86,8 +86,7 @@ private function start throws playtest-error; seen shared ref observation
     expect-hold; seen, seen.giver-grip, 'the giver grip at spawn'
 
 private function record-idle bool throws playtest-error; seen shared ref observation
-    hand = grip-offset; seen
-    movement = drift-from; hand, seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
+    movement = drift-from; (grip-offset; seen), seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
     if movement > seen.idle-excursion
         seen.idle-excursion = movement
     receiver = (pose-3d; seen.receiver-grip).origin
@@ -291,8 +290,7 @@ private function expect-reset throws playtest-error; seen shared ref observation
     expect-hold; seen, seen.giver-grip, 'the giver grip after reset'
 
 private function expect-giver-idle throws playtest-error; seen shared ref observation
-    hand = grip-offset; seen
-    movement = drift-from; hand, seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
+    movement = drift-from; (grip-offset; seen), seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
     require; movement < seen.idle-excursion + 0.0025, 'The giver reach did not fade back to idle'
 
 private function reposition-for-retry; giver int64, x float64, y float64, z float64

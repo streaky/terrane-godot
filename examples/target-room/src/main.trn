@@ -198,8 +198,7 @@ private function show-menu throws scene-error; room shared ref room-state, statu
         room.flash.set-visible; false
         room.impact.set-visible; false
         for index in (range; 0, room.shown-bolts)
-            visual = room.bolts[index]
-            visual.set-visible; false
+            room.bolts[index].set-visible; false
         room.shown-bolts = 0
         room.shown-opponent = false
         room.shown-kill = 0
@@ -266,8 +265,7 @@ private function render-bolts throws scene-error; room shared ref room-state, cl
                 visual.set-visible; true
             index = index + 1
     for leftover in (range; index, room.shown-bolts)
-        visual = room.bolts[leftover]
-        visual.set-visible; false
+        room.bolts[leftover].set-visible; false
     room.shown-bolts = index
 
 private function render-hud throws scene-error; room shared ref room-state, client shared ref duel-prediction, now int, active bool

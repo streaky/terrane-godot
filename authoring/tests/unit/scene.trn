@@ -49,24 +49,17 @@ function test-invalid-tree-does-not-reach-sink;
     group = instance authored-node-2d; 'Group', plain, 'Wing'
     empty list of authored-node-2d = list;
     expect-tree-error; empty, 'a scene needs a root node'
-    rootless = list; wing
-    expect-tree-error; rootless, 'parent of Wing must precede it: .'
-    extra-root = list; root, root
-    expect-tree-error; extra-root, 'a scene can have only one root node'
-    forward-parent = list; root, group, wing
-    expect-tree-error; forward-parent, 'parent of Group must precede it: Wing'
-    duplicate = list; root, wing, group, group
-    expect-tree-error; duplicate, 'duplicate node path: Wing/Group'
+    expect-tree-error; (list; wing), 'parent of Wing must precede it: .'
+    expect-tree-error; (list; root, root), 'a scene can have only one root node'
+    expect-tree-error; (list; root, group, wing), 'parent of Group must precede it: Wing'
+    expect-tree-error; (list; root, wing, group, group), 'duplicate node path: Wing/Group'
     compound-child = instance authored-node-2d; 'Wing/Group', plain, '.'
-    invalid-name-tree = list; root, compound-child
-    expect-tree-error; invalid-name-tree, 'invalid Godot node name: Wing/Group'
+    expect-tree-error; (list; root, compound-child), 'invalid Godot node name: Wing/Group'
     tab-child = instance authored-node-2d; "Wing\tGroup", plain, '.'
-    tab-name-tree = list; root, tab-child
-    expect-tree-error; tab-name-tree, 'control character in Godot node name'
+    expect-tree-error; (list; root, tab-child), 'control character in Godot node name'
     invalid-behavior = instance authored-node-kind-2d::physics; binding = (instance physics-binding-2d; 'step fast')
     invalid-key = instance authored-node-2d; 'Actor', invalid-behavior, '.'
-    invalid-key-tree = list; root, invalid-key
-    expect-tree-error; invalid-key-tree, 'invalid behavior key: step fast'
+    expect-tree-error; (list; root, invalid-key), 'invalid behavior key: step fast'
 
 function test-scene-node-ref-paths;
     root = scene-root-ref;
