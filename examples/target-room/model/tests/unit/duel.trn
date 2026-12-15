@@ -18,8 +18,7 @@ private function advance; room mutable ref duel-authority, steps int64
         index = index + 1
 
 private function command bool; room mutable ref duel-authority, slot int64, session int64, seq int64, ack int64, forward float64, strafe float64, yaw float64, fire bool
-    value = instance duel-input; session, seq, ack, forward, strafe, yaw, 0.0, fire
-    return room.input; slot, value
+    return room.input; slot, (instance duel-input; session, seq, ack, forward, strafe, yaw, 0.0, fire)
 
 private function open-lane; room mutable ref duel-authority, first int64, second int64
     room.step;
@@ -39,7 +38,7 @@ private function finish-hit duel-snapshot; order string
     open-lane; room, first.session, second.session
     launch = room.snapshot;
     assert-equal-int; launch.bolts.length, 1
-    assert-near; (ref launch.bolts[0]).z, 4.0, 0.000001
+    assert-near; launch.bolts[0].z, 4.0, 0.000001
     advance; room, 14
     shooter = instance hit-report; first.session, 'S', 1, 7, 2, 25
     victim = instance hit-report; second.session, 'V', 1, 7, 2, 25

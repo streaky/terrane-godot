@@ -32,7 +32,6 @@ function main;
         descriptor = instance extension-descriptor; 'terrane_godot_init', (instance extension-version; 4, 7), (list; library)
         write-extension-descriptor; emit, descriptor
     else if selector == 'observatory'
-        writer = instance godot-text-writer; emit
-        write-observatory; writer
+        write-observatory; (instance godot-text-writer; emit)
     else
         throw scene-authoring-error; 'unknown Observatory artifact: ' + selector

@@ -13,8 +13,7 @@ private function expect-invalid-file; path string
 
 function test-logical-project-files;
     for path in (list; 'res://icon.png', 'res://nested/共有 icon.png')
-        file = instance project-file-ref; path
-        require-project-file; file, '.png'
+        require-project-file; (instance project-file-ref; path), '.png'
     for path in (list; 'icon.png', 'user://icon.png', 'res://', 'res://../icon.png', 'res://dir//icon.png', 'res://dir/./icon.png', 'res://dir\\icon.png', "res://icon\n.png")
         expect-invalid-file; path
 

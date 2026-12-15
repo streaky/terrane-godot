@@ -31,10 +31,8 @@ function main;
         writer.property; 'text', (gd-string; 'Play')
         place-view-member; writer, pivot
     else if selector == 'view'
-        members = list; play, pivot
-        emit; (generate-scene-view; 'scene-views-test', 'menu-view', 'bind-menu-view', members, root)
+        emit; (generate-scene-view; 'scene-views-test', 'menu-view', 'bind-menu-view', (list; play, pivot), root)
     else if selector == 'view-without-play'
-        members = list; pivot
-        emit; (generate-scene-view; 'scene-views-test', 'menu-view', 'bind-menu-view', members, root)
+        emit; (generate-scene-view; 'scene-views-test', 'menu-view', 'bind-menu-view', (list; pivot), root)
     else
         throw scene-authoring-error; 'unknown scene view fixture artifact: ' + selector

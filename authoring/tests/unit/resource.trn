@@ -9,7 +9,7 @@ private class resource-capture
 private function theme-asset theme-resource-ref; path string
     return instance theme-resource-ref; (instance project-file-ref; path)
 
-private function expect-theme-error; theme authored-theme, expected string
+private function expect-theme-error; theme ref authored-theme, expected string
     capture = shared ref (instance resource-capture;)
     sink = function; fragment string
         capture.text = capture.text + fragment
@@ -54,8 +54,7 @@ function test-theme-scene-references-are-typed-and-deduplicated;
     capture = shared ref (instance resource-capture;)
     sink = function; fragment string
         capture.text = capture.text + fragment
-    nodes = list; root, sidebar, footer
-    write-scene-2d; sink, nodes
+    write-scene-2d; sink, (list; root, sidebar, footer)
     expected = ''.concat;
         "[gd_scene format=3]\n",
         "\n[ext_resource type=\"Theme\" path=\"res://themes/Shared \\\"Highlight\\\".tres\" id=\"1_theme\"]\n",

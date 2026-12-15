@@ -156,8 +156,7 @@ private async function serve; listener relay-listener, impaired bool
         if scaled >= next-tick
             next-tick = scaled + 1000
         if advanced > 0 and ((first.ready;) or (second.ready;))
-            snapshot = room.snapshot;
-            message = encode-snapshot; snapshot
+            message = encode-snapshot; (room.snapshot;)
             first.publish; message, now
             second.publish; message, now
         _ = await clock::sleep; (duration::milliseconds; 2)

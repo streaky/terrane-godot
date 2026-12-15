@@ -28,8 +28,7 @@ private function write-motion-scene; write function from string to none throws s
             (instance scene-point-2d; 0.0, 19.0),
             (instance scene-point-2d; -19.0, 0.0)
     second-marker = instance authored-node-2d; 'Marker', second-geometry, second.name
-    nodes = list; root, first, first-marker, second, second-marker
-    write-scene-2d; write, nodes
+    write-scene-2d; write, (list; root, first, first-marker, second, second-marker)
 
 function main;
     args = arguments;

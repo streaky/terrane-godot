@@ -135,8 +135,7 @@ private class workbench
             this.west.rebuild; overlay
             this.east.rebuild; overlay
         else
-            chunks = dirty-chunks; this.overlay, overlay
-            this.rebuild-chunks; chunks, overlay
+            this.rebuild-chunks; (dirty-chunks; this.overlay, overlay), overlay
         this.profile = profile
         this.overlay = move overlay
         this.snapshot = move loaded.snapshot

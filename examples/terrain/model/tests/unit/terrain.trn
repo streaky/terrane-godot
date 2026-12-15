@@ -24,8 +24,7 @@ function test-authored-lane-and-relief;
     assert-equal-int; (height-units; base, 16, 16), -3
 
 function test-seam-brush-is-one-global-footprint;
-    base = empty-overlay;
-    raised = apply-brush; base, 16, 8, (instance brush-mode::raise;)
+    raised = apply-brush; (empty-overlay;), 16, 8, (instance brush-mode::raise;)
     assert-equal-int; (overlay-count; raised), 13
     assert-near; (height-metres; raised, 15, 8), 0.5, 0.00001
     assert-near; (height-metres; raised, 16, 8), 0.75, 0.00001
