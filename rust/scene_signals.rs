@@ -17,42 +17,18 @@ use godot::global::Error;
 use godot::prelude::*;
 use godot::sys::{self, GodotFfi};
 
-use crate::godot_bridge::{godot_text, nonempty_name as signal_name};
-use crate::scene_runtime::{live_scene_node, resolve, scene_active};
+use crate::scene_runtime::{live_scene_node, scene_active};
 
-pub(crate) fn define(emitter: i64, name: &str) -> bool {
-    let (Ok(mut object), Some(signal)) = (resolve(emitter), signal_name(name)) else {
-        return false;
-    };
-    if object.has_signal(&signal) {
-        return takes_string(&object, &signal);
-    }
-
+// The reflection API encodes each parameter as a Variant dictionary.
+pub(crate) fn declare_string(object: &mut Object, signal: &StringName) {
     let mut argument = VarDictionary::new();
     argument.set("name", "payload");
     argument.set("type", i64::from(VariantType::STRING.sys()));
     let arguments = VarArray::from(&[argument.to_variant()]);
     object
-        .add_user_signal_ex(&GString::from(&signal))
+        .add_user_signal_ex(&GString::from(signal))
         .arguments(&arguments)
         .done();
-    object.has_signal(&signal)
-}
-
-pub(crate) fn connect(
-    emitter: i64,
-    name: &str,
-    receiver: i64,
-    callback: Arc<dyn Fn(String) + Send + Sync>,
-) -> Option<i64> {
-    let mut object = resolve(emitter).ok()?;
-    let signal = signal_name(name)?;
-    resolve(receiver).ok()?;
-    if !takes_string(&object, &signal) {
-        return None;
-    }
-
-    connect_slot(&mut object, &signal, receiver, Callback::Text(callback))
 }
 
 pub(crate) fn link_void(receiver: i64, callback: Arc<dyn Fn() + Send + Sync>) -> Callable {
@@ -81,13 +57,13 @@ pub(crate) fn linked_serial(callable: &Callable) -> Option<i64> {
     callable_slot(callable).map(|slot| slot.serial)
 }
 
-fn connect_slot(
+pub(crate) fn connect_text(
     object: &mut Object,
     signal: &StringName,
     receiver: i64,
-    callback: Callback,
+    callback: Arc<dyn Fn(String) + Send + Sync>,
 ) -> Option<i64> {
-    let (serial, callable) = make_slot(receiver, callback);
+    let (serial, callable) = make_slot(receiver, Callback::Text(callback));
     (object.connect(signal, &callable) == Error::OK).then_some(serial)
 }
 
@@ -106,26 +82,8 @@ fn make_slot(receiver: i64, callback: Callback) -> (i64, Callable) {
     (serial, callable)
 }
 
-pub(crate) fn emit(emitter: i64, name: &str, payload: &str) -> bool {
-    let (Ok(mut object), Some(signal)) = (resolve(emitter), signal_name(name)) else {
-        return false;
-    };
-    if payload.contains('\0') || !takes_string(&object, &signal) {
-        return false;
-    }
-    // Godot returns ERR_UNAVAILABLE when a declared script/class signal has
-    // no connections. This is a successful send to an empty audience.
-    matches!(
-        object.emit_signal(&signal, &[godot_text(payload).to_variant()]),
-        Error::OK | Error::ERR_UNAVAILABLE
-    )
-}
-
-pub(crate) fn disconnect(emitter: i64, name: &str, serial: i64) -> bool {
-    let (Ok(mut object), Some(signal)) = (resolve(emitter), signal_name(name)) else {
-        return false;
-    };
-    for connection in object.get_signal_connection_list(&signal).iter_shared() {
+pub(crate) fn disconnect(object: &mut Object, signal: &StringName, serial: i64) -> bool {
+    for connection in object.get_signal_connection_list(signal).iter_shared() {
         let Some(callable) = connection
             .get("callable")
             .and_then(|value| value.try_to::<Callable>().ok())
@@ -136,14 +94,14 @@ pub(crate) fn disconnect(emitter: i64, name: &str, serial: i64) -> bool {
             // Godot snapshots the current connections for emission. Inactivate
             // this slot as well so a snapshot cannot invoke it after disconnect.
             slot.active.store(false, Ordering::Relaxed);
-            object.disconnect(&signal, &callable);
+            object.disconnect(signal, &callable);
             return true;
         }
     }
     false
 }
 
-fn takes_string(object: &Object, signal: &StringName) -> bool {
+pub(crate) fn takes_string(object: &Object, signal: &StringName) -> bool {
     if !object.has_signal(signal) {
         return false;
     }

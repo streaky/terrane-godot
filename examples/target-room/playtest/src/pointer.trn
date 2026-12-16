@@ -1,45 +1,17 @@
 namespace target-room-playtest
 
 from /core/errors import throwable
-from /streaky/godot-playtest import current-scene, key, key-escape, key-w, mouse-button, mouse-captured, mouse-motion, physics-frame, playtest-pose-3d, playtest-timeline, pose-3d, text, visible-3d
+from /streaky/godot-playtest import
+    application-focus-out, child-of-class, current-scene, key, key-escape, key-w, mouse-button,
+    mouse-captured, mouse-hidden, mouse-mode, mouse-motion, physics-frame, playtest-error,
+    playtest-pose-3d, playtest-timeline, pose-3d, set-mouse-mode, set-paused, text, visible-3d
 
-private function external-mode; captured bool, hidden bool = false
-    # Test-only bypass of scene-pointer: model an independent Godot caller.
-    # The minimal binding does not project these mouse modes into Terrane;
-    # replace this bridge when the playtest can set them through projection.
-    rust
-        use ::godot::classes::{Input, input::MouseMode};
-        use ::godot::obj::Singleton;
-        Input::singleton().set_mouse_mode(if captured { MouseMode::CAPTURED } else if hidden { MouseMode::HIDDEN } else { MouseMode::VISIBLE });
-
-private function mouse-hidden bool;
-    # Read the exact mode rather than just "not captured". Remove when the
-    # test can compare the projected Godot mouse mode from Terrane.
-    return rust
-        use ::godot::classes::{Input, input::MouseMode};
-        use ::godot::obj::Singleton;
-        Input::singleton().get_mouse_mode() == MouseMode::HIDDEN
-
-private function pointer-focus-out; scene int64
+private function pointer-focus-out throws playtest-error; scene int64
     # Notify only the pointer listener so the keyboard callback cannot hide a
     # missing pointer interruption callback by clearing the same game state.
-    # Remove when the test can target a node with projected Godot notifications.
-    rust
-        use ::godot::{classes::Node, obj::{Gd, InstanceId}};
-        const APPLICATION_FOCUS_OUT: i32 = 2017; // Node.NOTIFICATION_APPLICATION_FOCUS_OUT
-        let root = Gd::<Node>::try_from_instance_id(InstanceId::from_i64(scene)).unwrap();
-        let mut pointer = root.get_children().iter_shared()
-            .find(|child| child.is_class("TerranePointerListener"))
-            .expect("Light Relay pointer listener was not attached");
-        pointer.propagate_notification(APPLICATION_FOCUS_OUT);
-
-private function set-tree-paused; scene int64, paused bool
-    # The playtest must pause the real SceneTree so Godot delivers PAUSED.
-    # Replace this with a playtest SceneTree pause setter when available.
-    rust
-        use ::godot::{classes::Node, obj::{Gd, InstanceId}};
-        let root = Gd::<Node>::try_from_instance_id(InstanceId::from_i64(scene)).unwrap();
-        root.get_tree().set_pause(paused);
+    pointer = child-of-class; scene, 'TerranePointerListener'
+    require; pointer != 0, 'Light Relay pointer listener was not attached'
+    application-focus-out; pointer
 
 private class pointer-probe
     x float64 = 0.0
@@ -130,13 +102,13 @@ private function plan-interruption; plan mutable ref playtest-timeline, pause-tr
         # model the input the game loses while focus is away or the tree paused.
         mouse-button; true
         if pause-tree
-            set-tree-paused; (current-scene;), true
+            set-paused; true
         else
             pointer-focus-out; (current-scene;)
         require; not (mouse-captured;), 'The pointer stayed captured after ' + reason
     awaken = function;
         if pause-tree
-            set-tree-paused; (current-scene;), false
+            set-paused; false
     released = function;
         require; not (mouse-captured;), 'The pointer recaptured on its own after ' + reason
         still; probe, 'while interrupted by ' + reason
@@ -163,7 +135,8 @@ private function plan-pointer-capture; plan mutable ref playtest-timeline
     claim = function;
         require; not (mouse-captured;), 'Duel grabbed the pointer before Engage'
         remember; probe
-        external-mode; true
+        # Model an independent caller bypassing the game's scene-pointer.
+        set-mouse-mode; mouse-mode::captured
         require; (mouse-captured;), 'The external caller failed to capture'
         activate; 'HUD/Engage'
     try-input = function;
@@ -176,7 +149,7 @@ private function plan-pointer-capture; plan mutable ref playtest-timeline
         silent; 'using external capture'
     acquire = function;
         key; (key-w;), false
-        external-mode; false, hidden = true
+        set-mouse-mode; mouse-mode::hidden
         require; (mouse-hidden;), 'The external caller failed to hide the pointer'
         activate; 'HUD/Engage'
     look = function;
@@ -188,7 +161,7 @@ private function plan-pointer-capture; plan mutable ref playtest-timeline
         mouse-motion; -64.0, 0.0
     displace = function;
         still; probe, 'after reversing the captured motion'
-        external-mode; false
+        set-mouse-mode; mouse-mode::visible
     restore = function;
         require; (mouse-hidden;), 'Escape did not restore the original hidden mode after recovering capture'
         click;
@@ -200,7 +173,7 @@ private function plan-pointer-capture; plan mutable ref playtest-timeline
         silent; 'after Escape'
     resume = function;
         key; (key-w;), false
-        external-mode; false
+        set-mouse-mode; mouse-mode::visible
         resume-capture;
     active = function;
         require; (mouse-captured;), 'Resume did not retain capture'

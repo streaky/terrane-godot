@@ -1,6 +1,8 @@
 namespace streaky/godot
 
 from /core/errors import throwable
+from /deps/godot/classes import SceneTree as native-ui-scene-tree
+from /deps/godot/global import Error as native-error
 
 # A request from the scene callback. A scene change is complete only when the
 # callback observes the replacement root, not when the request is accepted.
@@ -35,3 +37,19 @@ public function run-embedded none throws embedded-error; engine-library string, 
     if failure != none
         throw instance embedded-error; failure
     return none
+
+# The host dispatches outside the scene-changed signal, after the callback
+# has returned and before the next engine iteration.
+private function apply-embedded-action string|none; tree mutable ref native-ui-scene-tree, action embedded-action
+    match move action
+        case embedded-action::keep-running
+            return none
+        case embedded-action::quit
+            tree.quit;
+            return none
+        case embedded-action::change-scene; path
+            status native-error = tree.change_scene_to_file; path
+            if (status.ord;) != ((native-error::OK).ord;)
+                return rust
+                    Some(format!("Godot could not change scene to '{path}': {status:?}"))
+            return none

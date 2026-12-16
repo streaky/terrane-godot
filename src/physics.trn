@@ -1,7 +1,7 @@
 namespace streaky/godot
 
 from /deps/godot/builtin import Vector2 as native-vector
-from /deps/godot/classes import Node2D as native-node
+from /deps/godot/classes import Node2D as native-node-2d
 
 # Called with scoped borrows of the registered class's Godot base. Access to
 # that base remains with the host hook; the ordinary engine calls are projected.
@@ -23,11 +23,11 @@ public function register-physics-2d; name string, tick function from physics-pos
     rust
         crate::godot_bridge::register_physics_2d(name, tick);
 
-private function read-physics-position physics-position-2d; node ref native-node
+private function read-physics-position physics-position-2d; node ref native-node-2d
     position native-vector = node.get_position;
     return instance physics-position-2d; position.x, position.y
 
-private function write-physics-position; node mutable ref native-node, position physics-position-2d
+private function write-physics-position; node mutable ref native-node-2d, position physics-position-2d
     x float32 = position.x.coerce.lossy; float32
     y float32 = position.y.coerce.lossy; float32
     next native-vector = native-vector::new; x, y

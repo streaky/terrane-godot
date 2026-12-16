@@ -35,8 +35,7 @@ private function probe throws scene-error; root scene-node-3d, command string
     else if command == 'spacing'
         update-grid-chunk; west, west-shape, 3, 2, 0.0, west-heights
     else if command == 'nan'
-        nan float64 = rust
-            f64::NAN
+        nan = float64.minimum.square-root;
         heights list of float64 = list; 0.0, 0.0, 0.0, 0.125, 0.25, nan
         update-grid-chunk; west, west-shape, 3, 2, 0.5, heights
     else if command == 'wrong-class'

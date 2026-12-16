@@ -1,5 +1,9 @@
 namespace streaky/godot
 
+from /deps/godot/builtin import Rid as native-rid, Transform3D as native-transform-3d, Variant as native-variant, Vector3 as native-vector-3d
+from /deps/godot/classes import Node as native-node, Node3D as native-node-3d, Object as native-object
+from /deps/godot/obj import Gd as native-gd
+
 # Rigid physics operations require a live in-tree RigidBody3D and a
 # register-spatial-physics callback.
 # Vectors returned as point samples and ray hits are in world coordinates.
@@ -19,15 +23,64 @@ public class physics-ray-hit-3d
         this.position = position
         this.velocity = velocity
 
+private function resolve-rigid-body (native-gd of native-node-3d) throws scene-error; id int64
+    require-scene-thread;
+    fixed bool = rust
+        crate::rigid_physics::in_fixed_step()
+    if not fixed
+        throw instance scene-error; 'Rigid physics operations require a registered spatial physics callback'
+    node = resolve-attached-spatial-node; id
+    candidate = ref node
+    rigid bool = rust
+        candidate.is_class("RigidBody3D")
+    if not rigid
+        throw instance scene-error; 'Node3D ' + id + ' is not a RigidBody3D'
+    return move node
+
+# PhysicsServer3D lends this state only during the synchronized step.
+private function direct-body-state (native-gd of native-object) throws scene-error; rid native-rid
+    singleton (native-gd of native-object)|none = rust
+        use godot::obj::Singleton;
+        godot::classes::Engine::singleton().get_singleton("PhysicsServer3D")
+    server native-gd of native-object
+    if singleton != none
+        server = singleton
+    else
+        throw instance scene-error; 'PhysicsServer3D singleton is unavailable'
+    result godot-scene-outcome of native-variant = rust
+        use godot::meta::ToGodot;
+        crate::scene_runtime::outcome(crate::godot_bridge::invoke(&mut server, "body_get_direct_state", &[rid.to_variant()]))
+    state = scene-value; move result
+    if state.is_nil;
+        throw instance scene-error; 'Physics body has no direct body state'
+    converted godot-scene-outcome of (native-gd of native-object) = rust
+        crate::scene_runtime::outcome(state.try_to().map_err(|err| format!("body_get_direct_state returned an unexpected value: {err}")))
+    return scene-value; move converted
+
 # Measure a point fixed to a rigid body in the synchronized physics snapshot.
 public function rigid-point-3d physics-point-3d throws scene-error; body scene-node-3d, local-point scene-vector-3d
-    id = body.identity;
+    node = resolve-rigid-body; (body.identity;)
     point = to-native-vector-3d; local-point
-    # PhysicsServer3D and its borrowed body state are not in the minimal projection.
-    result godot-scene-outcome of physics-point-3d = rust
-        use crate::scene_runtime::outcome;
-        outcome(crate::rigid_physics::rigid_point(id, point))
-    return scene-value; move result
+    if not (point.is_finite;)
+        throw instance scene-error; 'Rigid-body local point must be finite in Godot coordinates'
+    rid-result godot-scene-outcome of native-rid = rust
+        crate::scene_runtime::outcome(crate::godot_bridge::read(&mut node, "get_rid", &[]))
+    direct = direct-body-state; (scene-value; move rid-result)
+    state = mutable ref direct
+    pose-result godot-scene-outcome of native-transform-3d = rust
+        crate::scene_runtime::outcome(crate::godot_bridge::read(state, "get_transform", &[]))
+    pose = scene-value; move pose-result
+    # Godot calls this world-oriented offset from the origin a local position.
+    # The backend accounts for center of mass, rotation and moving surfaces.
+    offset native-vector-3d = rust
+        pose.basis * point
+    position native-vector-3d = rust
+        pose.origin + offset
+    speed-result godot-scene-outcome of native-vector-3d = rust
+        use godot::meta::ToGodot;
+        crate::scene_runtime::outcome(crate::godot_bridge::read(state, "get_velocity_at_local_position", &[offset.to_variant()]))
+    velocity = scene-value; move speed-result
+    return instance physics-point-3d; (from-native-vector-3d; position), (from-native-vector-3d; velocity)
 
 # Cast a single world-space ray against physics bodies in the mask, excluding
 # body itself. Hit velocity is the contacted surface's velocity at that point,
@@ -35,23 +88,67 @@ public function rigid-point-3d physics-point-3d throws scene-error; body scene-n
 # Mask out colliders without direct body state (such as SoftBody3D); a hit
 # on one raises scene-error rather than supplying a made-up velocity or a miss.
 public function cast-body-ray-3d physics-ray-hit-3d|none throws scene-error; body scene-node-3d, from-point scene-vector-3d, to-point scene-vector-3d, mask int64
-    id = body.identity;
+    handle = resolve-rigid-body; (body.identity;)
+    node mutable ref native-node-3d = rust
+        &mut *handle
     start = to-native-vector-3d; from-point
     end = to-native-vector-3d; to-point
-    # World, ray query parameters, and direct-state objects are omitted by the minimal bindings.
-    result godot-scene-outcome of (physics-ray-hit-3d|none) = rust
-        use crate::scene_runtime::outcome;
-        outcome(crate::rigid_physics::cast_ray(id, start, end, mask))
-    return scene-value; move result
+    validate-ray; start, end, mask
+    rid-result godot-scene-outcome of native-rid = rust
+        crate::scene_runtime::outcome(crate::godot_bridge::read(node, "get_rid", &[]))
+    own-rid = scene-value; move rid-result
+    result = query-ray; node, start, end, mask, own-rid
+    hit = ref result
+    if hit.is_empty;
+        return none
+    # A server-created collider may have no Object. In that case only the
+    # direct-state lookup can tell us whether the RID is supported.
+    soft-body bool = rust
+        hit.get("collider")
+            .and_then(|value| value.try_to::<godot::obj::Gd<godot::classes::Object>>().ok())
+            .is_some_and(|object| object.is_class("SoftBody3D"))
+    if soft-body
+        throw instance scene-error; 'Ray hit a SoftBody3D; exclude its collision layer from the ray mask'
+    position-result godot-scene-outcome of native-vector-3d = rust
+        crate::scene_runtime::outcome(crate::rigid_physics::ray_field(hit, "position"))
+    position = scene-value; move position-result
+    collider-result godot-scene-outcome of native-rid = rust
+        crate::scene_runtime::outcome(crate::rigid_physics::ray_field(hit, "rid"))
+    direct = direct-body-state; (scene-value; move collider-result)
+    state = mutable ref direct
+    pose-result godot-scene-outcome of native-transform-3d = rust
+        crate::scene_runtime::outcome(crate::godot_bridge::read(state, "get_transform", &[]))
+    pose = scene-value; move pose-result
+    offset native-vector-3d = rust
+        position - pose.origin
+    speed-result godot-scene-outcome of native-vector-3d = rust
+        use godot::meta::ToGodot;
+        crate::scene_runtime::outcome(crate::godot_bridge::read(state, "get_velocity_at_local_position", &[offset.to_variant()]))
+    velocity = scene-value; move speed-result
+    return instance physics-ray-hit-3d; (from-native-vector-3d; position), (from-native-vector-3d; velocity)
 
 # Apply a force for this step (not an impulse) at a world-space point.
 public function apply-body-force-3d throws scene-error; body scene-node-3d, force scene-vector-3d, world-point scene-vector-3d
-    id = body.identity;
+    handle = resolve-rigid-body; (body.identity;)
+    node = mutable ref handle
     direction = to-native-vector-3d; force
     point = to-native-vector-3d; world-point
-    # RigidBody3D is omitted by the minimal bindings.
+    if not (direction.is_finite;)
+        throw instance scene-error; 'Rigid-body force must be finite in Godot coordinates'
+    if not (point.is_finite;)
+        throw instance scene-error; 'World force point must be finite in Godot coordinates'
+    # Use the origin the solver sees, not a pending SceneTree transform.
+    rid-result godot-scene-outcome of native-rid = rust
+        crate::scene_runtime::outcome(crate::godot_bridge::read(node, "get_rid", &[]))
+    state = direct-body-state; (scene-value; move rid-result)
+    pose-result godot-scene-outcome of native-transform-3d = rust
+        crate::scene_runtime::outcome(crate::godot_bridge::read(&mut state, "get_transform", &[]))
+    pose = scene-value; move pose-result
+    offset native-vector-3d = rust
+        point - pose.origin
     failure string|none = rust
-        crate::rigid_physics::apply_force(id, direction, point).err()
+        use godot::meta::ToGodot;
+        crate::godot_bridge::invoke(node, "apply_force", &[direction.to_variant(), offset.to_variant()]).err()
     check-scene-failure; failure
 
 # Teleport the body to a finite pose with a right-handed orthonormal basis,
@@ -59,15 +156,48 @@ public function apply-body-force-3d throws scene-error; body scene-node-3d, forc
 # linear and angular velocities without changing freezing. Reset before
 # issuing forces for the new pose.
 public function reset-rigid-body-3d throws scene-error; body scene-node-3d, pose scene-pose-3d
-    id = body.identity;
+    handle = resolve-rigid-body; (body.identity;)
     transform = to-native-pose-3d; pose
-    failure string|none = rust
-        crate::rigid_physics::reset(id, transform).err()
-    check-scene-failure; failure
+    if not (valid-reset-pose; transform)
+        throw instance scene-error; 'Rigid-body reset requires a finite pose with a proper orthonormal basis'
+    node mutable ref native-node-3d = rust
+        &mut *handle
+    node.set_global_transform; transform
+    # Flush the notification so the server sees the teleport in this callback.
+    node.force_update_transform;
+    zero native-variant = rust
+        use godot::prelude::{ToGodot, Vector3};
+        Vector3::ZERO.to_variant()
+    velocity = ref zero
+    linear-failure string|none = rust
+        crate::godot_bridge::invoke(node, "set_linear_velocity", std::slice::from_ref(velocity)).err()
+    check-scene-failure; linear-failure
+    angular-failure string|none = rust
+        crate::godot_bridge::invoke(node, "set_angular_velocity", std::slice::from_ref(velocity)).err()
+    check-scene-failure; angular-failure
+    base mutable ref native-node = rust
+        &mut **node
+    base.reset_physics_interpolation;
+
+# Validate in Godot precision, after the callback and live-body checks.
+private function valid-reset-pose bool; pose native-transform-3d
+    if not (pose.is_finite;)
+        return false
+    x = pose.basis.col_a;
+    y = pose.basis.col_b;
+    z = pose.basis.col_c;
+    tolerance float32 = 0.0001
+    one float32 = 1.0
+    if (((x.dot; x) - one).absolute;) > tolerance or (((y.dot; y) - one).absolute;) > tolerance or (((z.dot; z) - one).absolute;) > tolerance
+        return false
+    if ((x.dot; y).absolute;) > tolerance or ((x.dot; z).absolute;) > tolerance or ((y.dot; z).absolute;) > tolerance
+        return false
+    return (pose.basis.determinant;) > 0.0
 
 # Freeze or unfreeze the body using its configured freeze mode.
 public function set-rigid-body-frozen-3d throws scene-error; body scene-node-3d, frozen bool
-    id = body.identity;
+    node = resolve-rigid-body; (body.identity;)
     failure string|none = rust
-        crate::rigid_physics::set_frozen(id, frozen).err()
+        use godot::meta::ToGodot;
+        crate::godot_bridge::invoke(&mut node, "set_freeze_enabled", &[frozen.to_variant()]).err()
     check-scene-failure; failure

@@ -59,8 +59,7 @@ private function probe string throws scene-error; nodes shared ref fixture-nodes
     else if command == 'negative-energy'
         set-directional-light-energy; nodes.light, -1.0
     else if command == 'infinite-color'
-        infinite float64 = rust
-            f64::INFINITY
+        infinite = float64.maximum.next-up;
         set-environment-ambient-color; nodes.world, (instance godot-render-color; 0.0, infinite, 0.0)
     else if command == 'wrong-light'
         set-directional-light-energy; nodes.omni, 1.25

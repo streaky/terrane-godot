@@ -14,8 +14,7 @@ private function probe string throws scene-error; owner scene-node-3d, command s
         case 'fire-peer'
             start-animation-one-shot; owner, 'PeerTree', 'Action'
         case 'not-finite'
-            amount float64 = rust
-                f64::NAN
+            amount = float64.minimum.square-root;
             set-animation-blend; owner, 'Tree', 'Movement', amount
         case 'outside-range'
             set-animation-blend; owner, 'Tree', 'Movement', 1.25

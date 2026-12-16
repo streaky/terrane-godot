@@ -48,7 +48,9 @@ The [Signal Run game logic](../examples/round/runtime/src/game.trn) combines sol
 
 ## Native boundary
 
-`rust/playable_physics.rs` owns the GDExtension lifecycle and input/physics virtual hooks, including the per-instance held input and the callback reference. It releases both on tree exit and clears the named registry on extension shutdown. The pinned minimal bindings omit `InputMap`, `PhysicsBody2D`, `KinematicCollision2D`, and `Area2D`; calls to these classes use checked dynamic dispatch on the scene thread. Terrane constructs the motion vector using the projected `Vector2` constructor. The native bridge can go away when Terrane can declare engine virtual hooks and hold their instance state and the needed engine methods are projected without requiring full bindings.
+[`src/playable-physics.trn`](../src/playable-physics.trn) tracks each player’s held sources, handles interruptions, and calculates the movement vector. It also validates the bodies and sensors used for movement and overlap queries. The minimal bindings omit `InputMap`, `InputEventKey`, `PhysicsBody2D`, `KinematicCollision2D`, and `Area2D`, so those operations use checked dynamic dispatch on the scene thread.
+
+[`rust/playable_physics.rs`](../rust/playable_physics.rs) registers the GDExtension class, decodes key properties and routes Godot’s virtual hooks to Terrane. It releases the player state and callback on tree exit and clears the named registry on extension shutdown. Removing this adapter requires projected key properties and Terrane support for engine virtual hooks that can safely reenter the controller during a tick.
 
 ## Move a 3D character
 

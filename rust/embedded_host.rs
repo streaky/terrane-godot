@@ -41,9 +41,8 @@ mod linux {
     use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use godot::builtin::{GString, StringName};
+    use godot::builtin::StringName;
     use godot::classes::{Engine, Node, SceneTree};
-    use godot::global::Error;
     use godot::obj::Singleton;
     use godot::sys;
 
@@ -443,15 +442,9 @@ mod linux {
                             previous = id;
                             let path = scene.get_scene_file_path().to_string();
                             drop(scene);
-                            match scene_changed(path) {
-                                EmbeddedAction::KeepRunning => (),
-                                EmbeddedAction::Quit => tree.quit(),
-                                EmbeddedAction::ChangeScene(path) => {
-                                    let status = tree.change_scene_to_file(&GString::from(path.as_str()));
-                                    if status != Error::OK {
-                                        break Err(format!("Godot could not change scene to '{path}': {status:?}"));
-                                    }
-                                }
+                            let action = scene_changed(path);
+                            if let Some(error) = crate::apply_embedded_action(&mut tree, action) {
+                                break Err(error);
                             }
                         }
                     } else {

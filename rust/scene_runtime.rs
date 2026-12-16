@@ -1,13 +1,12 @@
-//! Scene-thread ownership and typed instance-ID resolution. Terrane cannot
-//! project `Gd::try_from_instance_id`, nor express thread-local custody of
-//! engine handles. Remove this boundary when both can be expressed in source,
-//! including checked `Gd` downcasts and deterministic engine-stage teardown.
+//! Scene-thread lifetime, checked instance lookup, orphan guards and resource
+//! leases. Native storage is torn down before engine shutdown. Never hold a
+//! registry borrow while a Godot call could reenter a Terrane callback.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use godot::classes::node::ProcessThreadGroup;
-use godot::classes::{Engine, Node, Node2D, PackedScene, SceneTree};
+use godot::classes::{Node, Node2D, PackedScene};
 use godot::prelude::*;
 
 use crate::GodotSceneOutcome;
@@ -231,62 +230,11 @@ pub(crate) fn resolve(id: i64) -> Result<Gd<Node2D>, String> {
     live_node(id).ok_or_else(|| stale(id))
 }
 
-pub(crate) fn resolve_descendant(owner: i64, path: &str) -> Result<Gd<Node>, String> {
-    let owner = resolve(owner)?;
-    find_descendant(&owner, path)?
-        .ok_or_else(|| format!("descendant '{path}' is missing or queued for deletion"))
-}
-
-pub(crate) fn bind_view_node(root_id: i64, path: &str, expected: &str) -> Result<i64, String> {
-    require_scene_thread()?;
-    let root = live_scene_node(root_id)
-        .ok_or_else(|| format!("scene view root {root_id} is stale or queued for deletion"))?;
-    let node = find_relative_descendant(&root, path)?
-        .ok_or_else(|| format!("scene view path '{path}' is missing (expected {expected})"))?;
-    if is_dying(&node) {
-        return Err(format!(
-            "scene view path '{path}' is stale or queued for deletion (expected {expected})"
-        ));
-    }
-    if !node.is_class(expected) {
-        let actual = node.get_class();
-        return Err(format!("scene view path '{path}' expected {expected}, found {actual}"));
-    }
-    Ok(node.instance_id().to_i64())
-}
-
 // Call only after checking that the scene runtime is active on this thread.
 pub(crate) fn live_scene_node(id: i64) -> Option<Gd<Node>> {
     find::<Node>(id).filter(|node| !is_dying(node))
 }
 
-pub(crate) fn find_descendant(owner: &Node, path: &str) -> Result<Option<Gd<Node>>, String> {
-    Ok(find_relative_descendant(owner, path)?.filter(|node| !is_dying(node)))
-}
-
-fn find_relative_descendant(owner: &Node, path: &str) -> Result<Option<Gd<Node>>, String> {
-    // Preserve strict spelling for separators and NUL, which the parser can discard.
-    if path.split('/').any(str::is_empty) || path.contains([':', '\0']) {
-        return Err(format!("'{path}' is not a relative descendant path"));
-    }
-    let parsed = NodePath::from(path);
-    let names = parsed.get_name_count();
-    if parsed.is_absolute()
-        || names == 0
-        || parsed.get_subname_count() != 0
-        || (0..names).any(|index| {
-            let name = parsed.get_name(index).to_string();
-            matches!(name.as_str(), "." | "..") || name.starts_with('%')
-        })
-    {
-        return Err(format!("'{path}' is not a relative descendant path"));
-    }
-    Ok(owner
-        .get_node_or_null(&parsed)
-        .filter(|node| owner.is_ancestor_of(node)))
-}
-
-// Reacquire the same descendant after user code, never a replacement at its path.
 pub(crate) fn live_descendant(owner: &Node, id: i64) -> Option<Gd<Node>> {
     find::<Node>(id).filter(|node| owner.is_ancestor_of(node) && !is_dying(node))
 }
@@ -298,61 +246,21 @@ pub(crate) fn outcome<T>(result: Result<T, String>) -> GodotSceneOutcome<T> {
     }
 }
 
-pub(crate) fn current_room() -> Result<Option<i64>, String> {
-    require_scene_thread()?;
-    let Some(scene) = Engine::singleton()
-        .get_main_loop()
-        .and_then(|main_loop| main_loop.try_cast::<SceneTree>().ok())
-        .and_then(|tree| tree.get_current_scene())
-    else {
-        return Ok(None);
-    };
-    let room = scene
-        .try_cast::<Node2D>()
-        .map_err(|_| "the current scene root is not a Node2D")?;
-    Ok((!is_dying(&room)).then(|| room.instance_id().to_i64()))
-}
-
-pub(crate) fn child(id: i64, path: &str) -> Result<Option<i64>, String> {
-    let owner = resolve(id)?;
-    child_of::<Node2D>(&owner, path)
-}
-
-pub(crate) fn child_of<T: GodotClass>(owner: &Node, path: &str) -> Result<Option<i64>, String> {
-    let Some(found) = find_descendant(owner, path)? else {
-        return Ok(None);
-    };
-    if !found.is_dynamic_class_of::<T>() {
-        return Err(format!("child '{path}' is not a {}", T::class_id()));
-    }
-    Ok(Some(found.instance_id().to_i64()))
-}
-
-pub(crate) fn load(path: &str) -> Result<i64, String> {
-    require_scene_thread()?;
-    let packed = godot::tools::try_load::<PackedScene>(path)
-        .map_err(|error| format!("could not load PackedScene '{path}': {error}"))?;
-    let id = STATE.with_borrow_mut(|state| {
+pub(crate) fn retain(packed: Gd<PackedScene>) -> i64 {
+    STATE.with_borrow_mut(|state| {
         let state = state.as_mut().expect("active scene state");
         state.next_packed += 1;
         state.packed.insert(state.next_packed, packed);
         state.next_packed
-    });
-    Ok(id)
+    })
 }
 
-pub(crate) fn release(id: i64) -> Result<(), String> {
-    require_scene_thread()?;
+pub(crate) fn release(id: i64) -> bool {
     // Drop the native resource outside the state borrow.
     let packed = STATE.with_borrow_mut(|state| {
         state.as_mut().expect("active scene state").packed.remove(&id)
     });
-    drop(packed.ok_or_else(|| format!("PackedScene handle {id} was released"))?);
-    Ok(())
-}
-
-pub(crate) fn instantiate(packed_id: i64, parent_id: i64) -> Result<i64, String> {
-    instantiate_under::<Node2D>(packed_id, resolve(parent_id)?.upcast())
+    packed.is_some()
 }
 
 pub(crate) fn instantiate_under<T: GodotClass>(
@@ -384,11 +292,7 @@ pub(crate) fn instantiate_under<T: GodotClass>(
     Ok(root_id)
 }
 
-pub(crate) fn construct(parent_id: i64, name: &str) -> Result<i64, String> {
-    let parent = resolve(parent_id)?;
-    if name.is_empty() || name.contains(['.', ':', '@', '/', '"', '%', '\0']) {
-        return Err("node name must be nonempty and contain no reserved Godot characters".into());
-    }
+pub(crate) fn construct(parent: Gd<Node2D>, name: &str) -> Result<i64, String> {
     let mut node = Node2D::new_alloc();
     let id = node.instance_id().to_i64();
     let orphan = NewRoot(id);
@@ -416,7 +320,7 @@ impl Drop for NewRoot {
     }
 }
 
-fn add(mut parent: Gd<Node>, node: &Gd<Node>) -> Result<(), String> {
+pub(crate) fn add(mut parent: Gd<Node>, node: &Gd<Node>) -> Result<(), String> {
     if !parent.is_instance_valid() {
         return Err("the parent was freed before attaching".into());
     }
@@ -436,50 +340,13 @@ fn add(mut parent: Gd<Node>, node: &Gd<Node>) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn detach(id: i64) -> Result<(), String> {
-    let node = resolve(id)?;
-    let mut parent = node
-        .get_parent()
-        .ok_or_else(|| format!("Node2D {id} has no parent"))?;
-    parent.remove_child(&node);
-    if !node.is_instance_valid() {
-        return Err(stale(id));
-    }
-    if node.get_parent().is_some() {
-        return Err(format!("Godot could not detach Node2D {id}"));
-    }
+pub(crate) fn keep_detached(id: i64) {
     STATE.with_borrow_mut(|state| {
         state.as_mut().expect("active scene state").detached.insert(id)
     });
-    Ok(())
 }
 
-pub(crate) fn attach(id: i64, parent_id: i64) -> Result<(), String> {
-    let node = resolve(id)?;
-    let parent = resolve(parent_id)?;
-    if node.get_parent().is_some() {
-        return Err(format!("Node2D {id} already has a parent; detach it first"));
-    }
-    if id == parent_id || node.is_ancestor_of(&parent) {
-        return Err("a node cannot be attached to itself or one of its descendants".into());
-    }
-    add(parent.upcast(), &node.upcast())?;
-    release_detached(id);
-    Ok(())
-}
-
-pub(crate) fn queue_free(id: i64) -> Result<(), String> {
-    let mut node = resolve(id)?;
-    node.queue_free();
-    if !node.is_queued_for_deletion() {
-        return Err(format!("Godot could not queue Node2D {id} for deletion"));
-    }
-    // Godot's SceneTree owns the delete queue, including off-tree nodes.
-    release_detached(id);
-    Ok(())
-}
-
-fn release_detached(id: i64) {
+pub(crate) fn release_detached(id: i64) {
     STATE.with_borrow_mut(|state| {
         state.as_mut().expect("active scene state").detached.remove(&id)
     });

@@ -22,4 +22,4 @@ Camera pose, viewport update mode, and render layers are scene-authoring choices
 
 ## Native boundary
 
-The minimal godot-rust class set cannot directly project the `MeshInstance3D`, `Mesh`, `SubViewport`, `ViewportTexture`, and `BaseMaterial3D` operations. The native bridge checks engine classes, performs the resource copy and assignment, and lets Godot own the resulting resources. No Godot object pointer crosses the public Terrane API or is stored in a Terrane handle.
+Terrane resolves the viewport, copies the material, and assigns the texture. The minimal godot-rust class set omits these operations, so the individual calls use Godot's dynamic API. The native mesh boundary snapshots the selected resources and checks them again before writing the override. It uses fixed engine methods so a node script cannot substitute a different mesh, material, or setter. No Godot object pointer crosses the public Terrane API or is stored in a public Terrane handle.

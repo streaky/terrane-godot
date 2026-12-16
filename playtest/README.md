@@ -14,7 +14,13 @@ Use `streaky/godot-playtest` (namespace `/streaky/godot-playtest`) from a test-o
 
 Use `action` for input and assertions, `physics` for simulated ticks (including while paused), `until` for bounded condition polling, and `scene` to wait for a scene path. `tap` presses and releases an ordinary Godot key event with physics waits between the edges. Call `quit; 0` after the last assertion. Test code runs on the scene thread; Godot frees the callback with its root driver at shutdown. Drivers that need finer control can use the primitive API directly and compare the callback's `int64` with `process-frame`, `physics-frame`, and `draw-frame`.
 
+Use `set-paused; true` and `set-paused; false` to exercise real pause notifications on the active game tree. `paused;` reads its current state. The playtest driver continues receiving frames while the game is paused.
+
 Use `type-text` to enter characters in the focused control. It sends a press and release for each Unicode character with keycode zero; it neither chooses a target nor clears its text. The [Observatory playtest](../examples/observatory/playtest/src/main.trn) tabs to a `LineEdit` whose scene sets `select_all_on_focus`, so typing replaces the selected contents. Use `key` or `tap` for physical keys such as Tab and Space.
+
+`set-mouse-mode` changes Godot's mouse mode independently of the game. Use `mouse-mode::visible`, `mouse-mode::hidden` or `mouse-mode::captured` and check the result with `mouse-hidden` or `mouse-captured`. `application-focus-out` sends a focus-loss notification to a node and its descendants without a window manager. To interrupt just one listener, use `child-of-class` to find the first direct child of the given class (`0` if absent).
+
+`set-position-3d` places a Node3D at a world-space `playtest-vector-3d`. The [Courier playtest](../examples/courier/playtest/src/main.trn) restores a previously observed position so it can retry an interaction before a lockout expires.
 
 Tick limits count only the requested frame kind. Keep a wall-clock watchdog on the engine process too: a renderer that never sends a draw notification cannot advance a draw-frame deadline.
 
@@ -24,4 +30,4 @@ Scene, node, focus, and active 2D camera identities do not keep engine objects a
 
 See [the round playtest](../examples/round/playtest/) for a driver that uses gameplay input and observes the shipped scenes, without adding hooks to the game.
 
-The native bridge owns GDExtension registration, frame subscriptions, and the engine calls outside the selected bindings. The bootstrap has no test logic. See [the measured binding tradeoff and bridge removal criteria](../docs/coverage.md#why-the-package-uses-minimal-bindings).
+The native bridge owns GDExtension registration, frame subscriptions, checked handle lookup and dynamic call conversion. Terrane drives the test operations, including input delivery and viewport capture. The bootstrap has no test logic. See [the measured binding tradeoff and bridge removal criteria](../docs/coverage.md#why-the-package-uses-minimal-bindings).

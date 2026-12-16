@@ -2,9 +2,9 @@ namespace courier-playtest
 
 from /core/errors import throwable
 from /streaky/godot-playtest import
-    current-scene, fail, key, key-down, key-left, key-r, key-right, key-space, key-up,
+    application-focus-out, current-scene, fail, key, key-down, key-left, key-r, key-right, key-space, key-up,
     node, on-frame, physics-frame, playtest-error, playtest-pose-3d, playtest-timeline,
-    playtest-vector-3d, pose-3d, quit, user-args
+    playtest-vector-3d, pose-3d, quit, set-paused, set-position-3d, user-args
 
 private class observation
     scene int64 = 0
@@ -103,20 +103,6 @@ private function receiver-excursion float64 throws playtest-error; seen shared r
 private function expect-receiver-idle throws playtest-error; seen shared ref observation
     require; (receiver-excursion; seen) < seen.receiver-excursion + 0.0025, 'The receiver left its idle pose without a handoff gesture'
 
-private function application-focus-out; scene int64
-    # Deliver the normal Godot notification without requiring a window manager.
-    rust
-        use ::godot::{classes::Node, obj::{Gd, InstanceId}};
-        const APPLICATION_FOCUS_OUT: i32 = 2017; // Node.NOTIFICATION_APPLICATION_FOCUS_OUT
-        let mut root = Gd::<Node>::try_from_instance_id(InstanceId::from_i64(scene)).unwrap();
-        root.propagate_notification(APPLICATION_FOCUS_OUT);
-
-private function set-tree-paused; scene int64, paused bool
-    rust
-        use ::godot::{classes::Node, obj::{Gd, InstanceId}};
-        let root = Gd::<Node>::try_from_instance_id(InstanceId::from_i64(scene)).unwrap();
-        root.get_tree().set_pause(paused);
-
 private function plan-input-interruption; plan mutable ref playtest-timeline, seen shared ref observation, pause-tree bool
     reason = ' after focus loss'
     if pause-tree
@@ -129,12 +115,12 @@ private function plan-input-interruption; plan mutable ref playtest-timeline, se
         require; body.x < seen.input-position.x - 0.1, 'The held key did not start movement before interruption'
         seen.input-position = move body
         if pause-tree
-            set-tree-paused; seen.scene, true
+            set-paused; true
         else
             application-focus-out; seen.scene
     resume = function;
         if pause-tree
-            set-tree-paused; seen.scene, false
+            set-paused; false
     stopped = function;
         body = (pose-3d; seen.giver).origin
         displacement = drift-from; body, seen.input-position.x, seen.input-position.y, seen.input-position.z
@@ -293,13 +279,6 @@ private function expect-giver-idle throws playtest-error; seen shared ref observ
     movement = drift-from; (grip-offset; seen), seen.idle-hand.x, seen.idle-hand.y, seen.idle-hand.z
     require; movement < seen.idle-excursion + 0.0025, 'The giver reach did not fade back to idle'
 
-private function reposition-for-retry; giver int64, x float64, y float64, z float64
-    # Bypass the walk from spawn so the retry probes the still-unexpired lockout.
-    rust
-        use ::godot::{builtin::Vector3, classes::Node3D, obj::{Gd, InstanceId}};
-        let mut body = Gd::<Node3D>::try_from_instance_id(InstanceId::from_i64(giver)).unwrap();
-        body.set_global_position(Vector3::new(x as f32, y as f32, z as f32));
-
 private function plan-reset-reach; plan mutable ref playtest-timeline, seen shared ref observation, after-interrupt bool
     expect-reaching = function;
         expect-hold; seen, seen.giver-grip, 'the giver grip just before reset'
@@ -310,8 +289,9 @@ private function plan-reset-reach; plan mutable ref playtest-timeline, seen shar
         expect-reset; seen
         expect-giver-idle; seen
         expect-receiver-idle; seen
+        # Bypass the walk from spawn so the retry probes the still-unexpired lockout.
         position = seen.reach-body
-        reposition-for-retry; seen.giver, position.x, position.y, position.z
+        set-position-3d; seen.giver, position
     if after-interrupt
         plan.tap; (key-left;)
         # Let the giver fade out, while the receiver continues its reach.

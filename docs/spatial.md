@@ -32,6 +32,6 @@ Register before the controller becomes ready; it binds its physics callback list
 
 See [process thread groups](physics-behaviors.md#process-thread-groups) for how the controller preserves main-thread physics ordering and responds to ancestor changes.
 
-The native boundary registers the Godot class and virtual methods, keeps callbacks on the scene thread, validates and resolves typed instance IDs/relative paths, and performs checked tree changes. Terrane uses the projected `Node3D` methods on short-lived native borrows for pose and visibility, with a narrow native conversion for reading the affine basis columns. Remove each part once the equivalent lifecycle, handle ownership, tree transactions, and value projections are expressible in Terrane.
+Terrane validates relative paths, chooses the reparent mode, rejects cycles, checks the new parent after notifications, and calls projected `Node3D` methods on a short-lived borrow. The native boundary registers virtual methods, checks scene-thread and instance lifetime, and supplies the borrow and missing engine calls. A raw `Gd` never becomes part of a public scene handle.
 
 The [station example](../examples/station) imports an original service drone, lets it ride an animated carrier, then hands it off with each reparent mode. In its staged project, `godot --headless --path .trn/game --script res://tests/model.gd` observes the spawned mesh, movement, and complete world/local transforms on the handoff ticks.

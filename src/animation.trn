@@ -1,34 +1,163 @@
 namespace streaky/godot
 
+from /deps/godot/builtin import Callable as native-callable, StringName as native-name, Variant as native-variant
+from /deps/godot/classes import Node as native-node, Resource as native-resource
+from /deps/godot/obj import Gd as native-gd
+
+private function animation-player (native-gd of native-node) throws scene-error; owner int64, path ref string
+    handle = resolve-scene-descendant; owner, path
+    borrowed = ref handle
+    player ref native-node = rust
+        &**borrowed
+    valid bool = rust
+        player.is_class("AnimationPlayer")
+    if not valid
+        throw instance scene-error; "node at '{path}' is not an AnimationPlayer"
+    if not (player.is_inside_tree;)
+        throw instance scene-error; "AnimationPlayer '{path}' is detached"
+    return move handle
+
 # Start a saved clip from the beginning. Its callback receives true only for
 # natural completion, or false if replaced or explicitly stopped by this API.
 public function play-animation-clip throws scene-error; owner scene-node-2d, player-path string, clip string, on-end function from bool to none
-    # Minimal projection omits AnimationPlayer and its receiver-linked signals.
-    failure string|none = rust
-        crate::animation::play(owner.id, &player_path, &clip, on_end).err()
-    check-scene-failure; failure
+    handle = animation-player; owner.id, player-path
+    player = mutable ref handle
+    if clip == '' or (clip.contains; "\0")
+        throw instance scene-error; 'an animation clip name must be nonempty and contain no NUL'
+    name native-name = rust
+        godot::builtin::StringName::from(clip.as_str())
+    clip-name = ref name
+    argument native-variant = rust
+        use godot::prelude::ToGodot;
+        clip_name.to_variant()
+    query = ref argument
+    available bool = rust
+        player.call("has_animation", std::slice::from_ref(query)).to::<bool>()
+    if not available
+        throw instance scene-error; "AnimationPlayer '{player-path}' has no clip '{clip}'"
+    observer native-callable = rust
+        crate::animation::finish_observer(owner.id, player, name, on_end)
+    connected bool = rust
+        player.connect(crate::animation::FINISHED, &observer) == godot::global::Error::OK
+    if not connected
+        throw instance scene-error; "could not connect to AnimationPlayer '{player-path}'"
 
-# Stop this player's current Terrane playback if one is active.
+    # Reset even the same clip, preserving the old pose until the first frame.
+    previous native-callable|none = rust
+        crate::animation::take_playback(player)
+    rust
+        use godot::prelude::ToGodot;
+        player.call("stop", &[true.to_variant()]);
+    rust
+        use godot::prelude::ToGodot;
+        player.set_meta(crate::animation::PLAYBACK, &observer.to_variant());
+    rust
+        player.call("play", &[argument]);
+    if previous != none
+        interrupted native-callable = previous
+        rust
+            use godot::prelude::ToGodot;
+            interrupted.call_deferred(&[false.to_variant()]);
+
 public function stop-animation-clip bool throws scene-error; owner scene-node-2d, player-path string
-    result godot-scene-outcome of bool = rust
-        use crate::scene_runtime::outcome;
-        outcome(crate::animation::stop(owner.id, &player_path))
-    return scene-value; move result
+    # Only stop a playback owned by this API.
+    handle = animation-player; owner.id, player-path
+    player = mutable ref handle
+    previous native-callable|none = rust
+        crate::animation::take_playback(player)
+    if previous != none
+        interrupted native-callable = previous
+        rust
+            use godot::prelude::ToGodot;
+            player.call("stop", &[true.to_variant()]);
+        rust
+            use godot::prelude::ToGodot;
+            interrupted.call_deferred(&[false.to_variant()]);
+        return true
+    return false
 
-# Set the normalized coordinate of a scene-authored blend. Does not start or seek clips.
+private function is-blend-two bool; tree mutable ref native-node, parameter ref string
+    root (native-gd of native-resource)|none = rust
+        tree.get("tree_root").try_to::<godot::obj::Gd<godot::classes::Resource>>().ok()
+    if root != none
+        handle native-gd of native-resource = root
+        graph mutable ref native-resource = rust
+            &mut *handle
+        blend-tree bool = rust
+            graph.is_class("AnimationNodeBlendTree")
+        if not blend-tree
+            return false
+        argument native-variant = rust
+            use godot::prelude::*;
+            StringName::from(parameter.as_str()).to_variant()
+        query = ref argument
+        found bool = rust
+            graph.try_call("has_node", std::slice::from_ref(query))
+                .is_ok_and(|value| matches!(value.try_to::<bool>(), Ok(true)))
+        if not found
+            return false
+        node (native-gd of native-resource)|none = rust
+            use godot::prelude::*;
+            graph.try_call("get_node", &[argument]).ok().and_then(|value| value.try_to::<Gd<Resource>>().ok())
+        if node != none
+            blend native-gd of native-resource = node
+            return rust
+                blend.is_class("AnimationNodeBlend2")
+    return false
+
+private function check-animation-parameter throws scene-error; parameter ref string
+    if parameter == '' or (parameter.contains; '/') or (parameter.contains; "\0")
+        throw instance scene-error; 'an animation parameter must be one graph node name (not a property path)'
+
+private function set-animation-parameter throws scene-error; owner scene-node-3d, path ref string, parameter ref string, field string, value native-variant
+    handle = resolve-spatial-descendant; owner.id, path
+    tree mutable ref native-node = rust
+        &mut *handle
+    valid bool = rust
+        tree.is_class("AnimationTree")
+    if not valid
+        throw instance scene-error; "node at '{path}' is not an AnimationTree"
+    if not (tree.is_inside_tree;)
+        throw instance scene-error; "AnimationTree '{path}' is detached"
+    property = "parameters/{parameter}/{field}"
+    # Missing parameters read as nil. Object.set itself reports no error.
+    name native-name = rust
+        godot::builtin::StringName::from(property.as_str())
+    key = ref name
+    argument = ref value
+    compatible bool = rust
+        tree.get(key).get_type() == argument.get_type()
+    if not compatible
+        throw instance scene-error; "AnimationTree '{path}' has no compatible '{property}' parameter"
+    if field == 'blend_amount' and not (is-blend-two; tree, parameter)
+        throw instance scene-error; "AnimationTree '{path}' parameter '{parameter}' must name an AnimationNodeBlend2"
+    rust
+        tree.set(key, argument);
+
 public function set-animation-blend throws scene-error; owner scene-node-3d, tree-path string, parameter string, amount float64
-    failure string|none = rust
-        crate::animation_tree::set_blend(owner.id, &tree_path, &parameter, amount).err()
-    check-scene-failure; failure
+    # Adjust the normalized coordinate without starting or seeking the clip.
+    if not (amount >= 0.0 and amount <= 1.0)
+        throw instance scene-error; 'an animation blend amount must be finite and in [0, 1]'
+    check-animation-parameter; parameter
+    value native-variant = rust
+        use godot::prelude::ToGodot;
+        amount.to_variant()
+    set-animation-parameter; owner, tree-path, parameter, 'blend_amount', move value
 
 # Schedule a one-shot on this tree's next update.
 public function start-animation-one-shot throws scene-error; owner scene-node-3d, tree-path string, parameter string
-    failure string|none = rust
-        crate::animation_tree::start_one_shot(owner.id, &tree_path, &parameter).err()
-    check-scene-failure; failure
+    check-animation-parameter; parameter
+    # AnimationNodeOneShot.OneShotRequest.FIRE
+    request native-variant = rust
+        use godot::prelude::ToGodot;
+        1_i64.to_variant()
+    set-animation-parameter; owner, tree-path, parameter, 'request', move request
 
 # Interrupt a one-shot using its scene-authored fade-out.
 public function cancel-animation-one-shot throws scene-error; owner scene-node-3d, tree-path string, parameter string
-    failure string|none = rust
-        crate::animation_tree::cancel_one_shot(owner.id, &tree_path, &parameter).err()
-    check-scene-failure; failure
+    check-animation-parameter; parameter
+    # AnimationNodeOneShot.OneShotRequest.FADE_OUT
+    request native-variant = rust
+        use godot::prelude::ToGodot;
+        3_i64.to_variant()
+    set-animation-parameter; owner, tree-path, parameter, 'request', move request
