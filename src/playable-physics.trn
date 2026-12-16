@@ -1,6 +1,11 @@
 namespace streaky/godot
 
-from /deps/godot/builtin import Vector2 as native-motion-vector
+from /core/collections import list, range
+from /deps/godot/builtin import Vector2 as native-motion-vector, Variant as native-variant, StringName as native-action-name
+from /deps/godot/classes import
+    Node as native-node, Node2D as native-node-2d, RefCounted as native-ref-counted, Object as native-object,
+    InputEvent as native-input-event
+from /deps/godot/obj import Gd as native-gd
 
 # Register from the consumer's main; each matching TerranePlayerPhysics2D
 # instance dispatches its own parent body, fixed seconds, and input vector.
@@ -9,20 +14,312 @@ public function register-player-physics-2d; name string, tick function from scen
     rust
         crate::playable_physics::register(name, tick);
 
+private function resolve-physics-body-2d (native-gd of native-node-2d) throws scene-error; id int64
+    handle = resolve-scene-node; id
+    node = ref handle
+    valid bool = rust
+        node.is_class("PhysicsBody2D")
+    if not valid
+        throw instance scene-error; 'Node2D ' + (id.to-string;) + ' is not a PhysicsBody2D'
+    return move handle
+
 public function move-body-and-collide scene-node-2d|none throws scene-error; body scene-node-2d, motion physics-position-2d
+    id = body.identity;
+    handle = resolve-physics-body-2d; id
+    node mutable ref native-node = rust
+        &mut *handle
+    if not (node.is_inside_tree;)
+        throw instance scene-error; 'PhysicsBody2D ' + (id.to-string;) + ' is not in the scene tree'
     x float32 = motion.x.coerce.lossy; float32
     y float32 = motion.y.coerce.lossy; float32
     displacement native-motion-vector = native-motion-vector::new; x, y
-    # The minimal bindings do not project PhysicsBody2D or its collision object.
-    result godot-scene-outcome of (int64|none) = rust
-        use crate::scene_runtime::outcome;
-        outcome(crate::playable_physics::move_and_collide(body.id, displacement))
-    return optional-scene-node; move result
+    # The minimal bindings omit PhysicsBody2D and KinematicCollision2D.
+    movement godot-scene-outcome of native-variant = rust
+        use godot::prelude::ToGodot;
+        crate::scene_runtime::outcome(node.try_call("move_and_collide", &[displacement.to_variant()])
+            .map_err(|err| format!("move_and_collide on PhysicsBody2D {id}: {err}")))
+    hit = scene-value; move movement
+    if hit.is_nil;
+        return none
+    object godot-scene-outcome of (native-gd of native-ref-counted) = rust
+        crate::scene_runtime::outcome(hit.try_to::<godot::obj::Gd<godot::classes::RefCounted>>()
+            .map_err(|err| format!("move_and_collide did not return a collision object: {err}")))
+    collision = scene-value; move object
+    result godot-scene-outcome of native-variant = rust
+        crate::scene_runtime::outcome((&mut collision).try_call("get_collider", &[])
+            .map_err(|err| format!("get_collider on KinematicCollision2D: {err}")))
+    collider = scene-value; move result
+    node-id int64|none = rust
+        collider.try_to::<godot::obj::Gd<godot::classes::Node2D>>().ok().map(|node| node.instance_id().to_i64())
+    if node-id != none
+        return instance scene-node-2d; node-id
+    return none
 
 # Read the Area2D's last physics overlap snapshot for a particular body.
 public function area-overlaps-body bool throws scene-error; area scene-node-2d, body scene-node-2d
-    # Resolve both live scene handles and check engine classes before dispatch.
+    id = area.identity;
+    sensor = resolve-scene-node; id
+    node mutable ref native-node = rust
+        &mut *sensor
+    valid bool = rust
+        node.is_class("Area2D")
+    if not valid
+        throw instance scene-error; 'Node2D ' + (id.to-string;) + ' is not an Area2D'
+    target = resolve-physics-body-2d; (body.identity;)
+    # Area2D is also omitted from the minimal bindings.
+    overlap godot-scene-outcome of native-variant = rust
+        use godot::prelude::ToGodot;
+        crate::scene_runtime::outcome(node.try_call("overlaps_body", &[target.to_variant()])
+            .map_err(|err| format!("overlaps_body on Area2D {id}: {err}")))
+    value = scene-value; move overlap
     result godot-scene-outcome of bool = rust
-        use crate::scene_runtime::outcome;
-        outcome(crate::playable_physics::area_overlaps_body(area.id, body.id))
+        crate::scene_runtime::outcome(value.try_to::<bool>()
+            .map_err(|err| format!("overlaps_body did not return a bool: {err}")))
     return scene-value; move result
+
+# InputEventKey is decoded by the virtual hook adapter. Location zero is
+# KEY_LOCATION_UNSPECIFIED, not a particular side of the keyboard.
+private class player-input-key
+    physical int64
+    location int64
+
+private class player-held-source
+    event native-gd of native-input-event
+    key player-input-key|none
+    strength float32
+
+    function construct; event ref native-gd of native-input-event, key player-input-key|none, strength float32
+        # Retain only the first event accepted for a new binding.
+        retained native-gd of native-input-event = rust
+            event.clone()
+        this.event = move retained
+        this.key = key
+        this.strength = strength
+
+    function matches bool; event ref native-gd of native-input-event, key player-input-key|none, unlocated bool
+        held = this.key
+        if held != none
+            if key != none
+                if unlocated
+                    if held.location != 0 and key.location != 0
+                        return false
+                else if held.location != key.location
+                    return false
+            else
+                return false
+        else if key != none or unlocated
+            return false
+        stored = ref this.event
+        previous ref native-input-event = rust
+            &**stored
+        incoming ref native-input-event = rust
+            &**event
+        if (previous.get_device;) != (incoming.get_device;)
+            return false
+        if held != none
+            if key != none
+                if held.physical != 0 and key.physical != 0
+                    return held.physical == key.physical
+        # The builder is not projected. InputEventAction can match physical
+        # events asymmetrically, so require the non-exact match both ways.
+        return rust
+            stored.is_match_ex(event).exact_match(false).done()
+                && event.is_match_ex(stored).exact_match(false).done()
+
+    function from-joypad bool; device int64
+        stored = ref this.event
+        input ref native-input-event = rust
+            &**stored
+        if (input.get_device;) != device
+            return false
+        return rust
+            stored.is_class("InputEventJoypadButton") || stored.is_class("InputEventJoypadMotion")
+
+private class player-movement-action
+    name native-action-name
+    sources list of player-held-source = list;
+
+    function construct; name native-action-name
+        this.name = move name
+
+    function validate string|none; input-map mutable ref native-gd of native-object
+        if this.name.is_empty;
+            return none
+        name = ref this.name
+        # InputMap is absent from the minimal profile.
+        result godot-scene-outcome of bool = rust
+            use godot::prelude::ToGodot;
+            crate::scene_runtime::outcome(input_map.try_call("has_action", &[name.to_variant()])
+                .map_err(|err| format!("InputMap.has_action: {err}"))
+                .and_then(|value| value.try_to::<bool>().map_err(|err| format!("InputMap.has_action did not return a bool: {err}"))))
+        match move result
+            case godot-scene-outcome::failure; detail
+                return detail
+            case godot-scene-outcome::success; found
+                if not found
+                    return rust
+                        Some(format!("unregistered input action `{name}`"))
+                return none
+
+    function strength float64;
+        greatest float32 = 0.0
+        for held in ref this.sources
+            if held.strength > greatest
+                greatest = held.strength
+        return greatest
+
+    mutable function press; event ref native-gd of native-input-event, key player-input-key|none
+        if this.name.is_empty;
+            return
+        input ref native-input-event = rust
+            &**event
+        strength = input.get_action_strength; this.name
+        if strength > 0.0
+            index int64 = 0
+            while index < this.sources.length
+                held = mutable ref this.sources[index]
+                if held.matches; event, key, false
+                    held.strength = strength
+                    return
+                index = index + 1
+            this.sources.append; (instance player-held-source; event, key, strength)
+
+    # Retain on the unique backing vector removes every match in one pass,
+    # without copying event handles or shifting a suffix per removed source.
+    mutable function release bool; event ref native-gd of native-input-event, key player-input-key|none, unlocated bool
+        before = this.sources.length
+        rust
+            self.sources.make_unique_storage().retain(|held| !held.matches(event, key.clone(), unlocated));
+        return this.sources.length != before
+
+private class player-movement
+    actions list of player-movement-action
+
+    function construct; left native-action-name, right native-action-name, up native-action-name, down native-action-name
+        this.actions = list;
+            instance player-movement-action; move left,
+            instance player-movement-action; move right,
+            instance player-movement-action; move up,
+            instance player-movement-action; move down
+
+private function validate-player-actions string|none; movement ref player-movement, input-map mutable ref native-gd of native-object
+    for action in ref movement.actions
+        failure = action.validate; input-map
+        if failure != none
+            return failure
+    return none
+
+private function player-uses-input bool; movement ref player-movement
+    for action in ref movement.actions
+        if not (action.name.is_empty;)
+            return true
+    return false
+
+private function disconnect-player-joypad; movement mutable ref player-movement, device int64
+    for index in (range; 0, movement.actions.length)
+        action = mutable ref movement.actions[index]
+        rust
+            action.sources.make_unique_storage().retain(|held| !held.from_joypad(device));
+
+private function reset-player-input; movement mutable ref player-movement
+    for index in (range; 0, movement.actions.length)
+        action = mutable ref movement.actions[index]
+        action.sources.clear;
+
+private function player-holds-input bool; movement ref player-movement
+    for action in ref movement.actions
+        if action.sources.length != 0
+            return true
+    return false
+
+# A key can hold several actions. An unlocated release must identify just
+# one source across all of them. Keep indices so no event has to be retained.
+private function unique-player-key bool; movement ref player-movement, event ref native-gd of native-input-event, key player-input-key
+    actions = ref movement.actions
+    candidate-action int64 = -1
+    candidate-source int64 = -1
+    direction int64 = 0
+    while direction < actions.length
+        sources = ref actions[direction].sources
+        index int64 = 0
+        while index < sources.length
+            held = ref sources[index]
+            if held.matches; event, key, true
+                replace = true
+                if candidate-action >= 0
+                    previous = ref actions[candidate-action].sources[candidate-source]
+                    if not (held.matches; previous.event, previous.key, false)
+                        return false
+                    # Don't let a logical-only report equate two physical keys.
+                    identity = previous.key
+                    if identity != none
+                        replace = identity.physical == 0
+                if replace
+                    candidate-action = direction
+                    candidate-source = index
+            index = index + 1
+        direction = direction + 1
+    return candidate-action >= 0
+
+private function release-player-key; movement mutable ref player-movement, event ref native-gd of native-input-event, key player-input-key
+    if key.location != 0
+        matched = false
+        for index in (range; 0, movement.actions.length)
+            action = mutable ref movement.actions[index]
+            if action.release; event, key, false
+                matched = true
+        if matched
+            return
+    current = ref movement
+    if unique-player-key; current, event, key
+        for index in (range; 0, movement.actions.length)
+            fallback = mutable ref movement.actions[index]
+            fallback.release; event, key, true
+
+# Observe releases before the GUI can consume them, but start or strengthen
+# actions only at the unhandled stage. Echoes must never restart movement.
+private function release-player-input; movement mutable ref player-movement, event mutable ref native-gd of native-input-event
+    current = ref movement
+    if not (player-holds-input; current)
+        return
+    key player-input-key|none = rust
+        PlayerInputKey::from_event(event)
+    input ref native-input-event = rust
+        &**event
+    canceled = input.is_canceled;
+    incoming = ref event
+    if key != none
+        if canceled or not (input.is_pressed;)
+            release-player-key; movement, incoming, key
+            return
+    for index in (range; 0, movement.actions.length)
+        action = mutable ref movement.actions[index]
+        if action.sources.length == 0
+            continue
+        if not canceled
+            strength = input.get_action_strength; action.name
+            if strength != 0.0
+                continue
+        action.release; incoming, key, false
+
+private function press-player-input; movement mutable ref player-movement, event mutable ref native-gd of native-input-event
+    input ref native-input-event = rust
+        &**event
+    if (input.is_echo;) or (input.is_canceled;)
+        return
+    key player-input-key|none = rust
+        PlayerInputKey::from_event(event)
+    incoming = ref event
+    for index in (range; 0, movement.actions.length)
+        action = mutable ref movement.actions[index]
+        action.press; incoming, key
+
+private function player-direction physics-position-2d; movement ref player-movement
+    actions = ref movement.actions
+    x = (actions[1].strength;) - (actions[0].strength;)
+    y = (actions[3].strength;) - (actions[2].strength;)
+    squared = x * x + y * y
+    if squared > 1.0
+        scale = 1.0 / (squared.square-root;)
+        return instance physics-position-2d; x * scale, y * scale
+    return instance physics-position-2d; x, y

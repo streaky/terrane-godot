@@ -1,6 +1,16 @@
 namespace streaky/godot-playtest
 
 from /core/errors import throwable
+from /deps/godot/builtin import
+    Color as native-color, GString as native-text, Transform3D as native-transform-3d,
+    Variant as native-variant, Vector2 as native-vector-2d, Vector3 as native-vector-3d
+from /deps/godot/classes import
+    Input as native-input, InputEvent as native-input-event, Node as native-node,
+    Node2D as native-node-2d, Node3D as native-node-3d, Object as native-object,
+    SceneTree as native-scene-tree
+from /deps/godot/classes/input import MouseMode as native-mouse-mode
+from /deps/godot/global import Error as native-error, Key as native-key, MouseButton as native-mouse-button
+from /deps/godot/obj import Gd as native-gd, InstanceId as native-instance-id
 
 public class playtest-error implements throwable
     message string = ''
@@ -45,44 +55,93 @@ public function on-frame; callback function from int64 to none
         crate::playtest_bridge::on_frame(callback);
 
 public function process-frame int64;
-    return rust
-        crate::playtest_bridge::PROCESS
+    return 0
 
 public function physics-frame int64;
-    return rust
-        crate::playtest_bridge::PHYSICS
+    return 1
 
 public function draw-frame int64;
-    return rust
-        crate::playtest_bridge::DRAW
+    return 2
 
 public function current-scene int64;
     return rust
-        crate::playtest_bridge::current_scene()
+        use crate::playtest_bridge::{identity, tree};
+        identity(tree().get_current_scene())
 
 public function scene-path string;
-    return rust
-        crate::playtest_bridge::scene_path()
+    scene (native-gd of native-node)|none = rust
+        crate::playtest_bridge::tree().get_current_scene()
+    if scene != none
+        handle native-gd of native-node = scene
+        root ref native-node = rust
+            &*handle
+        path native-text = root.get_scene_file_path;
+        return path.into;
+    return ''
 
 public function node int64; parent int64, path string
-    return rust
-        crate::playtest_bridge::node(parent, &path)
+    found (native-gd of native-node)|none = rust
+        crate::playtest_bridge::find(parent)
+    if found != none
+        handle native-gd of native-node = found
+        return rust
+            use godot::builtin::NodePath;
+            crate::playtest_bridge::identity(handle.get_node_or_null(&NodePath::from(path.as_str())))
+    return 0
+
+public function child-of-class int64; parent int64, class-name string
+    found (native-gd of native-node)|none = rust
+        crate::playtest_bridge::find(parent)
+    if found != none
+        handle native-gd of native-node = found
+        return rust
+            crate::playtest_bridge::identity(handle.get_children().iter_shared()
+                .find(|child| child.is_class(class_name.as_str())))
+    return 0
+
+public function application-focus-out throws playtest-error; id int64
+    result playtest-outcome of (native-gd of native-node) = rust
+        use crate::playtest_bridge::{lookup, outcome};
+        outcome(lookup(id))
+    handle = value-of; move result
+    # Node.NOTIFICATION_APPLICATION_FOCUS_OUT
+    target mutable ref native-node = rust
+        &mut *handle
+    target.propagate_notification; 2017
 
 public function is-live bool; id int64
-    return rust
-        crate::playtest_bridge::is_live(id)
+    active bool = rust
+        crate::playtest_bridge::active()
+    if not active
+        return false
+    identity native-instance-id|none = native-instance-id::try_from_i64; id
+    if identity != none
+        return identity.lookup_validity;
+    return false
 
 public function focus-owner int64;
     return rust
-        crate::playtest_bridge::focus_owner()
+        use crate::playtest_bridge::{object_id, tree};
+        object_id(tree().get_root().call("gui_get_focus_owner", &[]))
 
 public function active-camera int64;
     return rust
-        crate::playtest_bridge::active_camera()
+        use crate::playtest_bridge::{object_id, tree};
+        object_id(tree().get_root().call("get_camera_2d", &[]))
 
 public function paused bool;
-    return rust
-        crate::playtest_bridge::paused()
+    handle native-gd of native-scene-tree = rust
+        crate::playtest_bridge::tree()
+    tree ref native-scene-tree = rust
+        &*handle
+    return tree.is_paused;
+
+public function set-paused; value bool
+    handle native-gd of native-scene-tree = rust
+        crate::playtest_bridge::tree()
+    tree mutable ref native-scene-tree = rust
+        &mut *handle
+    tree.set_pause; value
 
 public function key; code int64, pressed bool
     key-with-codes; code, code, pressed
@@ -90,143 +149,341 @@ public function key; code int64, pressed bool
 public function key-with-codes; logical int64, physical int64, pressed bool, echo bool = false
     # Send ordinary InputEventKey events through Godot's input pipeline.
     rust
-        crate::playtest_bridge::key(logical, physical, pressed, echo);
+        crate::playtest_bridge::require_active().expect("keyboard input requires the active Godot scene thread");
+    send-key; logical, physical, 0, pressed, echo
+
+private function send-input; event native-gd of native-input-event
+    rust
+        use godot::{classes::Input, obj::Singleton};
+        let mut input = Input::singleton();
+        input.parse_input_event(&event);
+        input.flush_buffered_events();
+
+private function send-key; logical int64, physical int64, unicode int64, pressed bool, echo bool
+    event native-gd of native-input-event = rust
+        use godot::{classes::ClassDb, obj::Singleton};
+        ClassDb::singleton().instantiate("InputEventKey").to()
+    target = mutable ref event
+    rust
+        use godot::prelude::ToGodot;
+        target.set("keycode", &logical.to_variant());
+        target.set("physical_keycode", &physical.to_variant());
+    if unicode != 0
+        rust
+            use godot::prelude::ToGodot;
+            target.set("unicode", &unicode.to_variant());
+    rust
+        use godot::prelude::ToGodot;
+        target.set("pressed", &pressed.to_variant());
+        target.set("echo", &echo.to_variant());
+    send-input; move event
+
+private constant primary-button int64 = (native-mouse-button::LEFT).ord;
 
 public function mouse-button; pressed bool
     # Send an ordinary primary button event through Godot's input pipeline.
     rust
-        crate::playtest_bridge::mouse_button(pressed);
+        crate::playtest_bridge::require_active().expect("mouse input requires the active Godot scene thread");
+    event native-gd of native-input-event = rust
+        use godot::{classes::ClassDb, obj::Singleton};
+        ClassDb::singleton().instantiate("InputEventMouseButton").to()
+    target = mutable ref event
+    button = primary-button
+    rust
+        use godot::prelude::ToGodot;
+        target.set("button_index", &button.to_variant());
+        target.set("pressed", &pressed.to_variant());
+    send-input; move event
 
 public function mouse-motion; x float64, y float64
     # Supply a relative movement in pixels, without warping the cursor.
     rust
-        crate::playtest_bridge::mouse_motion(x, y);
+        crate::playtest_bridge::require_active().expect("mouse input requires the active Godot scene thread");
+    event native-gd of native-input-event = rust
+        use godot::{classes::ClassDb, obj::Singleton};
+        ClassDb::singleton().instantiate("InputEventMouseMotion").to()
+    target = mutable ref event
+    offset = native-vector-2d::new; (x.coerce.lossy; float32), (y.coerce.lossy; float32)
+    rust
+        use godot::prelude::ToGodot;
+        let relative = offset.to_variant();
+        target.set("relative", &relative);
+        target.set("screen_relative", &relative);
+    send-input; move event
+
+enum mouse-mode
+    visible
+    hidden
+    captured
+
+public function set-mouse-mode; mode mouse-mode
+    handle native-gd of native-input = rust
+        use godot::{classes::Input, obj::Singleton};
+        Input::singleton()
+    input mutable ref native-input = rust
+        &mut *handle
+    match mode
+        case mouse-mode::visible
+            input.set_mouse_mode; native-mouse-mode::VISIBLE
+        case mouse-mode::hidden
+            input.set_mouse_mode; native-mouse-mode::HIDDEN
+        case mouse-mode::captured
+            input.set_mouse_mode; native-mouse-mode::CAPTURED
+
+private function current-mouse-mode native-mouse-mode;
+    handle native-gd of native-input = rust
+        use godot::{classes::Input, obj::Singleton};
+        Input::singleton()
+    input ref native-input = rust
+        &*handle
+    return input.get_mouse_mode;
 
 public function mouse-captured bool;
-    return rust
-        crate::playtest_bridge::mouse_captured()
+    return ((current-mouse-mode;).ord;) == ((native-mouse-mode::CAPTURED).ord;)
+
+public function mouse-hidden bool;
+    return ((current-mouse-mode;).ord;) == ((native-mouse-mode::HIDDEN).ord;)
 
 public function type-text; characters string
     # Type text into the focused control through ordinary Unicode key events.
     rust
-        crate::playtest_bridge::type_text(&characters);
+        crate::playtest_bridge::require_active().expect("text input requires the active Godot scene thread");
+    for scalar in characters.scalars
+        unicode int64 = rust
+            i64::from(u32::from(scalar.chars().next().unwrap()))
+        send-key; 0, 0, unicode, true, false
+        send-key; 0, 0, unicode, false, false
+
+private constant code-tab int64 = (native-key::TAB).ord;
+private constant code-left int64 = (native-key::LEFT).ord;
+private constant code-right int64 = (native-key::RIGHT).ord;
+private constant code-up int64 = (native-key::UP).ord;
+private constant code-down int64 = (native-key::DOWN).ord;
+private constant code-r int64 = (native-key::R).ord;
+private constant code-a int64 = (native-key::A).ord;
+private constant code-d int64 = (native-key::D).ord;
+private constant code-s int64 = (native-key::S).ord;
+private constant code-w int64 = (native-key::W).ord;
+private constant code-z int64 = (native-key::Z).ord;
+private constant code-space int64 = (native-key::SPACE).ord;
+private constant code-escape int64 = (native-key::ESCAPE).ord;
 
 public function key-tab int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::TAB)
+    return code-tab
 
 public function key-left int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::LEFT)
+    return code-left
 
 public function key-right int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::RIGHT)
+    return code-right
 
 public function key-up int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::UP)
+    return code-up
 
 public function key-down int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::DOWN)
+    return code-down
 
 public function key-r int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::R)
+    return code-r
 
 public function key-a int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::A)
+    return code-a
 
 public function key-d int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::D)
+    return code-d
 
 public function key-s int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::S)
+    return code-s
 
 public function key-w int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::W)
+    return code-w
 
 public function key-z int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::Z)
+    return code-z
 
 public function key-space int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::SPACE)
+    return code-space
 
 public function key-escape int64;
-    return rust
-        crate::playtest_bridge::key_code(::godot::global::Key::ESCAPE)
+    return code-escape
+
+private function playtest-object native-gd of native-object throws playtest-error; id int64
+    result playtest-outcome of (native-gd of native-object) = rust
+        use crate::playtest_bridge::{lookup, outcome};
+        outcome(lookup(id))
+    return value-of; move result
 
 public function text string throws playtest-error; id int64
-    result playtest-outcome of string = rust
-        crate::playtest_bridge::outcome(crate::playtest_bridge::text(id))
-    return value-of; move result
+    target = playtest-object; id
+    result playtest-outcome of native-text = rust
+        use crate::playtest_bridge::{call, outcome};
+        outcome(call(&mut target, "get_text", &[]))
+    value = value-of; move result
+    return value.into;
+
+private function playtest-point playtest-position; vector native-vector-2d
+    point = instance playtest-position;
+    point.x = vector.x
+    point.y = vector.y
+    return point
+
+private function playtest-vector playtest-vector-3d; vector native-vector-3d
+    point = instance playtest-vector-3d;
+    point.x = vector.x
+    point.y = vector.y
+    point.z = vector.z
+    return point
 
 public function position playtest-position throws playtest-error; id int64
-    result playtest-outcome of playtest-position = rust
-        crate::playtest_bridge::outcome(crate::playtest_bridge::position(id))
+    result playtest-outcome of (native-gd of native-node-2d) = rust
+        use crate::playtest_bridge::{lookup, outcome};
+        outcome(lookup(id))
+    handle = value-of; move result
+    target ref native-node-2d = rust
+        &*handle
+    return playtest-point; (target.get_global_position;)
+
+private function playtest-node-3d native-gd of native-node-3d throws playtest-error; id int64
+    result playtest-outcome of (native-gd of native-node-3d) = rust
+        use crate::playtest_bridge::{lookup, outcome};
+        outcome(lookup(id))
     return value-of; move result
+
+public function set-position-3d throws playtest-error; id int64, value ref playtest-vector-3d
+    handle = playtest-node-3d; id
+    target mutable ref native-node-3d = rust
+        &mut *handle
+    x float32 = value.x.coerce.lossy; float32
+    y float32 = value.y.coerce.lossy; float32
+    z float32 = value.z.coerce.lossy; float32
+    target.set_global_position; (native-vector-3d::new; x, y, z)
 
 public function pose-3d playtest-pose-3d throws playtest-error; id int64
-    result playtest-outcome of playtest-pose-3d = rust
-        crate::playtest_bridge::outcome(crate::playtest_bridge::pose_3d(id))
-    return value-of; move result
+    handle = playtest-node-3d; id
+    target ref native-node-3d = rust
+        &*handle
+    transform native-transform-3d = target.get_global_transform;
+    origin = playtest-vector; transform.origin
+    x = playtest-vector; (transform.basis.col_a;)
+    y = playtest-vector; (transform.basis.col_b;)
+    z = playtest-vector; (transform.basis.col_c;)
+    return instance playtest-pose-3d; origin, x, y, z
 
 public function visible-3d bool throws playtest-error; id int64
-    result playtest-outcome of bool = rust
-        crate::playtest_bridge::outcome(crate::playtest_bridge::visible_3d(id))
-    return value-of; move result
+    handle = playtest-node-3d; id
+    target ref native-node-3d = rust
+        &*handle
+    return target.is_visible_in_tree;
 
 public function mesh-emission playtest-color throws playtest-error; id int64, surface int64 = 0
-    # Read the active surface material's emissive color, weighted by its enabled energy.
-    result playtest-outcome of playtest-color = rust
-        crate::playtest_bridge::outcome(crate::playtest_bridge::mesh_emission(id, surface))
-    return value-of; move result
+    mesh = playtest-object; id
+    result playtest-outcome of (native-gd of native-object) = rust
+        use crate::playtest_bridge::{call, outcome};
+        use godot::prelude::ToGodot;
+        outcome(call(&mut mesh, "get_active_material", &[surface.to_variant()]))
+    handle = value-of; move result
+    material = ref handle
+    emission native-color|none = rust
+        material.get("emission").try_to::<godot::builtin::Color>().ok()
+    if emission != none
+        enabled bool = rust
+            material.get("emission_enabled").to::<bool>()
+        energy float64 = 0.0
+        if enabled
+            multiplier float64 = rust
+                material.get("emission_energy_multiplier").to::<f64>()
+            energy = multiplier
+        red float64 = emission.r
+        green float64 = emission.g
+        blue float64 = emission.b
+        weighted = instance playtest-color;
+        weighted.red = red * energy
+        weighted.green = green * energy
+        weighted.blue = blue * energy
+        return weighted
+    throw instance playtest-error; 'mesh ' + (id.to-string;) + ' surface ' + (surface.to-string;) + ' does not have an emission color'
 
 public function camera-center playtest-position throws playtest-error; id int64
-    result playtest-outcome of playtest-position = rust
-        crate::playtest_bridge::outcome(crate::playtest_bridge::camera_center(id))
-    return value-of; move result
+    target = playtest-object; id
+    result playtest-outcome of native-vector-2d = rust
+        use crate::playtest_bridge::{call, outcome};
+        outcome(call(&mut target, "get_screen_center_position", &[]))
+    return playtest-point; (value-of; move result)
 
 public function change-scene throws playtest-error; path string
-    failure string|none = rust
-        crate::playtest_bridge::change_scene(&path).err()
-    check-failure; failure
+    handle native-gd of native-scene-tree = rust
+        crate::playtest_bridge::tree()
+    tree mutable ref native-scene-tree = rust
+        &mut *handle
+    status native-error = tree.change_scene_to_file; path
+    if (status.ord;) != ((native-error::OK).ord;)
+        detail string = rust
+            format!("{status:?}")
+        throw instance playtest-error; 'could not load scene ' + path + ': ' + detail
 
 # Capture on a post-draw notification in a rendered run.
 public function capture throws playtest-error; path string
-    failure string|none = rust
-        crate::playtest_bridge::capture(&path).err()
-    check-failure; failure
+    texture-result playtest-outcome of (native-gd of native-object) = rust
+        use crate::playtest_bridge::{call, outcome, tree};
+        outcome(call(&mut tree().get_root(), "get_texture", &[]))
+    texture = value-of; move texture-result
+    image-result playtest-outcome of (native-gd of native-object) = rust
+        use crate::playtest_bridge::{call, outcome};
+        outcome(call(&mut texture, "get_image", &[]))
+    handle = value-of; move image-result
+    image = mutable ref handle
+    empty playtest-outcome of bool = rust
+        use crate::playtest_bridge::{call, outcome};
+        outcome(call(image, "is_empty", &[]))
+    if (value-of; move empty)
+        throw instance playtest-error; 'viewport image is empty; capture requires a rendered frame'
+    destination = ref path
+    saved playtest-outcome of native-error = rust
+        use crate::playtest_bridge::{call, outcome};
+        use godot::prelude::{GString, ToGodot};
+        outcome(call(image, "save_png", &[GString::from(destination.as_str()).to_variant()]))
+    status = value-of; move saved
+    if (status.ord;) != ((native-error::OK).ord;)
+        detail string = rust
+            format!("{status:?}")
+        throw instance playtest-error; 'could not capture viewport to ' + path + ': ' + detail
 
 # A non-owning playback identity can be polled with is-live after leaving
 # the player's scene without extending the lifetime of its mixer voice.
 public function audio-playback int64 throws playtest-error; id int64
-    result playtest-outcome of int64 = rust
-        crate::playtest_bridge::outcome(crate::playtest_bridge::audio_playback(id))
-    return value-of; move result
+    player = playtest-object; id
+    result playtest-outcome of native-variant = rust
+        use crate::playtest_bridge::{call, outcome};
+        outcome(call(&mut player, "get_stream_playback", &[]))
+    playback = value-of; move result
+    return rust
+        crate::playtest_bridge::object_id(playback)
 
 public function user-args list of string;
     return rust
-        terrane_collection_support::List::new(crate::playtest_bridge::user_args())
+        use godot::{classes::Os, obj::Singleton};
+        let args = Os::singleton().get_cmdline_user_args();
+        terrane_collection_support::List::new(args.as_slice().iter().map(ToString::to_string).collect())
 
 public function has-feature bool; feature string
     return rust
-        crate::playtest_bridge::has_feature(&feature)
+        use godot::{classes::Os, obj::Singleton};
+        Os::singleton().has_feature(feature.as_str())
 
 public function monotonic-ms int64;
     return rust
-        crate::playtest_bridge::monotonic_ms()
+        use godot::{classes::Time, obj::Singleton};
+        Time::singleton().get_ticks_msec() as i64
 
 public function delay-ms; duration int64
+    bounded = duration
+    if bounded < 0
+        bounded = 0
+    if bounded > 2147483647
+        bounded = 2147483647
     rust
-        crate::playtest_bridge::delay_ms(duration);
+        use godot::{classes::Os, obj::Singleton};
+        Os::singleton().delay_msec(bounded as i32);
 
 public function quit; code int64
     rust
@@ -239,10 +496,6 @@ public function fail; message string
 enum playtest-outcome of (T)
     success; value T
     failure; detail string
-
-private function check-failure throws playtest-error; failure string|none
-    if failure != none
-        throw instance playtest-error; failure
 
 private function value-of of (T) T throws playtest-error; result playtest-outcome of T
     match move result

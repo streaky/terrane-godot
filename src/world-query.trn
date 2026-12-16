@@ -1,5 +1,9 @@
 namespace streaky/godot
 
+from /deps/godot/builtin import Rid as native-rid, VarDictionary as native-hit, Vector3 as native-vector-3d
+from /deps/godot/classes import Node3D as native-node-3d, Object as native-object, RefCounted as native-ref-counted
+from /deps/godot/obj import Gd as native-gd
+
 # An owned hit sample. collider-id matches scene-node-3d.identity when the
 # collider belongs to a scene node. Position and normal are in world coordinates.
 public class world-ray-hit-3d
@@ -15,14 +19,89 @@ public class world-ray-hit-3d
 # Find the nearest collision body along the segment in anchor's world, or none.
 # Requires a registered spatial physics callback. The anchor need not be a body.
 public function cast-world-ray-3d world-ray-hit-3d|none throws scene-error; anchor scene-node-3d, from-point scene-vector-3d, to-point scene-vector-3d, mask int64, excluded-body scene-node-3d|none
-    id = anchor.identity;
+    require-scene-thread;
+    fixed bool = rust
+        crate::rigid_physics::in_fixed_step()
+    if not fixed
+        throw instance scene-error; 'World ray queries require a registered spatial physics callback'
+    handle = resolve-attached-spatial-node; (anchor.identity;)
+    node mutable ref native-node-3d = rust
+        &mut *handle
     start = to-native-vector-3d; from-point
     end = to-native-vector-3d; to-point
-    excluded-id int64|none = none
+    validate-ray; start, end, mask
+    excluded native-rid|none = none
     if excluded-body != none
-        excluded-id = excluded-body.identity;
-    # World, ray query parameters, and direct-space state are omitted by the minimal bindings.
-    result godot-scene-outcome of (world-ray-hit-3d|none) = rust
-        use crate::scene_runtime::outcome;
-        outcome(crate::rigid_physics::cast_world_ray(id, start, end, mask, excluded_id))
+        excluded = collision-body-rid; (excluded-body.identity;)
+    result = query-ray; node, start, end, mask, excluded
+    hit = ref result
+    if hit.is_empty;
+        return none
+    id-result godot-scene-outcome of int64 = rust
+        crate::scene_runtime::outcome(crate::rigid_physics::ray_field(hit, "collider_id"))
+    collider = scene-value; move id-result
+    position-result godot-scene-outcome of native-vector-3d = rust
+        crate::scene_runtime::outcome(crate::rigid_physics::ray_field(hit, "position"))
+    position = scene-value; move position-result
+    normal-result godot-scene-outcome of native-vector-3d = rust
+        crate::scene_runtime::outcome(crate::rigid_physics::ray_field(hit, "normal"))
+    normal = scene-value; move normal-result
+    return instance world-ray-hit-3d; collider, (from-native-vector-3d; position), (from-native-vector-3d; normal)
+
+private function validate-ray throws scene-error; start native-vector-3d, end native-vector-3d, mask int64
+    if not (start.is_finite;)
+        throw instance scene-error; 'Ray start must be finite in Godot coordinates'
+    if not (end.is_finite;)
+        throw instance scene-error; 'Ray end must be finite in Godot coordinates'
+    if mask < 0 or mask > 4294967295
+        throw instance scene-error; 'Ray mask must fit 32 unsigned bits'
+
+private function collision-body-rid native-rid throws scene-error; id int64
+    handle = resolve-attached-spatial-node; id
+    body = mutable ref handle
+    physics bool = rust
+        body.is_class("PhysicsBody3D")
+    if physics
+        result godot-scene-outcome of native-rid = rust
+            crate::scene_runtime::outcome(crate::godot_bridge::read(body, "get_rid", &[]))
+        return scene-value; move result
+    soft bool = rust
+        body.is_class("SoftBody3D")
+    if soft
+        result godot-scene-outcome of native-rid = rust
+            crate::scene_runtime::outcome(crate::godot_bridge::read(body, "get_physics_rid", &[]))
+        return scene-value; move result
+    throw instance scene-error; 'Node3D ' + id + ' is not a 3D collision body'
+
+# The minimal bindings omit World3D, direct-space state and query parameters.
+# Only the result dictionary leaves this call; neither state nor query escapes.
+private function query-ray native-hit throws scene-error; anchor mutable ref native-node-3d, start native-vector-3d, end native-vector-3d, mask int64, excluded native-rid|none
+    world-result godot-scene-outcome of (native-gd of native-ref-counted) = rust
+        crate::scene_runtime::outcome(crate::godot_bridge::read(anchor, "get_world_3d", &[]))
+    world = scene-value; move world-result
+    space-result godot-scene-outcome of (native-gd of native-object) = rust
+        crate::scene_runtime::outcome(crate::godot_bridge::read(&mut world, "get_direct_space_state", &[]))
+    space = scene-value; move space-result
+    query-result godot-scene-outcome of (native-gd of native-ref-counted) = rust
+        use godot::obj::Singleton;
+        crate::scene_runtime::outcome(godot::classes::ClassDb::singleton()
+            .instantiate("PhysicsRayQueryParameters3D").try_to()
+            .map_err(|err| format!("Could not construct PhysicsRayQueryParameters3D: {err}")))
+    query = scene-value; move query-result
+    parameters = mutable ref query
+    rust
+        use godot::meta::ToGodot;
+        parameters.set("from", &start.to_variant());
+        parameters.set("to", &end.to_variant());
+        parameters.set("collision_mask", &mask.to_variant());
+    if excluded != none
+        rid native-rid = excluded
+        rust
+            use godot::prelude::{Array, Rid, ToGodot};
+            let mut exclude = Array::<Rid>::new();
+            exclude.push(rid);
+            parameters.set("exclude", &exclude.to_variant());
+    result godot-scene-outcome of native-hit = rust
+        use godot::meta::ToGodot;
+        crate::scene_runtime::outcome(crate::godot_bridge::read(&mut space, "intersect_ray", &[parameters.to_variant()]))
     return scene-value; move result

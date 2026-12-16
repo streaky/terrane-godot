@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use godot::classes::notify::CanvasItemNotification;
-use godot::classes::{INode2D, Node2D};
+use godot::classes::{INode2D, Node2D, Object};
 use godot::init::is_editor_hint;
 use godot::prelude::*;
 
@@ -38,6 +38,18 @@ pub(crate) fn godot_text(text: &str) -> GString {
     } else {
         GString::from(text)
     }
+}
+
+// Keep argument slices on the stack for classes omitted by minimal codegen.
+// These conversions disappear when their typed methods are available.
+pub(crate) fn invoke(object: &mut Object, method: &str, args: &[Variant]) -> Result<Variant, String> {
+    object.try_call(method, args).map_err(|err| format!("{method}: {err}"))
+}
+
+pub(crate) fn read<T: FromGodot>(object: &mut Object, method: &str, args: &[Variant]) -> Result<T, String> {
+    invoke(object, method, args)?
+        .try_to::<T>()
+        .map_err(|err| format!("{method} returned an unexpected value: {err}"))
 }
 
 type PhysicsTick = Arc<dyn Fn(PhysicsPosition2d, f64) -> PhysicsPosition2d + Send + Sync>;

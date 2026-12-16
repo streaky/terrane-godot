@@ -3,7 +3,7 @@ namespace streaky/relay-net/tests
 from /core/collections import range
 from /core/testing import assert, assert-equal-string, test-failure
 from /streaky/relay-net import connect, listen, monotonic-ms, relay-connection, relay-listener
-from /deps/socket2 import Socket as raw-test-socket
+from /deps/socket2 import Protocol, SockAddr, Socket as raw-test-socket, SocketAddr, Type
 
 private function loopback relay-listener;
     listener = listen; '127.0.0.1:0'
@@ -103,15 +103,18 @@ function test-full-queues-preserve-order-and-allow-retry;
 # A raw peer is needed to split a frame and emit wire bytes that `send` rejects.
 private function write-fragment; socket ref raw-test-socket, fragment ref bytes
     written int = rust
-        crate::relay_socket::write(socket, fragment, 0).into()
+        socket.send_with_flags(fragment, 0x4000).map_or(-1, |count| count as i128).into()
     assert; written == fragment.length
 
 private function raw-dial raw-test-socket; address string
-    socket raw-test-socket|none = rust
-        crate::relay_socket::connect(&address)
-    if socket != none
-        return move socket
-    throw instance test-failure; 'raw loopback dial could not start'
+    parsed = SocketAddr::from_str; address
+    destination SockAddr = parsed.into;
+    kind Type = rust
+        socket2::Type::STREAM
+    socket = raw-test-socket::new; (destination.domain;), kind, Protocol::TCP
+    socket.set_tcp_nodelay; true
+    socket.connect; destination
+    return move socket
 
 function test-partial-frame-then-oversized-header;
     listener = loopback;

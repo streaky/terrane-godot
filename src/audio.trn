@@ -1,7 +1,82 @@
 namespace streaky/godot
 
+from /deps/godot/obj import Gd as native-gd
+from /deps/godot/classes import Node as native-node, Resource as native-resource
+
+private function audio-player-id int64 throws scene-error; owner int64, path ref string
+    player native-gd of native-node
+    if path == '.'
+        root = resolve-scene-node; owner
+        player = rust
+            root.upcast()
+    else
+        player = resolve-scene-descendant; owner, path
+    view = ref player
+    node ref native-node = rust
+        &**view
+    supported bool = rust
+        node.is_class("AudioStreamPlayer") || node.is_class("AudioStreamPlayer2D")
+    if not supported
+        throw scene-error; 'expected AudioStreamPlayer or AudioStreamPlayer2D'
+    if not (node.is_inside_tree;)
+        throw scene-error; 'not inside the scene tree'
+    id int64 = rust
+        view.instance_id().to_i64()
+    return id
+
+# Never look up the path again: callbacks may replace a node at the same path.
+private function original-audio-player native-gd of native-node throws scene-error; owner int64, id int64
+    root = resolve-scene-node; owner
+    player native-gd of native-node
+    if id == owner
+        player = rust
+            root.upcast()
+    else
+        descendant (native-gd of native-node)|none = rust
+            crate::scene_runtime::live_descendant(&root, id)
+        if descendant != none
+            player = descendant
+        else
+            throw scene-error; 'the original player is stale or no longer a descendant'
+    view = ref player
+    node ref native-node = rust
+        &**view
+    if not (node.is_inside_tree;)
+        throw scene-error; 'not inside the scene tree'
+    return move player
+
+# Loading and assignment can run scripts. End the loader's ownership of the
+# stream before rechecking the original player for playback.
+private function assign-audio-stream resource-error|none throws scene-error; owner int64, id int64, path ref string
+    loaded = load-typed-resource; path, 'AudioStream'
+    match move loaded
+        case resource-load::failure; error
+            return move error
+        case resource-load::success; resource
+            stream native-gd of native-resource = move resource
+            player = original-audio-player; owner, id
+            assignment string|none = rust
+                use godot::prelude::ToGodot;
+                (&mut player).try_call("set_stream", &[stream.to_variant()]).err().map(|e| e.to_string())
+            if assignment != none
+                throw scene-error; "could not assign the stream: {assignment}"
+    return none
+
 # Assign an AudioStream and request playback from the beginning on an existing
 # player. A successful request does not confirm playback or mixer output.
 public function try-play-audio-stream resource-error|none; owner scene-node-2d, player-path string, stream-path string
-    return rust
-        crate::audio::play(owner.id, &player_path, &stream_path).err().map(Into::into)
+    try
+        id = audio-player-id; owner.id, player-path
+        failure = assign-audio-stream; owner.id, id, stream-path
+        if failure != none
+            return move failure
+        current = original-audio-player; owner.id, id
+        playback string|none = rust
+            let mut current = current;
+            current.try_call("play", &[]).err().map(|e| e.to_string())
+        if playback != none
+            throw scene-error; "could not request playback: {playback}"
+        _ = original-audio-player; owner.id, id
+    catch scene-error as error
+        return resource-failure; resource-error-kind::invalid-target, stream-path, 'AudioStream', "audio player '{player-path}': {error.message}"
+    return none

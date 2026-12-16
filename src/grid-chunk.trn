@@ -1,7 +1,129 @@
 namespace streaky/godot
 
+from /deps/godot/builtin import AnyArray as native-arrays, VarArray as native-surface-arrays, Variant as native-variant
+from /deps/godot/classes import ArrayMesh as native-array-mesh, Node3D as native-node-3d
+from /deps/godot/classes/mesh import PrimitiveType as native-primitive
+from /deps/godot/obj import Gd as native-gd
+
+private class grid-surface
+    original native-variant
+    material native-variant
+    slots int64
+
+    private function construct; original native-variant, material native-variant, slots int64
+        this.original = move original
+        this.material = move material
+        this.slots = slots
+
 # Install matching render and collision triangles from row-major local height samples.
 public function update-grid-chunk throws scene-error; mesh scene-node-3d, shape scene-node-3d, width int64, depth int64, spacing float64, heights ref list of float64
-    failure string|none = rust
-        crate::grid_chunk::update(mesh.id, shape.id, width, depth, spacing, heights.as_slice()).err()
-    check-scene-failure; failure
+    require-scene-thread;
+    mesh-id = mesh.identity;
+    shape-id = shape.identity;
+    target = resolve-attached-spatial-node; mesh-id
+    collider = resolve-attached-spatial-node; shape-id
+    validate-grid-targets; target, collider, mesh-id, shape-id
+    validate-grid-samples; width, depth, spacing, heights.length
+    packed godot-scene-outcome of native-surface-arrays = rust
+        crate::scene_runtime::outcome(crate::grid_chunk::surface_arrays(width, depth, spacing, heights.as_slice()))
+    buffers = scene-value; move packed
+    target-view = ref target
+    source-result godot-scene-outcome of grid-surface = rust
+        crate::scene_runtime::outcome(crate::grid_chunk::surface(target_view))
+    source = scene-value; move source-result
+    if source.slots != 0 and source.slots != 1
+        throw instance scene-error; 'Grid replacement requires a mesh with at most one surface'
+
+    # Build both resources off the scene tree, using the finished render
+    # triangles as the collision geometry.
+    created godot-scene-outcome of (native-gd of native-array-mesh) = rust
+        use godot::obj::Singleton;
+        crate::scene_runtime::outcome(godot::classes::ClassDb::singleton().instantiate("ArrayMesh")
+            .try_to().map_err(|error| format!("Could not construct ArrayMesh: {error}")))
+    asset = scene-value; move created
+    handle = mutable ref asset
+    surface mutable ref native-array-mesh = rust
+        &mut **handle
+    packed-view = ref buffers
+    arrays ref native-arrays = rust
+        &**packed_view
+    surface.add_surface_from_arrays; native-primitive::TRIANGLES, arrays
+    material = ref source.material
+    built godot-scene-outcome of native-variant = rust
+        crate::scene_runtime::outcome(crate::grid_chunk::collision(handle, material))
+    collision = scene-value; move built
+    if collision.is_nil;
+        throw instance scene-error; 'Godot could not build grid collision from the render triangles'
+
+    # A virtual material getter can change the scene. Re-resolve both targets
+    # and compare the original mesh before calling either native setter.
+    live-mesh = resolve-attached-spatial-node; mesh-id
+    live-shape = resolve-attached-spatial-node; shape-id
+    validate-grid-targets; live-mesh, live-shape, mesh-id, shape-id
+    mesh-view = ref live-mesh
+    shape-view = ref live-shape
+    original = ref source.original
+    installed godot-scene-outcome of bool = rust
+        crate::scene_runtime::outcome(crate::grid_chunk::install(mesh_view, shape_view, original, handle, &collision))
+    if not (scene-value; move installed)
+        throw instance scene-error; 'Grid MeshInstance3D changed while preparing its replacement'
+
+private function validate-grid-targets throws scene-error; mesh ref native-gd of native-node-3d, shape ref native-gd of native-node-3d, mesh-id int64, shape-id int64
+    mesh-instance bool = rust
+        mesh.is_class("MeshInstance3D")
+    if not mesh-instance
+        throw instance scene-error; "Node3D {mesh-id} is not a MeshInstance3D"
+    collision-shape bool = rust
+        shape.is_class("CollisionShape3D")
+    if not collision-shape
+        throw instance scene-error; "Node3D {shape-id} is not a CollisionShape3D"
+    static-parent bool = rust
+        shape.get_parent().is_some_and(|body| body.is_class("StaticBody3D") && !crate::scene_runtime::is_dying(&body))
+    if not static-parent
+        throw instance scene-error; "CollisionShape3D {shape-id} must be a child of a live StaticBody3D"
+    collider ref native-node-3d = rust
+        &**shape
+    if collider.is_set_as_top_level;
+        throw instance scene-error; 'Grid CollisionShape3D must inherit its StaticBody3D transform'
+    shared-world godot-scene-outcome of bool = rust
+        crate::scene_runtime::outcome(crate::grid_chunk::same_world(mesh, shape))
+    if not (scene-value; move shared-world)
+        throw instance scene-error; 'Grid mesh and collision shape must share a World3D'
+    target ref native-node-3d = rust
+        &**mesh
+    transform = target.get_global_transform;
+    aligned = transform.is_finite;
+    if aligned
+        shape-transform = collider.get_global_transform;
+        matches bool = rust
+            transform == shape_transform
+        aligned = matches
+    if not aligned
+        throw instance scene-error; 'Grid mesh and collision shape must have the same finite global transform'
+    determinant = transform.basis.determinant;
+    if not determinant.finite or determinant <= 0.0
+        throw instance scene-error; 'Grid transform must be nondegenerate and orientation-preserving'
+
+private function validate-grid-samples throws scene-error; width int64, depth int64, spacing float64, count int
+    width-fits bool = rust
+        usize::try_from(width).is_ok()
+    if not width-fits or width < 2
+        throw instance scene-error; 'Grid width must be at least 2 samples'
+    depth-fits bool = rust
+        usize::try_from(depth).is_ok()
+    if not depth-fits or depth < 2
+        throw instance scene-error; 'Grid depth must be at least 2 samples'
+    overflow bool = rust
+        (width as usize).checked_mul(depth as usize).is_none()
+    if overflow
+        throw instance scene-error; 'Grid sample count overflows'
+    # Two triangles per cell, three signed 32-bit indices per triangle.
+    too-large bool = rust
+        (width - 1) as usize * (depth - 1) as usize > i32::MAX as usize / 6
+    if too-large
+        throw instance scene-error; "Grid exceeds Godot's mesh index limits"
+    samples = width * depth
+    if samples != count
+        throw instance scene-error; "Grid needs {samples} height samples, got {count}"
+    if not spacing.finite or spacing <= 0.0
+        throw instance scene-error; 'Grid spacing must be finite and positive'

@@ -15,6 +15,12 @@ If another game would need the same engine operation but make a different gamepl
 
 The public surface includes conveniences as well as low-level engine access. For example, a scene-loading helper should return a scene the caller can inspect and modify. A game should not have to reimplement the loader just to reach a child node.
 
+## Keep the implementation in Terrane
+
+Choose the classes, functions and ownership you would want if every engine operation were projected. Keep validation, ordering, error handling and the decision to reacquire a target in those Terrane operations. Use a projected call where possible and an inline `rust` expression for a missing operation. A new projection should usually replace that expression without changing the calling code.
+
+Keep a separate Rust module where the lifetime or ABI really demands it: class registration and virtual methods, engine-owned callbacks, scoped native buffers, and guards that must survive reentrant engine calls or unwind. Don't expose an unchecked engine handle to save a lookup, split an atomic update, or copy a per-frame buffer to shorten an inline block. See [remaining native boundaries](coverage.md#remaining-native-boundaries).
+
 ## Keep the consumer honest
 
 The game depends on the public package. The package does not import the game's types, load its assets by convention, or require its project settings to build. If the test game needs private package internals or a local Rust shim for a generally useful engine operation, treat that as a library gap. Implement and document the operation in the package rather than shipping a workaround as example code.

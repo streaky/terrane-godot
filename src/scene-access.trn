@@ -1,0 +1,115 @@
+namespace streaky/godot
+
+from /deps/godot/builtin import NodePath as native-node-path, StringName as native-name
+from /deps/godot/classes import
+    Node as native-node, Node2D as native-node-2d, Node3D as native-node-3d, Object as native-object
+from /deps/godot/obj import Gd as native-gd
+
+# Godot handles stay local to an operation. The runtime checks the scene thread
+# and rejects queued ancestors, not just IDs the engine has already invalidated.
+private function require-scene-thread throws scene-error;
+    failure string|none = rust
+        crate::scene_runtime::require_scene_thread().err()
+    check-scene-failure; failure
+
+private function resolve-scene-node (native-gd of native-node-2d) throws scene-error; id int64
+    result godot-scene-outcome of (native-gd of native-node-2d) = rust
+        crate::scene_runtime::outcome(crate::scene_runtime::resolve(id))
+    return scene-value; move result
+
+private function try-resolve-scene-node (native-gd of native-node-2d)|none; id int64
+    try
+        return resolve-scene-node; id
+    catch scene-error
+        return none
+
+private function resolve-spatial-node (native-gd of native-node-3d) throws scene-error; id int64
+    result godot-scene-outcome of (native-gd of native-node-3d) = rust
+        crate::scene_runtime::outcome(crate::spatial::resolve(id))
+    return scene-value; move result
+
+private function resolve-attached-spatial-node (native-gd of native-node-3d) throws scene-error; id int64
+    result godot-scene-outcome of (native-gd of native-node-3d) = rust
+        crate::scene_runtime::outcome(crate::spatial::resolve_in_tree(id))
+    return scene-value; move result
+
+private function resolve-scene-descendant (native-gd of native-node) throws scene-error; owner int64, path ref string
+    root = resolve-scene-node; owner
+    node ref native-node = rust
+        &*root
+    return require-descendant; node, path
+
+private function resolve-spatial-descendant (native-gd of native-node) throws scene-error; owner int64, path ref string
+    root = resolve-spatial-node; owner
+    node ref native-node = rust
+        &*root
+    return require-descendant; node, path
+
+private function require-descendant (native-gd of native-node) throws scene-error; owner ref native-node, path ref string
+    child = find-descendant; owner, path
+    if child != none
+        return child
+    throw instance scene-error; "descendant '{path}' is missing or queued for deletion"
+
+private function find-descendant (native-gd of native-node)|none throws scene-error; owner ref native-node, path ref string
+    found = find-relative-descendant; owner, path
+    return rust
+        found.filter(|node| !crate::scene_runtime::is_dying(node))
+
+private function find-relative-descendant (native-gd of native-node)|none throws scene-error; owner ref native-node, path ref string
+    # Check separators and NUL before NodePath can normalize them away.
+    if path == '' or (path.contains.start; '/') or (path.contains.end; '/') or (path.contains; '//') or (path.contains; ':') or (path.contains; "\0")
+        throw instance scene-error; "'{path}' is not a relative descendant path"
+    parsed = native-node-path::from; path
+    count = parsed.get_name_count;
+    if (parsed.is_absolute;) or count == 0 or (parsed.get_subname_count;) != 0
+        throw instance scene-error; "'{path}' is not a relative descendant path"
+    index = 0
+    while index < count
+        name native-name = parsed.get_name; index
+        part string = name.into;
+        if part == '.' or part == '..' or (part.contains.start; '%')
+            throw instance scene-error; "'{path}' is not a relative descendant path"
+        index = index + 1
+    # A Gd-returning lookup must also exclude the owner and non-descendants.
+    return rust
+        owner.get_node_or_null(&parsed).filter(|node| owner.is_ancestor_of(node))
+
+private function child-identity int64|none throws scene-error; owner ref native-node, path ref string, expected ref string
+    found = find-descendant; owner, path
+    if found != none
+        child native-gd of native-node = found
+        handle = ref child
+        object ref native-object = rust
+            &**handle
+        if not (object.is_class; expected)
+            throw instance scene-error; "child '{path}' is not a {expected}"
+        return rust
+            Some(handle.instance_id().to_i64())
+    return none
+
+private function bind-view-node int64 throws scene-error; root-id int64, path ref string, expected ref string
+    require-scene-thread;
+    owner (native-gd of native-node)|none = rust
+        crate::scene_runtime::live_scene_node(root_id)
+    if owner != none
+        root native-gd of native-node = owner
+        base ref native-node = rust
+            &*root
+        found = find-relative-descendant; base, path
+        if found != none
+            node native-gd of native-node = found
+            target = ref node
+            dying bool = rust
+                crate::scene_runtime::is_dying(target)
+            if dying
+                throw instance scene-error; "scene view path '{path}' is stale or queued for deletion (expected {expected})"
+            object ref native-object = rust
+                &**target
+            if not (object.is_class; expected)
+                actual string = (object.get_class;).into;
+                throw instance scene-error; "scene view path '{path}' expected {expected}, found {actual}"
+            return rust
+                target.instance_id().to_i64()
+        throw instance scene-error; "scene view path '{path}' is missing (expected {expected})"
+    throw instance scene-error; "scene view root {root-id} is stale or queued for deletion"

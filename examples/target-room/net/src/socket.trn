@@ -1,56 +1,90 @@
 namespace streaky/relay-net
 
 from /core/collections import list
-from /deps/socket2 import Socket as relay-native-socket
+from /core/errors import dependency-error
+from /deps/socket2 import
+    Protocol, SockAddr, Socket as relay-native-socket, SocketAddr, Type
 
-# Typed adapters for the synchronous, nonblocking host TCP operations. Replace
-# when Terrane exposes poll-owned TCP sockets and immediate partial byte I/O.
-private function native-listen relay-native-socket|none; address ref string
+private function tcp-socket relay-native-socket throws dependency-error; destination ref SockAddr
+    kind Type = rust
+        socket2::Type::STREAM
+    socket = relay-native-socket::new; (destination.domain;), kind, Protocol::TCP
+    socket.set_nonblocking; true
+    return move socket
+
+private function start-dial bool; socket ref relay-native-socket, remote ref SockAddr
+    # A nonblocking Linux connect can start with EINPROGRESS. The
+    # projected dependency-error does not expose the raw OS error.
     return rust
-        crate::relay_socket::listen(&address)
+        const EINPROGRESS: i32 = 115;
+        match socket.connect(remote) {
+            Ok(()) => true,
+            Err(error) => error.raw_os_error() == Some(EINPROGRESS),
+        }
 
-private function native-connect relay-native-socket|none; address ref string
+private function dial-status int; socket ref (relay-native-socket|none)
+    # Preserve OS error kinds: NotConnected means the handshake is pending.
     return rust
-        crate::relay_socket::connect(&address)
+        use std::io::ErrorKind;
+        socket.as_ref().map_or(-1_i128, |fd| {
+            if !matches!(fd.take_error(), Ok(None)) {
+                return -1;
+            }
+            match fd.peer_addr() {
+                Ok(_) => 1,
+                Err(error) if error.kind() == ErrorKind::NotConnected => 0,
+                Err(_) => -1,
+            }
+        }).into()
 
-private function native-accept relay-native-socket|none; listener ref relay-native-socket
+private function read-available int; socket ref (relay-native-socket|none), buffer mutable ref bytes, limit int
+    # A poll cannot wait. Keep the receive allocation across fragments.
     return rust
-        crate::relay_socket::accept(listener)
+        use std::io::{ErrorKind, Read};
+        socket.as_ref().map_or(-1_i128, |mut fd| {
+            let mut storage = [0_u8; 4096];
+            let limit = limit.as_usize().expect("bounded relay read size");
+            match fd.read(&mut storage[..limit]) {
+                Ok(0) => -1,
+                Ok(count) => {
+                    buffer.extend_from_slice(&storage[..count]);
+                    count as i128
+                }
+                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => 0,
+                Err(_) => -1,
+            }
+        }).into()
 
-private function native-address string; listener ref relay-native-socket
+private function write-available int; socket ref (relay-native-socket|none), data ref bytes, offset int
+    # Send the unsent slice without making a list. MSG_NOSIGNAL prevents
+    # a disconnected peer from terminating the game.
     return rust
-        crate::relay_socket::address(listener)
+        use std::io::ErrorKind;
+        const MSG_NOSIGNAL: i32 = 0x4000;
+        socket.as_ref().map_or(-1_i128, |fd| {
+            let offset = offset.as_usize().expect("bounded relay write offset");
+            match fd.send_with_flags(&data[offset..], MSG_NOSIGNAL) {
+                Ok(0) => -1,
+                Ok(count) => count as i128,
+                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => 0,
+                Err(_) => -1,
+            }
+        }).into()
 
-private function native-status int; socket ref (relay-native-socket|none)
-    return rust
-        socket.as_ref().map_or(-1, crate::relay_socket::status).into()
-
-private function native-read int; socket ref (relay-native-socket|none), buffer mutable ref bytes, limit int
-    return rust
-        socket.as_ref().map_or(-1, |fd| crate::relay_socket::read(fd, buffer, limit.as_usize().expect("bounded relay read size"))).into()
-
-private function native-write int; socket ref (relay-native-socket|none), data ref bytes, offset int
-    count int = rust
-        socket.as_ref().map_or(-1, |fd| crate::relay_socket::write(fd, data, offset.as_usize().expect("bounded relay write offset"))).into()
-    return count
-
-# Host time advances independently of Terrane's controlled test clock. The
-# simulator consumes explicit timestamps and does not call this helper.
 public function monotonic-ms int;
+    # Host time advances independently of Terrane's controlled test clock.
     return rust
-        crate::relay_socket::monotonic_ms().into()
+        use std::{sync::LazyLock, time::Instant};
+        static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+        (START.elapsed().as_millis() as i128).into()
 
-private function encode-frame bytes|none; message ref string
+private function encode-frame bytes; message ref string
+    # Build header and payload in one allocation.
     return rust
-        crate::relay_socket::encode_frame(&message).map(Into::into)
-
-private function frame-size int; header ref bytes
-    return rust
-        i128::from(u16::from_be_bytes([header[0], header[1]])).into()
-
-private function clear-frame; buffer mutable ref bytes
-    rust
-        buffer.clear();
+        let mut frame = Vec::with_capacity(2 + message.len());
+        frame.extend_from_slice(&(message.len() as u16).to_be_bytes());
+        frame.extend_from_slice(message.as_bytes());
+        frame.into()
 
 private class relay-outbound
     data bytes
@@ -129,15 +163,13 @@ public class relay-connection
         return this.status
 
     public mutable function send bool; message string, now-ms int
-        if this.status == 'closed' or this.outbound.length >= 64
+        if this.status == 'closed' or this.outbound.length >= 64 or message.bytes.length > 4096
             return false
         frame = encode-frame; message
-        if frame != none
-            now = this.observe; now-ms
-            ready = this.link.schedule; now, frame.length
-            this.outbound.append; (instance relay-outbound; move frame, ready)
-            return true
-        return false
+        now = this.observe; now-ms
+        ready = this.link.schedule; now, frame.length
+        this.outbound.append; (instance relay-outbound; move frame, ready)
+        return true
 
     public mutable function receive string|none;
         if this.inbound.length == 0
@@ -160,7 +192,7 @@ public class relay-connection
             return
         now = this.observe; now-ms
         if this.status == 'connecting'
-            current = native-status; this.socket
+            current = dial-status; this.socket
             if current < 0 or (current == 0 and (monotonic-ms;) >= this.connect-start + 5000)
                 this.close;
                 return
@@ -182,7 +214,7 @@ public class relay-connection
                 wanted = 2
             remaining = wanted - this.partial.length
             if remaining > 0
-                count = native-read; this.socket, this.partial, remaining
+                count = read-available; this.socket, this.partial, remaining
                 if count < 0
                     return false
                 if count == 0
@@ -190,7 +222,10 @@ public class relay-connection
                 attempts = attempts + 1
             if this.partial.length == wanted
                 if this.payload-size < 0
-                    this.payload-size = frame-size; this.partial
+                    header = ref this.partial
+                    size int = rust
+                        i128::from(u16::from_be_bytes([header[0], header[1]])).into()
+                    this.payload-size = size
                     if this.payload-size > 4096
                         return false
                 else
@@ -200,7 +235,9 @@ public class relay-connection
                     catch
                         return false
                     this.payload-size = -1
-                clear-frame; this.partial
+                # Keep the backing storage for the next header or payload.
+                rust
+                    self.partial.clear();
         return true
 
     private mutable function poll-outgoing bool; now-ms int
@@ -209,7 +246,7 @@ public class relay-connection
             frame = ref this.outbound[0]
             if frame.ready-ms > now-ms
                 return true
-            count = native-write; this.socket, frame.data, this.written
+            count = write-available; this.socket, frame.data, this.written
             if count < 0
                 return false
             if count == 0
@@ -230,26 +267,56 @@ public class relay-listener
         this.socket = move socket
 
     public function address string;
-        return native-address; this.socket
+        try
+            local = this.socket.local_addr;
+            found = local.as_socket;
+            if found != none
+                address SocketAddr = found
+                return rust
+                    address.to_string()
+        catch dependency-error
+            return ''
+        return ''
 
     public mutable function accept relay-connection|none; latency-ms int = 0, jitter-ms int = 0, bytes-per-second int = 0, seed int = 1
         if not (valid-link; latency-ms, jitter-ms, bytes-per-second, seed)
             return none
-        socket = native-accept; this.socket
-        if socket != none
-            return instance relay-connection; move socket, 'open', (instance relay-link; latency-ms, jitter-ms, bytes-per-second, seed)
+        # Accept returns a heterogeneous (socket, peer address) pair.
+        listener = ref this.socket
+        accepted relay-native-socket|none = rust
+            listener.accept().ok().map(|(socket, _)| socket)
+        if accepted != none
+            socket relay-native-socket = move accepted
+            try
+                socket.set_nonblocking; true
+                socket.set_tcp_nodelay; true
+                return instance relay-connection; move socket, 'open', (instance relay-link; latency-ms, jitter-ms, bytes-per-second, seed)
+            catch dependency-error
+                return none
         return none
 
 public function listen relay-listener|none; address string
-    socket = native-listen; address
-    if socket != none
+    try
+        parsed = SocketAddr::from_str; address
+        local SockAddr = parsed.into;
+        socket = tcp-socket; local
+        socket.set_reuse_address; true
+        socket.bind; local
+        socket.listen; 32
         return instance relay-listener; move socket
-    return none
+    catch dependency-error
+        return none
 
 public function connect relay-connection|none; address string, latency-ms int = 0, jitter-ms int = 0, bytes-per-second int = 0, seed int = 1
     if not (valid-link; latency-ms, jitter-ms, bytes-per-second, seed)
         return none
-    socket = native-connect; address
-    if socket != none
-        return instance relay-connection; move socket, 'connecting', (instance relay-link; latency-ms, jitter-ms, bytes-per-second, seed)
+    try
+        parsed = SocketAddr::from_str; address
+        remote SockAddr = parsed.into;
+        socket = tcp-socket; remote
+        socket.set_tcp_nodelay; true
+        if start-dial; socket, remote
+            return instance relay-connection; move socket, 'connecting', (instance relay-link; latency-ms, jitter-ms, bytes-per-second, seed)
+    catch dependency-error
+        return none
     return none

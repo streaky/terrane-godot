@@ -1,40 +1,23 @@
 #![allow(unsafe_code, reason = "the minimal Godot bindings omit mesh and shape methods")]
 
-use godot::classes::{ClassDb, Node3D, Resource};
+use godot::classes::{ArrayMesh, Node3D, Resource};
 use godot::prelude::*;
 
-use crate::{native_method::NativeMethod, scene_runtime, spatial};
+use crate::{GridSurface, native_method::NativeMethod};
 
-// Mesh.PrimitiveType and Mesh.ArrayType in the pinned extension API.
-const TRIANGLES: i64 = 3;
+// Mesh.ArrayType in the pinned extension API.
 const ARRAY_VERTEX: usize = 0;
 const ARRAY_NORMAL: usize = 1;
 const ARRAY_TEX_UV: usize = 4;
 const ARRAY_INDEX: usize = 12;
 const ARRAY_MAX: usize = 13;
 
-fn surface_arrays(width: i64, depth: i64, spacing: f64, heights: &[f64]) -> Result<VarArray, String> {
-    let dim = |n, axis| {
-        usize::try_from(n)
-            .ok()
-            .filter(|n| *n >= 2)
-            .ok_or_else(|| format!("Grid {axis} must be at least 2 samples"))
-    };
-    let width = dim(width, "width")?;
-    let depth = dim(depth, "depth")?;
-    let samples = width.checked_mul(depth).ok_or("Grid sample count overflows")?;
-    let cells = (width - 1) * (depth - 1);
-    let index_count = cells
-        .checked_mul(6)
-        .filter(|n| *n <= i32::MAX as usize)
-        .ok_or("Grid exceeds Godot's mesh index limits")?;
-    if heights.len() != samples {
-        return Err(format!("Grid needs {samples} height samples, got {}", heights.len()));
-    }
-    if !spacing.is_finite() || spacing <= 0.0 {
-        return Err("Grid spacing must be finite and positive".into());
-    }
-
+// The caller checks the dimensions, packed index limit and sample count
+// before borrowing the source slice. No intermediate vertex buffers.
+pub(crate) fn surface_arrays(width: i64, depth: i64, spacing: f64, heights: &[f64]) -> Result<VarArray, String> {
+    let (width, depth) = (width as usize, depth as usize);
+    let samples = heights.len();
+    let index_count = (width - 1) * (depth - 1) * 6;
     let mut positions = PackedVector3Array::new();
     let mut normals = PackedVector3Array::new();
     let mut uvs = PackedVector2Array::new();
@@ -100,105 +83,69 @@ fn surface_arrays(width: i64, depth: i64, spacing: f64, heights: &[f64]) -> Resu
     Ok(arrays)
 }
 
-fn targets(mesh_id: i64, shape_id: i64, world: &NativeMethod) -> Result<(Gd<Node3D>, Gd<Node3D>), String> {
-    let mesh = spatial::resolve_in_tree(mesh_id)?;
-    let shape = spatial::resolve_in_tree(shape_id)?;
-    if !mesh.is_class("MeshInstance3D") {
-        return Err(format!("Node3D {mesh_id} is not a MeshInstance3D"));
-    }
-    if !shape.is_class("CollisionShape3D") {
-        return Err(format!("Node3D {shape_id} is not a CollisionShape3D"));
-    }
-    if !shape.get_parent().is_some_and(|body| body.is_class("StaticBody3D") && !scene_runtime::is_dying(&body)) {
-        return Err(format!("CollisionShape3D {shape_id} must be a child of a live StaticBody3D"));
-    }
-    if shape.is_set_as_top_level() {
-        return Err("Grid CollisionShape3D must inherit its StaticBody3D transform".into());
-    }
+pub(crate) fn same_world(mesh: &Gd<Node3D>, shape: &Gd<Node3D>) -> Result<bool, String> {
+    let world = NativeMethod::bind(&StringName::from("Node3D"), "get_world_3d", 317_588_385)?;
     // SAFETY: Both receivers are checked live Node3D instances.
-    let (mesh_world, shape_world) = unsafe { (world.call(&mesh, [])?, world.call(&shape, [])?) };
-    if mesh_world.is_nil() || mesh_world != shape_world {
-        return Err("Grid mesh and collision shape must share a World3D".into());
-    }
-    let transform = mesh.get_global_transform();
-    if !transform.is_finite() || transform != shape.get_global_transform() {
-        return Err("Grid mesh and collision shape must have the same finite global transform".into());
-    }
-    let determinant = transform.basis.determinant();
-    if !determinant.is_finite() || determinant <= 0.0 {
-        return Err("Grid transform must be nondegenerate and orientation-preserving".into());
-    }
-    Ok((mesh, shape))
+    let (mesh_world, shape_world) = unsafe { (world.call(mesh, [])?, world.call(shape, [])?) };
+    Ok(!mesh_world.is_nil() && mesh_world == shape_world)
 }
 
-pub(crate) fn update(mesh_id: i64, shape_id: i64, width: i64, depth: i64, spacing: f64, heights: &[f64]) -> Result<(), String> {
-    scene_runtime::require_scene_thread()?;
-    let node_class = StringName::from("Node3D");
+// Read the native mesh and slot count before invoking any virtual material
+// getter. After that call, neither scene target can be assumed live.
+pub(crate) fn surface(mesh: &Gd<Node3D>) -> Result<GridSurface, String> {
     let mesh_instance_class = StringName::from("MeshInstance3D");
     let mesh_class = StringName::from("Mesh");
-    let world = NativeMethod::bind(&node_class, "get_world_3d", 317_588_385)?;
-    let (mesh, _) = targets(mesh_id, shape_id, &world)?;
-    let arrays = surface_arrays(width, depth, spacing, heights)?;
-
     let get_mesh = NativeMethod::bind(&mesh_instance_class, "get_mesh", 1_808_005_922)?;
     let get_slots = NativeMethod::bind(&mesh_instance_class, "get_surface_override_material_count", 3_905_245_786)?;
     let get_material = NativeMethod::bind(&mesh_class, "surface_get_material", 2_897_466_400)?;
-    let set_material = NativeMethod::bind(&mesh_class, "surface_set_material", 3_671_737_478)?;
-    let add_surface = NativeMethod::bind(&StringName::from("ArrayMesh"), "add_surface_from_arrays", 1_796_411_378)?;
-    let trimesh = NativeMethod::bind(&mesh_class, "create_trimesh_shape", 4_160_111_210)?;
-    let set_mesh = NativeMethod::bind(&mesh_instance_class, "set_mesh", 194_775_623)?;
-    let set_shape = NativeMethod::bind(&StringName::from("CollisionShape3D"), "set_shape", 1_549_710_052)?;
-    let surface = 0_i64.to_variant();
-
     // SAFETY: The original receiver is a checked MeshInstance3D. Its native
     // getter returns a retained Mesh resource or nil.
-    let old_mesh = unsafe { get_mesh.call(&mesh, []) }?;
-    let material = if let Ok(asset) = old_mesh.try_to::<Gd<Resource>>() {
-        let slots = unsafe { get_slots.call(&mesh, []) }?.to::<i64>();
-        match slots {
-            0 => Variant::nil(),
-            1 => unsafe { get_material.call(&asset, [&surface]) }?,
-            _ => return Err("Grid replacement requires a mesh with at most one surface".into()),
-        }
+    let old_mesh = unsafe { get_mesh.call(mesh, []) }?;
+    let (material, slots) = if let Ok(asset) = old_mesh.try_to::<Gd<Resource>>() {
+        let slots = unsafe { get_slots.call(mesh, []) }?.to::<i64>();
+        let material = if slots == 1 {
+            unsafe { get_material.call(&asset, [&0_i64.to_variant()]) }?
+        } else {
+            Variant::nil()
+        };
+        (material, slots)
     } else {
-        Variant::nil()
+        (Variant::nil(), 0)
     };
+    Ok(GridSurface::terrane_construct(old_mesh, material, slots))
+}
 
-    let asset = ClassDb::singleton()
-        .instantiate("ArrayMesh")
-        .try_to::<Gd<Resource>>()
-        .map_err(|error| format!("Could not construct ArrayMesh: {error}"))?;
-    // SAFETY: ClassDB constructed an ArrayMesh. Build both resources off the
-    // scene tree and take collision faces directly from the finished mesh.
-    let collision = unsafe {
-        add_surface.call(&asset, [
-            &TRIANGLES.to_variant(),
-            &arrays.to_variant(),
-            &Array::<VarArray>::new().to_variant(),
-            &VarDictionary::new().to_variant(),
-            &0_i64.to_variant(),
-        ])?;
-        let collision = trimesh.call(&asset, [])?;
-        if collision.is_nil() {
-            return Err("Godot could not build grid collision from the render triangles".into());
-        }
-        if !material.is_nil() {
-            set_material.call(&asset, [&surface, &material])?;
-        }
-        collision
-    };
-
-    // Mesh resources can implement a virtual surface material getter. Recheck
-    // the live targets and the original mesh in case that getter changed them.
-    let (mesh, shape) = targets(mesh_id, shape_id, &world)?;
-    // SAFETY: Both receivers are live and checked, both native setters were
-    // bound, and their arguments are resources of the required engine classes.
-    unsafe {
-        if get_mesh.call(&mesh, [])? != old_mesh {
-            return Err("Grid MeshInstance3D changed while preparing its replacement".into());
-        }
-        set_shape.call(&shape, [&collision])?;
-        set_mesh.call(&mesh, [&asset.to_variant()])?;
+pub(crate) fn collision(asset: &Gd<ArrayMesh>, material: &Variant) -> Result<Variant, String> {
+    let mesh_class = StringName::from("Mesh");
+    let set_material = NativeMethod::bind(&mesh_class, "surface_set_material", 3_671_737_478)?;
+    let trimesh = NativeMethod::bind(&mesh_class, "create_trimesh_shape", 4_160_111_210)?;
+    // SAFETY: The fresh ArrayMesh is a Mesh. Neither resource is installed yet.
+    let collision = unsafe { trimesh.call(asset, []) }?;
+    if !collision.is_nil() && !material.is_nil() {
+        unsafe { set_material.call(asset, [&0_i64.to_variant(), material]) }?;
     }
-    Ok(())
+    Ok(collision)
+}
+
+pub(crate) fn install(
+    mesh: &Gd<Node3D>,
+    shape: &Gd<Node3D>,
+    original: &Variant,
+    asset: &Gd<ArrayMesh>,
+    collision: &Variant,
+) -> Result<bool, String> {
+    let mesh_instance_class = StringName::from("MeshInstance3D");
+    let get_mesh = NativeMethod::bind(&mesh_instance_class, "get_mesh", 1_808_005_922)?;
+    let set_mesh = NativeMethod::bind(&mesh_instance_class, "set_mesh", 194_775_623)?;
+    let set_shape = NativeMethod::bind(&StringName::from("CollisionShape3D"), "set_shape", 1_549_710_052)?;
+    // SAFETY: The caller has revalidated both receivers after the virtual
+    // getter. Compare and commit through prebound methods without script calls.
+    unsafe {
+        if get_mesh.call(mesh, [])? != *original {
+            return Ok(false);
+        }
+        set_shape.call(shape, [collision])?;
+        set_mesh.call(mesh, [&asset.to_variant()])?;
+    }
+    Ok(true)
 }

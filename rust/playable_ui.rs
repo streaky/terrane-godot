@@ -1,6 +1,5 @@
-//! The build-cost profile omits typed control and timer calls. Native hooks also
-//! provide input delivery and receiver-linked callbacks; see `playable_ui` in
-//! [adapter removal criteria](../docs/coverage.md#when-to-remove-the-remaining-adapters).
+//! Retained Godot virtuals, exclusive pointer ownership and reentrant signal
+//! connections. Control operations and input policy live in playable-ui.trn.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -10,15 +9,13 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use godot::classes::input::MouseMode;
 use godot::classes::node::ProcessMode;
 use godot::classes::notify::NodeNotification;
-use godot::classes::{CanvasItem, INode, INode2D, Input, InputEvent, Node, Node2D};
+use godot::classes::{INode, INode2D, Input, InputEvent, Node, Node2D};
 use godot::global::{Error, MouseButton};
 use godot::init::is_editor_hint;
 use godot::prelude::*;
 
 use crate::SceneNode2d;
-use crate::scene_runtime::{
-    find, is_dying, live_scene_node, require_scene_thread, resolve, resolve_descendant,
-};
+use crate::scene_runtime::{is_dying, live_scene_node, require_scene_thread};
 use crate::scene_signals::{link_gui_input, link_void};
 
 type ReadyHook = Arc<dyn Fn(SceneNode2d) + Send + Sync>;
@@ -229,33 +226,8 @@ pub(crate) fn connect_pointer(
     Some(listener.instance_id().to_i64())
 }
 
-pub(crate) fn capture_pointer(id: i64) -> bool {
-    if require_scene_thread().is_err() {
-        return false;
-    }
-    let Some(listener) = live_scene_node(id) else {
-        return false;
-    };
-    if !listener.is_inside_tree() || !listener.can_process() || !focused(&listener) {
-        return false;
-    }
-    POINTER_CAPTURE.with(|slot| {
-        let mut input = Input::singleton();
-        let mode = input.get_mouse_mode();
-        let capture = match slot.get() {
-            Some(capture) if capture.listener != id => return false,
-            Some(_) if mode == MouseMode::CAPTURED => return true,
-            Some(capture) => capture, // Re-enter capture without losing the original mode.
-            None if mode == MouseMode::CAPTURED => return false, // A non-Terrane owner.
-            None => PointerCapture { listener: id, previous: mode },
-        };
-        input.set_mouse_mode(MouseMode::CAPTURED);
-        if input.get_mouse_mode() != MouseMode::CAPTURED {
-            return false;
-        }
-        slot.set(Some(capture));
-        true
-    })
+pub(crate) fn remember_capture(listener: i64, previous: MouseMode) {
+    POINTER_CAPTURE.set(Some(PointerCapture { listener, previous }));
 }
 
 pub(crate) fn pointer_captured(id: i64) -> bool {
@@ -269,7 +241,7 @@ pub(crate) fn release_pointer(id: i64) -> bool {
     require_scene_thread().is_ok() && release_capture(id)
 }
 
-fn capture_owner() -> Option<i64> {
+pub(crate) fn capture_owner() -> Option<i64> {
     POINTER_CAPTURE.with(|slot| slot.get().map(|capture| capture.listener))
 }
 
@@ -296,7 +268,7 @@ fn restore_mouse_mode(previous: MouseMode) {
     }
 }
 
-fn focused(node: &Node) -> bool {
+pub(crate) fn focused(node: &Node) -> bool {
     node.get_window().is_some_and(|window| window.has_focus())
 }
 
@@ -380,64 +352,7 @@ impl INode for TerranePointerListener {
     }
 }
 
-pub(crate) fn connect_button(owner: i64, path: &str, callback: VoidHook) -> bool {
-    let Some(button) = resolve_descendant(owner, path)
-        .ok()
-        .filter(|node| node.is_class("BaseButton"))
-    else {
-        return false;
-    };
-    connect_button_target(button, owner, callback).is_ok()
-}
-
-fn resolve_view_button(id: i64) -> Result<Gd<CanvasItem>, String> {
-    require_scene_thread()?;
-    find::<CanvasItem>(id)
-        .filter(|node| node.is_class("Button") && !is_dying(node))
-        .ok_or_else(|| format!("Button {id} is stale or queued for deletion"))
-}
-
-pub(crate) fn focus_view_button(id: i64) -> Result<(), String> {
-    // Control.FocusMode.FOCUS_NONE (omitted by minimal gdext).
-    const FOCUS_NONE: i64 = 0;
-
-    let mut button = resolve_view_button(id)?;
-    let focus_error = |detail: &str| format!("could not focus Button {id}: {detail}");
-    if !button.is_inside_tree() {
-        return Err(focus_error("not inside the scene tree"));
-    }
-    if !button.is_visible_in_tree() {
-        return Err(focus_error("not visible in the scene tree"));
-    }
-    let mode = button
-        .try_call("get_focus_mode_with_override", &[])
-        .map_err(|error| format!("could not read focus mode for Button {id}: {error}"))?
-        .try_to::<i64>()
-        .map_err(|error| format!("could not read focus mode for Button {id}: {error}"))?;
-    if mode == FOCUS_NONE {
-        return Err(focus_error("focus mode is None"));
-    }
-    button
-        .try_call("grab_focus", &[])
-        .map_err(|error| format!("could not focus Button {id}: {error}"))?;
-    if !button.is_instance_valid() || control_flag(&mut button, "has_focus") != Some(true) {
-        return Err(focus_error("focus was not taken"));
-    }
-    Ok(())
-}
-
-pub(crate) fn set_view_button_visible(id: i64, visible: bool) -> Result<(), String> {
-    let mut canvas_item = resolve_view_button(id)?;
-    crate::write_ui_visibility(&mut canvas_item, visible);
-    Ok(())
-}
-
-pub(crate) fn connect_view_button(id: i64, callback: VoidHook) -> Result<(), String> {
-    connect_button_target(resolve_view_button(id)?.upcast(), id, callback)
-        .map_err(|detail| format!("could not connect Button {id}: {detail}"))
-}
-
-fn connect_button_target(
+pub(crate) fn connect_button_target(
     mut button: Gd<Node>,
     receiver: i64,
     callback: VoidHook,
@@ -483,7 +398,7 @@ fn connect_button_target(
     Ok(())
 }
 
-fn control_flag(node: &mut Node, method: &str) -> Option<bool> {
+pub(crate) fn control_flag(node: &mut Node, method: &str) -> Option<bool> {
     node.try_call(method, &[]).ok()?.try_to::<bool>().ok()
 }
 
@@ -510,136 +425,4 @@ impl INode for TerraneButtonInput {
             viewport.set_input_as_handled();
         }
     }
-}
-
-pub(crate) fn connect_timer(owner: i64, path: &str, callback: VoidHook) -> bool {
-    let Some(mut timer) = resolve_descendant(owner, path)
-        .ok()
-        .filter(|node| node.is_class("Timer"))
-    else {
-        return false;
-    };
-    timer.connect("timeout", &link_void(owner, callback)) == Error::OK
-}
-
-pub(crate) fn start_timer(owner: i64, path: &str) -> bool {
-    let Some(mut timer) = resolve_descendant(owner, path)
-        .ok()
-        .filter(|node| node.is_class("Timer") && node.is_inside_tree())
-    else {
-        return false;
-    };
-    timer.try_call("start", &[]).is_ok()
-}
-
-pub(crate) fn focus(owner: i64, path: &str, grab: bool) -> bool {
-    let Some(mut node) = control(owner, path) else {
-        return false;
-    };
-    let method = if grab { "grab_focus" } else { "release_focus" };
-    node.try_call(method, &[]).is_ok()
-}
-
-pub(crate) fn set_visible(owner: i64, path: &str, visible: bool) -> bool {
-    let Some(node) = control(owner, path) else {
-        return false;
-    };
-    let Ok(mut canvas_item) = node.try_cast::<godot::classes::CanvasItem>() else {
-        return false;
-    };
-    crate::write_ui_visibility(&mut canvas_item, visible);
-    true
-}
-
-pub(crate) fn set_text(owner: i64, path: &str, text: &str) -> bool {
-    control(owner, path).is_some_and(|node| write_text(node, text).is_ok())
-}
-
-pub(crate) fn set_view_button_text(id: i64, text: &str) -> Result<(), String> {
-    write_text(resolve_view_button(id)?.upcast(), text)
-}
-
-pub(crate) fn view_text(id: i64) -> Result<String, String> {
-    let value = resolve_text_view(id)?
-        .try_call("get_text", &[])
-        .map_err(|error| format!("could not get text for control {id}: {error}"))?;
-    value
-        .try_to::<GString>()
-        .map(|text| text.to_string())
-        .map_err(|error| format!("could not read text for control {id}: {error}"))
-}
-
-pub(crate) fn set_view_text(id: i64, text: &str) -> Result<(), String> {
-    write_text(resolve_text_view(id)?, text)
-}
-
-pub(crate) fn set_view_placeholder(id: i64, text: &str) -> Result<(), String> {
-    let mut node = resolve_text_view(id)?;
-    if !node.is_class("LineEdit") {
-        return Err(format!("text control {id} is not a LineEdit"));
-    }
-    if text.contains('\0') {
-        return Err("placeholder text contains NUL".into());
-    }
-    node.try_call("set_placeholder", &[GString::from(text).to_variant()])
-        .map(|_| ())
-        .map_err(|error| format!("could not set LineEdit {id} placeholder: {error}"))
-}
-
-// Only typed Label and LineEdit binding creates these handles.
-fn resolve_text_view(id: i64) -> Result<Gd<Node>, String> {
-    require_scene_thread()?;
-    live_scene_node(id).ok_or_else(|| format!("text control {id} is stale or queued for deletion"))
-}
-
-fn write_text(mut node: Gd<Node>, text: &str) -> Result<(), String> {
-    if text.contains('\0') {
-        return Err("control text contains NUL".into());
-    }
-    node.try_call("set_text", &[GString::from(text).to_variant()])
-        .map(|_| ())
-        .map_err(|error| format!("could not set text for control {}: {error}", node.instance_id()))
-}
-
-fn control(owner: i64, path: &str) -> Option<Gd<Node>> {
-    resolve_descendant(owner, path)
-        .ok()
-        .filter(|node| node.is_class("Control"))
-}
-
-// The minimal bindings omit CanvasLayer, so resolve the layer by path, check
-// its engine class, and dispatch its visibility setter dynamically. Replace
-// this bridge when Terrane can resolve checked descendants, downcast to a
-// projected CanvasLayer, and call its typed setter.
-pub(crate) fn set_spatial_layer_visible(owner: i64, path: &str, visible: bool) -> Result<(), String> {
-    let mut layer = crate::spatial::resolve_descendant(owner, path)?;
-    if !layer.is_class("CanvasLayer") {
-        return Err(format!("'{path}' is not a CanvasLayer"));
-    }
-    layer.try_call("set_visible", &[visible.to_variant()])
-        .map(|_| ())
-        .map_err(|error| format!("could not change '{path}' visibility: {error}"))
-}
-
-pub(crate) fn set_paused(owner: i64, paused: bool) -> bool {
-    let Some(mut tree) = owner_tree(owner) else {
-        return false;
-    };
-    crate::write_ui_paused(&mut tree, paused);
-    true
-}
-
-pub(crate) fn change_scene(owner: i64, path: &str) -> bool {
-    if path.is_empty() || path.contains('\0') {
-        return false;
-    }
-    let Some(mut tree) = owner_tree(owner) else {
-        return false;
-    };
-    tree.change_scene_to_file(&GString::from(path)) == Error::OK
-}
-
-fn owner_tree(owner: i64) -> Option<Gd<godot::classes::SceneTree>> {
-    let node = resolve(owner).ok()?;
-    node.is_inside_tree().then(|| node.get_tree())
 }

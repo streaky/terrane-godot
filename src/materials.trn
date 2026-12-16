@@ -1,6 +1,9 @@
 namespace streaky/godot
 
 from /core/errors import throwable
+from /deps/godot/obj import Gd as native-gd
+from /deps/godot/classes import Resource as native-resource, ResourceLoader as native-resource-loader
+from /deps/godot/builtin import GString as native-game-path, Variant as native-variant
 
 enum resource-error-kind
     scene-unavailable
@@ -20,28 +23,151 @@ public class resource-error implements throwable
     function render string;
         return this.message
 
+private function resource-failure resource-error; kind resource-error-kind, path ref string, expected ref string, detail ref string, actual string|none = none
+    failure = instance resource-error;
+    failure.kind = kind
+    failure.path = path
+    failure.expected-class = expected
+    failure.actual-class = move actual
+    failure.message = "cannot load {expected} '{path}': {detail}"
+    return move failure
+
+# Keep structured error fields intact: a catch binding only exposes the message.
+enum resource-load of (T)
+    success; value T
+    failure; error resource-error
+
+private function resource-thread-failure resource-error|none; path ref string, expected ref string
+    try
+        require-scene-thread;
+    catch scene-error as error
+        detail = error.message
+        return resource-failure; resource-error-kind::scene-unavailable, path, expected, detail
+    return none
+
+# Let Godot find imports, cached resources, UIDs and packed game assets. Load
+# without a type hint so a wrong class is distinguishable from a broken asset.
+private function load-typed-resource (resource-load of (native-gd of native-resource)); path ref string, expected ref string
+    unavailable = resource-thread-failure; path, expected
+    if unavailable != none
+        return instance resource-load::failure; error = unavailable
+    if path == '' or (path.contains; "\0")
+        return instance resource-load::failure; error = (resource-failure; resource-error-kind::invalid-path, path, expected, 'invalid resource path')
+    game-path native-game-path = rust
+        godot::builtin::GString::from(path.as_str())
+    handle native-gd of native-resource-loader = rust
+        use godot::prelude::*;
+        godot::classes::ResourceLoader::singleton()
+    loader mutable ref native-resource-loader = rust
+        &mut *handle
+    if not (loader.exists; game-path)
+        return instance resource-load::failure; error = (resource-failure; resource-error-kind::missing, path, expected, 'resource not found')
+    loaded (native-gd of native-resource)|none = rust
+        loader.load(&game_path)
+    if loaded != none
+        resource native-gd of native-resource = loaded
+        view = ref resource
+        matches bool = rust
+            view.is_class(expected.as_str())
+        if not matches
+            actual string = rust
+                view.get_class().to_string()
+            return instance resource-load::failure; error = (resource-failure; resource-error-kind::wrong-type, path, expected, "resource has type {actual}", move actual)
+        result = instance resource-load::success; value = move resource
+        return move result
+    return instance resource-load::failure; error = (resource-failure; resource-error-kind::load-failed, path, expected, 'Godot could not load the resource')
+
+private function load-and-assign-resource resource-error|none throws scene-error; target int64, path ref string, expected ref string, target-class ref string, setter ref string
+    node = resolve-scene-node; target
+    matches bool = rust
+        node.is_class(target_class.as_str())
+    if not matches
+        throw scene-error; "target node is not {target-class}"
+    loaded = load-typed-resource; path, expected
+    match move loaded
+        case resource-load::failure; error
+            return move error
+        case resource-load::success; value
+            resource native-gd of native-resource = move value
+            # Loading can execute resource scripts. Re-resolve before mutating.
+            current = resolve-scene-node; target
+            failure string|none = rust
+                use godot::prelude::ToGodot;
+                (&mut current).try_call(setter.as_str(), &[resource.to_variant()]).err().map(|e| e.to_string())
+            check-scene-failure; move failure
+    return none
+
+private function assign-resource resource-error|none; target int64, path ref string, expected ref string, target-class ref string, setter ref string
+    unavailable = resource-thread-failure; path, expected
+    if unavailable != none
+        return move unavailable
+    try
+        return load-and-assign-resource; target, path, expected, target-class, setter
+    catch scene-error as error
+        detail = error.message
+        return resource-failure; resource-error-kind::invalid-target, path, expected, detail
+
 # Resolve a Texture2D project asset and assign it to a Sprite2D on success.
 public function try-load-sprite-texture resource-error|none; sprite scene-node-2d, path string
-    failure resource-error|none = rust
-        crate::materials::assign_resource(sprite.id, &path, "Texture2D", "Sprite2D", "set_texture")
-            .err().map(Into::into)
-    return move failure
+    return assign-resource; sprite.id, path, 'Texture2D', 'Sprite2D', 'set_texture'
 
 # Resolve a ShaderMaterial project asset and assign it to this canvas item on success.
 public function try-load-canvas-shader-material resource-error|none; item scene-node-2d, path string
-    failure resource-error|none = rust
-        crate::materials::assign_resource(item.id, &path, "ShaderMaterial", "CanvasItem", "set_material")
-            .err().map(Into::into)
-    return move failure
+    return assign-resource; item.id, path, 'ShaderMaterial', 'CanvasItem', 'set_material'
 
 # Change the float uniform in the assigned material, including other users of that material.
 public function set-shader-float throws scene-error; item scene-node-2d, parameter string, value float64
-    failure string|none = rust
-        crate::materials::set_float(item.id, &parameter, value, false).err()
-    check-scene-failure; failure
+    write-shader-float; item, move parameter, value, false
 
 # Shallow-copy this item's material, set a float uniform, and install the copy on this item only.
 public function set-private-shader-float throws scene-error; item scene-node-2d, parameter string, value float64
+    write-shader-float; item, move parameter, value, true
+
+# Both material and environment getters return a Variant in the minimal bindings.
+private function assigned-resource native-gd of native-resource throws scene-error; result godot-scene-outcome of native-variant, expected ref string, owner-class ref string, id int64
+    value = scene-value; move result
+    assigned (native-gd of native-resource)|none = rust
+        value.try_to::<godot::obj::Gd<godot::classes::Resource>>().ok()
+    if assigned != none
+        resource native-gd of native-resource = assigned
+        view = ref resource
+        matches bool = rust
+            view.is_class(expected.as_str())
+        if matches
+            return move resource
+    throw scene-error; "{owner-class} {id} has no assigned {expected}"
+
+private function shader-for-write native-gd of native-resource throws scene-error; target int64, isolate bool
+    node = resolve-scene-node; target
+    result godot-scene-outcome of native-variant = rust
+        crate::scene_runtime::outcome((&mut node).try_call("get_material", &[]).map_err(|e| e.to_string()))
+    material = assigned-resource; move result, 'ShaderMaterial', 'Node2D', target
+    if not isolate
+        return move material
+    # The convenience duplicate_resource can panic for scripted constructors.
+    duplicate godot-scene-outcome of native-variant = rust
+        use godot::prelude::ToGodot;
+        crate::scene_runtime::outcome((&mut material).try_call("duplicate", &[false.to_variant()]).map_err(|e| e.to_string()))
+    value = scene-value; move duplicate
+    copy (native-gd of native-resource)|none = rust
+        value.try_to::<godot::obj::Gd<godot::classes::Resource>>().ok()
+    if copy != none
+        return copy
+    throw scene-error; "could not duplicate ShaderMaterial on Node2D {target}"
+
+private function write-shader-float throws scene-error; item scene-node-2d, parameter string, value float64, isolate bool
+    if parameter == '' or (parameter.contains; "\0")
+        throw instance scene-error; 'invalid shader parameter name'
+    material = shader-for-write; item.id, isolate
+    target = mutable ref material
     failure string|none = rust
-        crate::materials::set_float(item.id, &parameter, value, true).err()
-    check-scene-failure; failure
+        use godot::prelude::{StringName, ToGodot};
+        target.try_call("set_shader_parameter", &[StringName::from(parameter.as_str()).to_variant(), value.to_variant()])
+            .err().map(|e| e.to_string())
+    check-scene-failure; move failure
+    if isolate
+        node = resolve-scene-node; item.id
+        install-failure string|none = rust
+            use godot::prelude::ToGodot;
+            (&mut node).try_call("set_material", &[target.to_variant()]).err().map(|e| e.to_string())
+        check-scene-failure; move install-failure

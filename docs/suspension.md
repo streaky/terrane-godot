@@ -20,6 +20,8 @@ All five [operations](../src/rigid-physics.trn) require a live, in-tree **`Rigid
 | `reset-rigid-body-3d` | Teleport to a finite position and a proper rotation (no scaling, shear or reflection), zeroing linear and angular velocities without changing freeze mode. Reset before issuing forces for the new pose. |
 | `set-rigid-body-frozen-3d` | Pass `true` to hold or `false` to release the body. It does not reset the pose. |
 
+On reset, Terrane checks the pose at Godot's coordinate precision before moving the body. It uses the projected `Node3D` methods to set the global transform and flush the change so later samples in the same callback see the new pose. It then clears both velocities through checked calls because the minimal bindings omit `RigidBody3D`, and resets physics interpolation.
+
 Use a collision layer mask that admits only surfaces with accessible direct body state. If the nearest hit is a `SoftBody3D`, the query raises `scene-error`; it cannot sample this deforming surface using a rigid body's point velocity. The same rule applies to a server-created collider whose RID has no direct body state. The query neither substitutes zero velocity nor skips ahead to a body behind the unsupported surface. Put those surfaces on a different layer if they should not participate.
 
 These operations resolve the body and dispatch engine calls on each invocation. Each ray also constructs query parameters and consumes the engine's hit dictionary. The four-mount demo is not a throughput benchmark. If a real consumer casts many rays per tick, measure that workload before adding a batch or per-callback query object; either would still have to honor the same synchronization and lifetime limits.

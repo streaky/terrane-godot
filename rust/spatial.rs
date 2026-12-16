@@ -1,6 +1,5 @@
-//! Scene-thread-checked Node3D handles, tree mutation, and lifecycle dispatch.
-//! Remove the native boundary once Terrane can project typed Gd resolution,
-//! register Godot classes with virtuals, and retain scene-local callbacks.
+//! Scene-thread-checked Node3D handles and lifecycle dispatch. Terrane owns
+//! tree operations; registration, retained hooks and Gd lookup stay here.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -9,13 +8,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use godot::classes::notify::Node3DNotification;
-use godot::classes::{INode3D, Node, Node3D};
+use godot::classes::{INode3D, Node3D};
 use godot::prelude::*;
 
 use crate::SceneNode3d;
 use crate::scene_runtime::{
-    child_of, controller_leaving_tree, find, find_descendant, instantiate_under, is_dying,
-    keep_controller_on_scene_thread, require_scene_thread, scene_active,
+    controller_leaving_tree, find, is_dying, keep_controller_on_scene_thread, require_scene_thread,
+    scene_active,
 };
 
 type ReadyHook = Arc<dyn Fn(SceneNode3d) + Send + Sync>;
@@ -155,37 +154,4 @@ pub(crate) fn resolve_in_tree(id: i64) -> Result<Gd<Node3D>, String> {
     } else {
         Err(format!("Node3D {id} is not in the scene tree"))
     }
-}
-
-pub(crate) fn resolve_descendant(owner: i64, path: &str) -> Result<Gd<Node>, String> {
-    let owner = resolve(owner)?;
-    find_descendant(&owner, path)?
-        .ok_or_else(|| format!("descendant '{path}' is missing or queued for deletion"))
-}
-
-pub(crate) fn child<T: GodotClass>(owner: i64, path: &str) -> Result<Option<i64>, String> {
-    let root = resolve(owner)?;
-    child_of::<T>(&root, path)
-}
-
-pub(crate) fn instantiate(packed_id: i64, parent_id: i64) -> Result<i64, String> {
-    instantiate_under::<Node3D>(packed_id, resolve(parent_id)?.upcast())
-}
-
-pub(crate) fn reparent(id: i64, parent_id: i64, keep_world: bool) -> Result<(), String> {
-    let mut node = resolve_in_tree(id)?;
-    let parent = resolve_in_tree(parent_id)?;
-    if id == parent_id || node.is_ancestor_of(&parent) {
-        return Err("a node cannot be reparented under itself or one of its descendants".into());
-    }
-    let current = node.get_parent().ok_or("the Node3D has no parent")?;
-    let target = parent.instance_id();
-    if current.instance_id() == target {
-        return Ok(());
-    }
-    node.reparent_ex(&parent).keep_global_transform(keep_world).done();
-    if !node.is_instance_valid() || node.get_parent().map(|parent| parent.instance_id()) != Some(target) {
-        return Err(format!("Godot could not reparent Node3D {id} under {parent_id}"));
-    }
-    Ok(())
 }

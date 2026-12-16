@@ -38,6 +38,6 @@ set-shader-float; sprite, 'intensity', 0.0
 
 ### Native boundary
 
-The minimal gdext feature set omits `Sprite2D`, `Texture2D`, `Material`, and `ShaderMaterial`. The package keeps the loader's untyped `Gd<Resource>`, runtime class validation, shallow duplication, and guarded native node lookup together. These object handles are neither handed to Terrane callers nor retained across calls; the public operations exchange only checked node identities and source values.
+The minimal gdext feature set omits `Sprite2D`, `Texture2D`, `Material`, and `ShaderMaterial`. Terrane checks the class of each loaded resource and resolves the target again after loading, since resource scripts may have changed the scene. It uses fallible dynamic calls for assignment and shallow duplication. Native object handles stay local to the operation; callers exchange only checked node identities and source values.
 
 Run the [external consumer fixture](../tests/materials) with `bash tests/materials/test.sh` from the package root. It checks typed errors and unchanged resource assignments using stock headless Godot.

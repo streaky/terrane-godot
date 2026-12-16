@@ -119,8 +119,7 @@ private function probe string throws scene-error; nodes shared ref bodies, comma
     else if command == 'stale'
         rigid-point-3d; nodes.stale, zero
     else if command == 'nonfinite'
-        infinite float64 = rust
-            f64::INFINITY
+        infinite = float64.maximum.next-up;
         rigid-point-3d; nodes.query, (instance scene-vector-3d; infinite, 0.0, 0.0)
     else if command == 'negative-mask' or command == 'oversized-mask'
         mask int64 = -1
@@ -161,16 +160,13 @@ private function probe-motion string throws scene-error; nodes shared ref bodies
         case 'character-wrong-class'
             move-character-and-slide-3d; nodes.plain, velocity
         case 'character-nan'
-            invalid float64 = rust
-                f64::NAN
+            invalid = float64.minimum.square-root;
             move-character-and-slide-3d; nodes.character, (instance scene-vector-3d; 18.0, invalid, 12.0)
         case 'character-infinite'
-            invalid float64 = rust
-                f64::INFINITY
+            invalid = float64.maximum.next-up;
             move-character-and-slide-3d; nodes.character, (instance scene-vector-3d; 18.0, invalid, 12.0)
         case 'character-overflow'
-            invalid float64 = rust
-                f64::MAX
+            invalid = float64.maximum
             move-character-and-slide-3d; nodes.character, (instance scene-vector-3d; 18.0, invalid, 12.0)
         case else
             return probe; nodes, command
@@ -206,12 +202,10 @@ private function probe-world-ray string throws scene-error; nodes shared ref bod
         case 'world-oversized-mask'
             mask = 4294967296
         case 'world-invalid-start'
-            invalid float64 = rust
-                f64::NAN
+            invalid = float64.minimum.square-root;
             start = instance scene-vector-3d; 12.0, invalid, 1.0
         case 'world-invalid-end'
-            invalid float64 = rust
-                f64::INFINITY
+            invalid = float64.maximum.next-up;
             end = instance scene-vector-3d; 12.0, invalid, 1.0
         case else
             if command != 'world-nearest' and command != 'world-outside'

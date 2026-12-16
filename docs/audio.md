@@ -31,4 +31,4 @@ godot --headless --audio-driver Dummy --path .trn/game --script res://tests/audi
 
 ## Native boundary
 
-`rust/audio.rs` checks the live player and dispatches playback. The minimal gdext bindings omit the player and stream classes; the bridge shares the library's checked native resource loader instead of expanding the generated class list. The checked handle is used only for the call; the Godot player owns its assigned stream. No game assets or bus names are built into the library.
+Terrane checks the player identity around loading, assignment and playback. It releases its stream reference before requesting playback; the player owns the assigned stream. The minimal gdext bindings omit the player and stream classes, so the two player calls use dynamic dispatch. No game assets or bus names are built into the library.

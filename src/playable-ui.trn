@@ -1,7 +1,13 @@
 namespace streaky/godot
 
 from /core/collections import unordered-map
-from /deps/godot/classes import CanvasItem as native-ui-canvas-item, SceneTree as native-ui-scene-tree
+from /deps/godot/builtin import GString as native-text, Variant as native-variant
+from /deps/godot/classes import
+    CanvasItem as native-ui-canvas-item, Input as native-input, Node as native-node, Node2D as native-node-2d,
+    Object as native-object, SceneTree as native-ui-scene-tree
+from /deps/godot/classes/input import MouseMode as native-mouse-mode
+from /deps/godot/global import Error as native-error, Key as native-key
+from /deps/godot/obj import Gd as native-gd
 
 # A non-owning identity for one Button (including subclasses), not its path.
 public class scene-button
@@ -10,31 +16,68 @@ public class scene-button
     private function construct; id int64
         this.id = id
 
+    private function resolve (native-gd of native-ui-canvas-item) throws scene-error;
+        require-scene-thread;
+        button (native-gd of native-ui-canvas-item)|none = rust
+            use crate::scene_runtime::{find, is_dying};
+            find::<godot::classes::CanvasItem>(self.id)
+                .filter(|node| node.is_class("Button") && !is_dying(node))
+        if button != none
+            return button
+        throw instance scene-error; "Button {this.id} is stale or queued for deletion"
+
     public function focus throws scene-error;
+        handle = this.resolve;
+        button = mutable ref handle
+        attached bool = rust
+            button.is_inside_tree()
+        if not attached
+            throw instance scene-error; "could not focus Button {this.id}: not inside the scene tree"
+        visible bool = rust
+            button.is_visible_in_tree()
+        if not visible
+            throw instance scene-error; "could not focus Button {this.id}: not visible in the scene tree"
+        mode godot-scene-outcome of int64 = rust
+            crate::scene_runtime::outcome(button.try_call("get_focus_mode_with_override", &[])
+                .map_err(|error| error.to_string())
+                .and_then(|value| value.try_to().map_err(|error| error.to_string())))
+        match move mode
+            case godot-scene-outcome::failure; detail
+                throw instance scene-error; "could not read focus mode for Button {this.id}: {detail}"
+            case godot-scene-outcome::success; value
+                # Control.FocusMode.FOCUS_NONE is absent from the minimal bindings.
+                if value == 0
+                    throw instance scene-error; "could not focus Button {this.id}: focus mode is None"
         failure string|none = rust
-            crate::playable_ui::focus_view_button(self.id).err()
-        check-scene-failure; failure
+            button.try_call("grab_focus", &[]).err().map(|error| error.to_string())
+        if failure != none
+            throw instance scene-error; "could not focus Button {this.id}: {failure}"
+        focused bool = rust
+            button.is_instance_valid() && crate::playable_ui::control_flag(button, "has_focus") == Some(true)
+        if not focused
+            throw instance scene-error; "could not focus Button {this.id}: focus was not taken"
 
     public function set-visible throws scene-error; visible bool
-        failure string|none = rust
-            crate::playable_ui::set_view_button_visible(self.id, visible).err()
-        check-scene-failure; failure
+        handle = this.resolve;
+        button mutable ref native-ui-canvas-item = rust
+            &mut *handle
+        button.set_visible; visible
 
     public function set-text throws scene-error; text string
-        failure string|none = rust
-            crate::playable_ui::set_view_button_text(self.id, &text).err()
-        check-scene-failure; failure
+        handle = this.resolve;
+        node native-gd of native-node = rust
+            handle.upcast()
+        write-control-text; move node, text
 
     public function connect-pressed throws scene-error; callback function to none
+        handle = this.resolve;
         failure string|none = rust
-            crate::playable_ui::connect_view_button(self.id, callback).err()
-        check-scene-failure; failure
+            crate::playable_ui::connect_button_target(handle.upcast(), self.id, callback).err().map(str::to_owned)
+        if failure != none
+            throw instance scene-error; "could not connect Button {this.id}: {failure}"
 
 public function bind-view-button scene-button throws scene-error; root-id int64, path string
-    result godot-scene-outcome of int64 = rust
-        use crate::scene_runtime::{bind_view_node, outcome};
-        outcome(bind_view_node(root_id, &path, "Button"))
-    return instance scene-button; (scene-value; move result)
+    return instance scene-button; (bind-view-node; root-id, path, 'Button')
 
 # A non-owning identity for a text-bearing control.
 public class scene-text-control
@@ -43,32 +86,62 @@ public class scene-text-control
     private function construct; id int64
         this.id = id
 
+    private function resolve (native-gd of native-node) throws scene-error;
+        require-scene-thread;
+        target (native-gd of native-node)|none = rust
+            crate::scene_runtime::live_scene_node(self.id)
+        if target != none
+            return target
+        throw instance scene-error; "text control {this.id} is stale or queued for deletion"
+
     public function text string throws scene-error;
-        result godot-scene-outcome of string = rust
-            crate::scene_runtime::outcome(crate::playable_ui::view_text(self.id))
-        return scene-value; move result
+        handle = this.resolve;
+        value godot-scene-outcome of native-variant = rust
+            crate::scene_runtime::outcome((&mut handle).try_call("get_text", &[])
+                .map_err(|error| format!("could not get text for control {}: {error}", self.id)))
+        result = scene-value; move value
+        converted godot-scene-outcome of native-text = rust
+            crate::scene_runtime::outcome(result.try_to()
+                .map_err(|error| format!("could not read text for control {}: {error}", self.id)))
+        native = scene-value; move converted
+        return native.into;
 
     public function set-text throws scene-error; text string
-        failure string|none = rust
-            crate::playable_ui::set_view_text(self.id, &text).err()
-        check-scene-failure; failure
+        write-control-text; (this.resolve;), text
 
     public function set-placeholder throws scene-error; text string
+        handle = this.resolve;
+        control mutable ref native-object = rust
+            &mut *handle
+        if not (control.is_class; 'LineEdit')
+            throw instance scene-error; "text control {this.id} is not a LineEdit"
+        if text.contains; "\0"
+            throw instance scene-error; 'placeholder text contains NUL'
+        placeholder native-text = rust
+            crate::godot_bridge::godot_text(&text)
+        value = placeholder.to_variant;
         failure string|none = rust
-            crate::playable_ui::set_view_placeholder(self.id, &text).err()
-        check-scene-failure; failure
+            control.try_call("set_placeholder", &[value]).err().map(|error| error.to_string())
+        if failure != none
+            throw instance scene-error; "could not set LineEdit {this.id} placeholder: {failure}"
+
+private function write-control-text throws scene-error; handle native-gd of native-node, text ref string
+    if text.contains; "\0"
+        throw instance scene-error; 'control text contains NUL'
+    content native-text = rust
+        crate::godot_bridge::godot_text(text)
+    value = content.to_variant;
+    node = mutable ref handle
+    failure string|none = rust
+        node.try_call("set_text", &[value]).err()
+            .map(|error| format!("could not set text for control {}: {error}", node.instance_id()))
+    check-scene-failure; failure
 
 public function bind-view-line-edit scene-text-control throws scene-error; root-id int64, path string
-    result godot-scene-outcome of int64 = rust
-        use crate::scene_runtime::{bind_view_node, outcome};
-        outcome(bind_view_node(root_id, &path, "LineEdit"))
-    return instance scene-text-control; (scene-value; move result)
+    return instance scene-text-control; (bind-view-node; root-id, path, 'LineEdit')
 
 public function bind-view-label scene-text-control throws scene-error; root-id int64, path string
-    result godot-scene-outcome of int64 = rust
-        use crate::scene_runtime::{bind_view_node, outcome};
-        outcome(bind_view_node(root_id, &path, "Label"))
-    return instance scene-text-control; (scene-value; move result)
+    return instance scene-text-control; (bind-view-node; root-id, path, 'Label')
 
 # Bind a TerraneUiNode2D behavior name before instantiating its scene.
 public function register-scene-ready bool; name string, callback function from scene-node-2d to none
@@ -105,40 +178,34 @@ public class scene-key-bindings
         return rust
             crate::playable_ui::connect_key(owner_id, false, physical, dispatch, on_interrupted)
 
+private constant code-a int64 = (native-key::A).ord;
+private constant code-d int64 = (native-key::D).ord;
+private constant code-r int64 = (native-key::R).ord;
+private constant code-s int64 = (native-key::S).ord;
+private constant code-w int64 = (native-key::W).ord;
+private constant code-z int64 = (native-key::Z).ord;
+private constant code-escape int64 = (native-key::ESCAPE).ord;
+
 public function key-a int64;
-    return rust
-        use ::godot::obj::EngineEnum;
-        i64::from(::godot::global::Key::A.ord())
+    return code-a
 
 public function key-d int64;
-    return rust
-        use ::godot::obj::EngineEnum;
-        i64::from(::godot::global::Key::D.ord())
+    return code-d
 
 public function key-r int64;
-    return rust
-        use ::godot::obj::EngineEnum;
-        i64::from(::godot::global::Key::R.ord())
+    return code-r
 
 public function key-s int64;
-    return rust
-        use ::godot::obj::EngineEnum;
-        i64::from(::godot::global::Key::S.ord())
+    return code-s
 
 public function key-w int64;
-    return rust
-        use ::godot::obj::EngineEnum;
-        i64::from(::godot::global::Key::W.ord())
+    return code-w
 
 public function key-z int64;
-    return rust
-        use ::godot::obj::EngineEnum;
-        i64::from(::godot::global::Key::Z.ord())
+    return code-z
 
 public function key-escape int64;
-    return rust
-        use ::godot::obj::EngineEnum;
-        i64::from(::godot::global::Key::ESCAPE.ord())
+    return code-escape
 
 public class scene-pointer
     private id int64
@@ -147,8 +214,32 @@ public class scene-pointer
         this.id = id
 
     public function capture bool;
-        return rust
-            crate::playable_ui::capture_pointer(self.id)
+        eligible bool = rust
+            crate::scene_runtime::scene_active() && crate::scene_runtime::live_scene_node(self.id)
+                .is_some_and(|node| node.is_inside_tree() && node.can_process() && crate::playable_ui::focused(&node))
+        if not eligible
+            return false
+        owner int64|none = rust
+            crate::playable_ui::capture_owner()
+        if owner != none
+            if owner != this.id
+                return false
+        handle native-gd of native-input = rust
+            use godot::obj::Singleton;
+            godot::classes::Input::singleton()
+        input mutable ref native-input = rust
+            &mut *handle
+        previous = input.get_mouse_mode;
+        if (previous.ord;) == ((native-mouse-mode::CAPTURED).ord;)
+            return owner != none
+        input.set_mouse_mode; native-mouse-mode::CAPTURED
+        if ((input.get_mouse_mode;).ord;) != ((native-mouse-mode::CAPTURED).ord;)
+            return false
+        # Recapture after an external change must retain the original mode.
+        if owner == none
+            rust
+                crate::playable_ui::remember_capture(self.id, previous);
+        return true
 
     public function captured bool;
         return rust
@@ -165,45 +256,117 @@ public function connect-pointer scene-pointer|none; owner-id int64, motion funct
         return instance scene-pointer; id
     return none
 
+private function ui-child (native-gd of native-node)|none; owner scene-node-2d, path ref string, expected ref string
+    found (native-gd of native-node)|none
+    try
+        found = resolve-scene-descendant; owner.id, path
+    catch scene-error
+        return none
+    if found != none
+        handle native-gd of native-node = found
+        borrowed = ref handle
+        node ref native-object = rust
+            &**borrowed
+        if node.is_class; expected
+            return move handle
+    return none
+
 public function connect-button-pressed bool; owner scene-node-2d, path string, callback function to none
-    return rust
-        crate::playable_ui::connect_button(owner.id, &path, callback)
+    found = ui-child; owner, path, 'BaseButton'
+    if found != none
+        button native-gd of native-node = found
+        return rust
+            crate::playable_ui::connect_button_target(button, owner.id, callback).is_ok()
+    return false
 
 public function connect-timer-timeout bool; owner scene-node-2d, path string, callback function to none
-    return rust
-        crate::playable_ui::connect_timer(owner.id, &path, callback)
+    found = ui-child; owner, path, 'Timer'
+    if found != none
+        timer native-gd of native-node = found
+        return rust
+            let callable = crate::scene_signals::link_void(owner.id, callback);
+            (&mut timer).connect("timeout", &callable) == godot::global::Error::OK
+    return false
 
 public function start-timer bool; owner scene-node-2d, path string
-    return rust
-        crate::playable_ui::start_timer(owner.id, &path)
+    found = ui-child; owner, path, 'Timer'
+    if found != none
+        handle native-gd of native-node = found
+        timer mutable ref native-node = rust
+            &mut *handle
+        if timer.is_inside_tree;
+            return rust
+                timer.try_call("start", &[]).is_ok()
+    return false
 
 public function focus-control bool; owner scene-node-2d, path string
-    return rust
-        crate::playable_ui::focus(owner.id, &path, true)
+    found = ui-child; owner, path, 'Control'
+    if found != none
+        control native-gd of native-node = found
+        return rust
+            (&mut control).try_call("grab_focus", &[]).is_ok()
+    return false
 
 public function release-control-focus bool; owner scene-node-2d, path string
-    return rust
-        crate::playable_ui::focus(owner.id, &path, false)
+    found = ui-child; owner, path, 'Control'
+    if found != none
+        control native-gd of native-node = found
+        return rust
+            (&mut control).try_call("release_focus", &[]).is_ok()
+    return false
 
 public function set-control-visible bool; owner scene-node-2d, path string, visible bool
-    return rust
-        crate::playable_ui::set_visible(owner.id, &path, visible)
+    found = ui-child; owner, path, 'Control'
+    item (native-gd of native-ui-canvas-item)|none = rust
+        found.and_then(|node| node.try_cast().ok())
+    if item != none
+        handle native-gd of native-ui-canvas-item = item
+        control mutable ref native-ui-canvas-item = rust
+            &mut *handle
+        control.set_visible; visible
+        return true
+    return false
 
 public function set-text bool; owner scene-node-2d, path string, text string
-    return rust
-        crate::playable_ui::set_text(owner.id, &path, &text)
+    found = ui-child; owner, path, 'Control'
+    if found != none
+        control native-gd of native-node = found
+        try
+            write-control-text; move control, text
+            return true
+        catch scene-error
+            return false
+    return false
+
+private function owner-tree (native-gd of native-ui-scene-tree)|none; owner scene-node-2d
+    found = try-resolve-scene-node; owner.id
+    if found != none
+        handle native-gd of native-node-2d = found
+        node ref native-node = rust
+            &*handle
+        if node.is_inside_tree;
+            return rust
+                Some(node.get_tree())
+    return none
 
 public function set-paused bool; owner scene-node-2d, paused bool
-    return rust
-        crate::playable_ui::set_paused(owner.id, paused)
+    found = owner-tree; owner
+    if found != none
+        handle native-gd of native-ui-scene-tree = found
+        tree mutable ref native-ui-scene-tree = rust
+            &mut *handle
+        tree.set_pause; paused
+        return true
+    return false
 
 public function change-scene-to-file bool; owner scene-node-2d, path string
-    return rust
-        crate::playable_ui::change_scene(owner.id, &path)
-
-private function write-ui-visibility; item mutable ref native-ui-canvas-item, visible bool
-    # Native lookup lends this checked engine base for the projected call only.
-    item.set_visible; visible
-
-private function write-ui-paused; tree mutable ref native-ui-scene-tree, paused bool
-    tree.set_pause; paused
+    if path == '' or (path.contains; "\0")
+        return false
+    found = owner-tree; owner
+    if found != none
+        handle native-gd of native-ui-scene-tree = found
+        tree mutable ref native-ui-scene-tree = rust
+            &mut *handle
+        result native-error = tree.change_scene_to_file; path
+        return (result.ord;) == ((native-error::OK).ord;)
+    return false

@@ -21,7 +21,7 @@ All operations must run on the active scene thread and report failures as `scene
 
 ## Native boundary
 
-Remove the adapter once Terrane can project the relevant `DirectionalLight3D`, `WorldEnvironment`, and `Environment` calls under the package's minimal Godot build profile. The replacement must preserve scene-thread checks and stale identities, concrete class validation, typed failures for missing resources, and mutation of the currently assigned shared resource without copying it.
+Terrane validates component and energy ranges, constructs opaque Godot `Color` values, and checks the scene thread, node identity and concrete class before accessing a property. It resolves the current `Environment` for each operation. The minimal Godot build profile omits typed `DirectionalLight3D`, `WorldEnvironment` and `Environment` calls, so those calls use fallible `Variant` dispatch.
 
 Run the independent engine contracts from the package root with `bash tests/rendering/test.sh`.
 
