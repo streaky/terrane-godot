@@ -248,11 +248,13 @@ public function type-text; characters string
     # Type text into the focused control through ordinary Unicode key events.
     rust
         crate::playtest_bridge::require_active().expect("text input requires the active Godot scene thread");
-    for scalar in characters.scalars
-        unicode int64 = rust
-            i64::from(u32::from(scalar.chars().next().unwrap()))
+    type-scalar = function; unicode int64
         send-key; 0, 0, unicode, true, false
         send-key; 0, 0, unicode, false, false
+    rust
+        for scalar in characters.chars() {
+            type_scalar(i64::from(u32::from(scalar)));
+        }
 
 private constant code-tab int64 = (native-key::TAB).ord;
 private constant code-left int64 = (native-key::LEFT).ord;

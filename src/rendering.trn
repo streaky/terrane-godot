@@ -22,8 +22,12 @@ public class scene-world-environment
     private function construct; id int64
         this.id = id
 
+private constant world-environment-class string = 'WorldEnvironment'
+private constant environment-class string = 'Environment'
+private constant directional-light-class string = 'DirectionalLight3D'
+
 public function bind-view-world-environment scene-world-environment throws scene-error; root-id int64, path string
-    return instance scene-world-environment; (bind-view-node; root-id, path, 'WorldEnvironment')
+    return instance scene-world-environment; (bind-view-node; root-id, path, world-environment-class)
 
 private function from-native-render-color render-color; value native-render-color
     return instance render-color; value.r, value.g, value.b
@@ -61,10 +65,10 @@ private function render-node native-gd of native-node throws scene-error; id int
     throw scene-error; "{expected} {id} is stale or queued for deletion"
 
 private function current-environment native-gd of native-resource throws scene-error; world scene-world-environment
-    node = render-node; world.id, 'WorldEnvironment'
+    node = render-node; world.id, world-environment-class
     result godot-scene-outcome of native-variant = rust
         crate::scene_runtime::outcome((&mut node).try_call("get_environment", &[]).map_err(|e| e.to_string()))
-    return assigned-resource; move result, 'Environment', 'WorldEnvironment', world.id
+    return assigned-resource; move result, environment-class, world-environment-class, world.id
 
 private function read-render-color render-color throws scene-error; result godot-scene-outcome of native-variant
     value = scene-value; move result
@@ -82,21 +86,21 @@ private function read-render-energy float64 throws scene-error; result godot-sce
 private constant light-energy int64 = 0
 
 public function directional-light-color render-color throws scene-error; light scene-node-3d
-    node = render-node; light.id, 'DirectionalLight3D'
+    node = render-node; light.id, directional-light-class
     result godot-scene-outcome of native-variant = rust
         crate::scene_runtime::outcome((&mut node).try_call("get_color", &[]).map_err(|e| e.to_string()))
     return read-render-color; move result
 
 public function set-directional-light-color throws scene-error; light scene-node-3d, color render-color
     value = render-color-argument; color
-    node = render-node; light.id, 'DirectionalLight3D'
+    node = render-node; light.id, directional-light-class
     failure string|none = rust
         use godot::prelude::ToGodot;
         (&mut node).try_call("set_color", &[value.to_variant()]).err().map(|e| e.to_string())
     check-scene-failure; failure
 
 public function directional-light-energy float64 throws scene-error; light scene-node-3d
-    node = render-node; light.id, 'DirectionalLight3D'
+    node = render-node; light.id, directional-light-class
     parameter = light-energy
     result godot-scene-outcome of native-variant = rust
         use godot::prelude::ToGodot;
@@ -105,7 +109,7 @@ public function directional-light-energy float64 throws scene-error; light scene
 
 public function set-directional-light-energy throws scene-error; light scene-node-3d, energy float64
     check-render-energy; energy
-    node = render-node; light.id, 'DirectionalLight3D'
+    node = render-node; light.id, directional-light-class
     parameter = light-energy
     failure string|none = rust
         use godot::prelude::ToGodot;

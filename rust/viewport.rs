@@ -6,7 +6,6 @@
 use godot::classes::Resource;
 use godot::prelude::*;
 
-use crate::ViewportSurface;
 use crate::native_method::NativeMethod;
 use crate::scene_runtime::live_descendant;
 use crate::spatial::{resolve, resolve_in_tree};
@@ -122,26 +121,23 @@ impl SurfaceSlot {
     }
 }
 
-pub(crate) fn snapshot(target: i64, surface: i64) -> Result<ViewportSurface, String> {
-    let slot = SurfaceSlot::bind(target, surface)?;
-    let (asset, instance_material) = slot.state(&resolve_in_tree(target)?)?;
-    let material = slot.active_material(&asset, &instance_material)?;
-    slot.checked_mesh(&asset, &instance_material)?;
-    Ok(ViewportSurface::terrane_construct(asset, instance_material, material))
-}
-
-pub(crate) fn install(
+pub(crate) fn bind_surface(
     target: i64,
     surface: i64,
-    (asset, instance, material): (&Gd<Resource>, &Variant, &Gd<Resource>),
-    private: &Gd<Resource>,
     owner: i64,
-    viewport: i64,
     path: &str,
-) -> Result<(), String> {
+    prepare: impl FnOnce(&mut Gd<Resource>) -> Result<(i64, Gd<Resource>), String>,
+) -> Result<i64, String> {
     let slot = SurfaceSlot::bind(target, surface)?;
-    slot.checked_mesh(asset, instance)?;
-    if slot.active_material(asset, instance)?.instance_id() != material.instance_id() {
+    let (asset, instance) = slot.state(&resolve_in_tree(target)?)?;
+    let mut material = slot.active_material(&asset, &instance)?;
+    slot.checked_mesh(&asset, &instance)?;
+
+    // Keep the bound methods and original resources on this call's stack.
+    // Preparing the private copy can run scripts, including another binding.
+    let (viewport, private) = prepare(&mut material)?;
+    slot.checked_mesh(&asset, &instance)?;
+    if slot.active_material(&asset, &instance)?.instance_id() != material.instance_id() {
         return Err(slot.changed());
     }
     // The asset getter may have edited either node while returning the same
@@ -150,8 +146,8 @@ pub(crate) fn install(
     live_descendant(&owner, viewport)
         .filter(|node| node.is_inside_tree())
         .ok_or_else(|| format!("the original SubViewport at '{path}' is unavailable"))?;
-    let mesh = slot.checked_mesh(asset, instance)?;
+    let mesh = slot.checked_mesh(&asset, &instance)?;
     // SAFETY: No script call intervenes between the checked slot and this write.
     unsafe { slot.set_surface_override.call(&mesh, [&slot.index, &private.to_variant()]) }?;
-    Ok(())
+    Ok(viewport)
 }

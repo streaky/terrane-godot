@@ -1,9 +1,10 @@
 namespace streaky/relay-net/tests
 
 from /core/collections import range
+from /core/errors import dependency-error
 from /core/testing import assert, assert-equal-string, test-failure
 from /streaky/relay-net import connect, listen, monotonic-ms, relay-connection, relay-listener
-from /deps/socket2 import Protocol, SockAddr, Socket as raw-test-socket, SocketAddr, Type
+from /deps/socket2 import Duration, Protocol, SockAddr, Socket as raw-test-socket, SocketAddr, Type
 
 private function loopback relay-listener;
     listener = listen; '127.0.0.1:0'
@@ -107,14 +108,18 @@ private function write-fragment; socket ref raw-test-socket, fragment ref bytes
     assert; written == fragment.length
 
 private function raw-dial raw-test-socket; address string
-    parsed = SocketAddr::from_str; address
-    destination SockAddr = parsed.into;
-    kind Type = rust
-        socket2::Type::STREAM
-    socket = raw-test-socket::new; (destination.domain;), kind, Protocol::TCP
-    socket.set_tcp_nodelay; true
-    socket.connect; destination
-    return move socket
+    try
+        parsed = SocketAddr::from_str; address
+        destination SockAddr = parsed.into;
+        kind Type = rust
+            socket2::Type::STREAM
+        socket = raw-test-socket::new; (destination.domain;), kind, Protocol::TCP
+        socket.set_tcp_nodelay; true
+        socket.connect_timeout; destination, (Duration::from_millis; 500)
+        socket.set_nonblocking; true
+        return move socket
+    catch dependency-error
+        throw instance test-failure; 'raw loopback dial could not start'
 
 function test-partial-frame-then-oversized-header;
     listener = loopback;

@@ -1,7 +1,7 @@
 namespace streaky/godot
 
 from /core/collections import list
-from /deps/godot/builtin import Variant as native-variant, PackedVector3Array as native-path
+from /deps/godot/builtin import Variant as native-variant, PackedVector3Array as native-path, Vector3 as native-vector-3d
 from /deps/godot/classes import Object as native-object, RefCounted as native-ref-counted
 from /deps/godot/obj import Gd as native-gd
 
@@ -62,8 +62,9 @@ public function query-navigation-path-3d navigation-path-3d throws scene-error; 
             true.to_variant(), i64::from(layers).to_variant(),
         ]))
     path = scene-value; move path-result
+    convert function from native-vector-3d to scene-vector-3d = from-native-vector-3d
     points list of scene-vector-3d = rust
-        terrane_collection_support::List::new(path.as_slice().iter().copied().map(crate::from_native_vector_3d).collect())
+        terrane_collection_support::List::new(path.as_slice().iter().copied().map(|point| convert(point)).collect())
     return classify-navigation-path; move points, target, target-tolerance
 
 private function classify-navigation-path navigation-path-3d; points list of scene-vector-3d, target ref scene-vector-3d, target-tolerance float64

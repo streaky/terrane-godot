@@ -32,11 +32,6 @@ private function resource-failure resource-error; kind resource-error-kind, path
     failure.message = "cannot load {expected} '{path}': {detail}"
     return move failure
 
-# Keep structured error fields intact: a catch binding only exposes the message.
-enum resource-load of (T)
-    success; value T
-    failure; error resource-error
-
 private function resource-thread-failure resource-error|none; path ref string, expected ref string
     try
         require-scene-thread;
@@ -47,12 +42,14 @@ private function resource-thread-failure resource-error|none; path ref string, e
 
 # Let Godot find imports, cached resources, UIDs and packed game assets. Load
 # without a type hint so a wrong class is distinguishable from a broken asset.
-private function load-typed-resource (resource-load of (native-gd of native-resource)); path ref string, expected ref string
-    unavailable = resource-thread-failure; path, expected
-    if unavailable != none
-        return instance resource-load::failure; error = unavailable
+# Return the structured failure separately: catching a thrown error only retains its message.
+private function load-typed-resource (native-gd of native-resource)|none; path ref string, expected ref string, failure mutable ref (resource-error|none)
+    failure = resource-thread-failure; path, expected
+    if failure != none
+        return none
     if path == '' or (path.contains; "\0")
-        return instance resource-load::failure; error = (resource-failure; resource-error-kind::invalid-path, path, expected, 'invalid resource path')
+        failure = resource-failure; resource-error-kind::invalid-path, path, expected, 'invalid resource path'
+        return none
     game-path native-game-path = rust
         godot::builtin::GString::from(path.as_str())
     handle native-gd of native-resource-loader = rust
@@ -61,21 +58,23 @@ private function load-typed-resource (resource-load of (native-gd of native-reso
     loader mutable ref native-resource-loader = rust
         &mut *handle
     if not (loader.exists; game-path)
-        return instance resource-load::failure; error = (resource-failure; resource-error-kind::missing, path, expected, 'resource not found')
+        failure = resource-failure; resource-error-kind::missing, path, expected, 'resource not found'
+        return none
     loaded (native-gd of native-resource)|none = rust
         loader.load(&game_path)
     if loaded != none
-        resource native-gd of native-resource = loaded
+        resource native-gd of native-resource = move loaded
         view = ref resource
         matches bool = rust
             view.is_class(expected.as_str())
-        if not matches
-            actual string = rust
-                view.get_class().to_string()
-            return instance resource-load::failure; error = (resource-failure; resource-error-kind::wrong-type, path, expected, "resource has type {actual}", move actual)
-        result = instance resource-load::success; value = move resource
-        return move result
-    return instance resource-load::failure; error = (resource-failure; resource-error-kind::load-failed, path, expected, 'Godot could not load the resource')
+        if matches
+            return move resource
+        actual string = rust
+            view.get_class().to_string()
+        failure = resource-failure; resource-error-kind::wrong-type, path, expected, "resource has type {actual}", move actual
+    else
+        failure = resource-failure; resource-error-kind::load-failed, path, expected, 'Godot could not load the resource'
+    return none
 
 private function load-and-assign-resource resource-error|none throws scene-error; target int64, path ref string, expected ref string, target-class ref string, setter ref string
     node = resolve-scene-node; target
@@ -83,19 +82,17 @@ private function load-and-assign-resource resource-error|none throws scene-error
         node.is_class(target_class.as_str())
     if not matches
         throw scene-error; "target node is not {target-class}"
-    loaded = load-typed-resource; path, expected
-    match move loaded
-        case resource-load::failure; error
-            return move error
-        case resource-load::success; value
-            resource native-gd of native-resource = move value
-            # Loading can execute resource scripts. Re-resolve before mutating.
-            current = resolve-scene-node; target
-            failure string|none = rust
-                use godot::prelude::ToGodot;
-                (&mut current).try_call(setter.as_str(), &[resource.to_variant()]).err().map(|e| e.to_string())
-            check-scene-failure; move failure
-    return none
+    failure resource-error|none = none
+    loaded = load-typed-resource; path, expected, failure
+    if loaded != none
+        resource native-gd of native-resource = move loaded
+        # Loading can execute resource scripts. Re-resolve before mutating.
+        current = resolve-scene-node; target
+        assignment string|none = rust
+            use godot::prelude::ToGodot;
+            (&mut current).try_call(setter.as_str(), &[resource.to_variant()]).err().map(|e| e.to_string())
+        check-scene-failure; move assignment
+    return move failure
 
 private function assign-resource resource-error|none; target int64, path ref string, expected ref string, target-class ref string, setter ref string
     unavailable = resource-thread-failure; path, expected

@@ -4,17 +4,6 @@ from /deps/godot/builtin import Variant as native-variant
 from /deps/godot/classes import Node as native-node, Resource as native-resource
 from /deps/godot/obj import Gd as native-gd
 
-# Keep the exact resources alive across script calls, not just their IDs.
-private class viewport-surface
-    asset native-gd of native-resource
-    instance-material native-variant
-    material native-gd of native-resource
-
-    function construct; asset native-gd of native-resource, instance-material native-variant, material native-gd of native-resource
-        this.asset = move asset
-        this.instance-material = move instance-material
-        this.material = move material
-
 private function duplicate-viewport-material (native-gd of native-resource) throws scene-error; original mutable ref (native-gd of native-resource), target int64, surface int64
     # Copy only the material: mesh, other textures and other instances stay shared.
     duplicate-result godot-scene-outcome of native-variant = rust
@@ -56,38 +45,41 @@ private function original-viewport (native-gd of native-node) throws scene-error
             return move viewport
     throw instance scene-error; "the original SubViewport at '{path}' is unavailable"
 
-# Shallow-copy this mesh surface's material and use the SubViewport's live albedo texture.
-public function bind-private-viewport-surface throws scene-error; mesh scene-node-3d, surface int64, owner scene-node-3d, viewport-path string
-    target = mesh.id
-    snapshot godot-scene-outcome of viewport-surface = rust
-        crate::scene_runtime::outcome(crate::viewport::snapshot(target, surface))
-    original = scene-value; move snapshot
-    id = viewport-identity; owner.id, viewport-path
-
-    isolated = duplicate-viewport-material; original.material, target, surface
+private function prepare-viewport-feed (native-gd of native-resource) throws scene-error; original mutable ref (native-gd of native-resource), target int64, surface int64, owner int64, path ref string, viewport-id mutable ref int64
+    id = viewport-identity; owner, path
+    isolated = duplicate-viewport-material; original, target, surface
     material = mutable ref isolated
 
     resolve-attached-spatial-node; target
-    live = original-viewport; owner.id, id, viewport-path
+    live = original-viewport; owner, id, path
     texture-result godot-scene-outcome of native-variant = rust
         let mut viewport = live;
         crate::scene_runtime::outcome(viewport.try_call("get_texture", &[]).map_err(|error| error.to_string()))
     texture = scene-value; move texture-result
-    original-viewport; owner.id, id, viewport-path
+    original-viewport; owner, id, path
     if texture.is_nil;
-        throw instance scene-error; "SubViewport '{viewport-path}' has no texture"
+        throw instance scene-error; "SubViewport '{path}' has no texture"
 
     # BaseMaterial3D.TextureParam.TEXTURE_ALBEDO
     texture-failure string|none = rust
         use godot::prelude::ToGodot;
         material.try_call("set_texture", &[0_i64.to_variant(), texture]).err().map(|error| error.to_string())
     check-scene-failure; texture-failure
-    asset = ref original.asset
-    slot = ref original.instance-material
-    active = ref original.material
+    viewport-id = id
+    return move isolated
+
+# Shallow-copy this mesh surface's material and use the SubViewport's live albedo texture.
+public function bind-private-viewport-surface throws scene-error; mesh scene-node-3d, surface int64, owner scene-node-3d, viewport-path string
+    target = mesh.id
+    owner-id = owner.id
     path = ref viewport-path
-    install-failure string|none = rust
-        crate::viewport::install(target, surface, (asset, slot, active), material, owner.id, id, path).err()
-    check-scene-failure; install-failure
+    prepare = prepare-viewport-feed
+    result godot-scene-outcome of int64 = rust
+        crate::scene_runtime::outcome(crate::viewport::bind_surface(target, surface, owner_id, path, |original| {
+            let mut id = 0;
+            let material = prepare(original, target, surface, owner_id, path, &mut id).map_err(|error| error.message().to_owned())?;
+            Ok((id, material))
+        }))
+    id = scene-value; move result
     resolve-attached-spatial-node; target
     original-viewport; owner.id, id, viewport-path
